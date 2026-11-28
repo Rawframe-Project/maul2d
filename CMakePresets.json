@@ -143,6 +143,22 @@
       }
     },
     {
+      "name": "linux-differential",
+      "displayName": "GCC 14, Release, the differential harness against Box2D v3 alone",
+      "inherits": [
+        "linux",
+        "gcc"
+      ],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "MAUL2D_DIFFERENTIAL": "ON",
+        "MAUL2D_BUILD_TESTS": "OFF",
+        "MAUL2D_BUILD_SAMPLES": "OFF",
+        "MAUL2D_BUILD_BENCH": "OFF",
+        "MAUL2D_BUILD_TOOLS": "OFF"
+      }
+    },
+    {
       "name": "linux-arm64-gcc-14",
       "displayName": "GCC 14 on arm64, NEON backend, Release",
       "inherits": "linux-gcc-14"
@@ -240,6 +256,10 @@
       "configurePreset": "linux-testbed"
     },
     {
+      "name": "linux-differential",
+      "configurePreset": "linux-differential"
+    },
+    {
       "name": "linux-arm64-gcc-14",
       "configurePreset": "linux-arm64-gcc-14"
     },
@@ -318,6 +338,16 @@
       "name": "linux-i686-clang-20",
       "inherits": "base",
       "configurePreset": "linux-i686-clang-20"
+    },
+    {
+      "name": "linux-differential",
+      "inherits": "base",
+      "configurePreset": "linux-differential",
+      "filter": {
+        "include": {
+          "label": "^differential$"
+        }
+      }
     },
     {
       "name": "linux-arm64-gcc-14",
