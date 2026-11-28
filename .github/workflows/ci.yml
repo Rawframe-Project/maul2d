@@ -37,7 +37,7 @@ env:
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
     permissions:
       pull-requests: read
 
@@ -52,10 +52,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
     permissions:
       contents: read
 
@@ -165,7 +165,7 @@ jobs:
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-clang-cl, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
     permissions:
       contents: read
     with:
@@ -178,7 +178,7 @@ jobs:
   testbed:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
     permissions:
       contents: read
     with:
@@ -363,7 +363,7 @@ jobs:
   prune-caches:
     needs: [build, testbed, fuzz]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@e97877376e70afeb52eedb2e42c7a3e39a48ebbf # v0.0.58
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
     permissions:
       actions: write
 
