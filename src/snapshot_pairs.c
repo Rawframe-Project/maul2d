@@ -297,18 +297,25 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const uint8_
     const uint8_t* keys = M2_IN(contacts.pairKeys);
     const uint8_t* touching = M2_IN(contacts.pairTouching);
     const uint8_t* manifolds = M2_IN(contacts.manifolds);
+    const uint8_t* sensors = M2_IN(shapes.shapeSensor);
     int32_t count = InlineI32(world, in, &world->contacts.pairCount);
     for (int32_t i = 0; i < count; ++i)
     {
         m2Manifold stored;
         memcpy(&stored, manifolds + (size_t)i * sizeof(stored), sizeof(stored));
-        if ((touching[i] != 0) != (stored.pointCount > 0))
-        {
-            return false;
-        }
         uint64_t key = ReadU64(keys, i);
         int32_t a = (int32_t)(key >> 32);
         int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+        // A solid pair touches exactly when its manifold has a point. A
+        // sensor pair's flag is its overlap where the last step's solve
+        // left the bodies, which neither the manifold, built before the
+        // solve, nor the poses, which a teleport since may have moved,
+        // can confirm; CheckPairs bounds it to 0 or 1.
+        bool sensor = sensors[a] != 0 || sensors[b] != 0;
+        if (!sensor && (touching[i] != 0) != (stored.pointCount > 0))
+        {
+            return false;
+        }
         if (!IncomingFrozen(&ends, a) || !IncomingFrozen(&ends, b))
         {
             continue;

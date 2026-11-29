@@ -566,6 +566,125 @@ static void TestBeginEventPayload(void)
     m2DestroyWorld(world);
 }
 
+// A sensor counts a shape that overlaps it, not one merely near it: a
+// ball held 0.015 m above a sensor, within the 0.02 m a solid contact
+// reaches ahead, is outside; one 0.01 m into it is inside from the first
+// step.
+static void TestSensorCountsOnlyOverlap(void)
+{
+    const float gaps[2] = {0.015f, -0.01f};
+    for (int32_t g = 0; g < 2; ++g)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.bodyCapacity = 4;
+        def.shapeCapacity = 4;
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        m2BodyDef zd = m2DefaultBodyDef();
+        m2BodyId zoneBody = NewBody(world, &zd);
+        m2ShapeDef zs = m2DefaultShapeDef();
+        zs.isSensor = true;
+        m2Polygon zone = m2MakeBox(1.0f, 0.25f);
+        m2ShapeId zoneId = NewPolygonShape(world, zoneBody, &zs, &zone);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){0.0, 0.35 + (double)gaps[g]};
+        m2BodyId ball = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle circle = {{0.0f, 0.0f}, 0.1f};
+        NewCircleShape(world, ball, &sd, &circle);
+        Step(world, 1.0f / 60.0f, 4);
+        int32_t begins = m2World_GetSensorEvents(world).beginCount;
+        int32_t inside = m2Shape_GetSensorOverlaps(world, zoneId, NULL, 0);
+        if (g == 0)
+        {
+            CHECK(begins == 0 && inside == 0, "a ball 0.015 m outside a sensor is not inside it");
+        }
+        else
+        {
+            CHECK(begins == 1 && inside == 1, "a ball 0.01 m into it is, from the first step");
+        }
+        m2DestroyWorld(world);
+    }
+}
+
+// A sensor reports who is inside after the step: a ball falling through
+// one is listed exactly on the steps whose end pose overlaps the sensor,
+// and its begin and end events come on the first step in and out.
+static void TestSensorReportsTheStepsEnd(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef zd = m2DefaultBodyDef();
+    m2BodyId zoneBody = NewBody(world, &zd);
+    m2ShapeDef zs = m2DefaultShapeDef();
+    zs.isSensor = true;
+    m2Polygon zone = m2MakeBox(1.0f, 0.25f);
+    m2ShapeId zoneId = NewPolygonShape(world, zoneBody, &zs, &zone);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 3.0};
+    m2BodyId ball = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle circle = {{0.0f, 0.0f}, 0.1f};
+    NewCircleShape(world, ball, &sd, &circle);
+    bool agrees = true;
+    bool wasInside = false;
+    int32_t begins = 0;
+    int32_t ends = 0;
+    bool timely = true;
+    for (int32_t i = 0; i < 90; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        double y = m2Body_GetPosition(world, ball).y;
+        bool overlapping = y - 0.1 < 0.25 && y + 0.1 > -0.25;
+        int32_t listed = m2Shape_GetSensorOverlaps(world, zoneId, NULL, 0);
+        agrees = agrees && listed == (overlapping ? 1 : 0);
+        m2SensorEvents events = m2World_GetSensorEvents(world);
+        begins += events.beginCount;
+        ends += events.endCount;
+        timely = timely && events.beginCount == (overlapping && !wasInside ? 1 : 0) &&
+                 events.endCount == (!overlapping && wasInside ? 1 : 0);
+        wasInside = overlapping;
+    }
+    CHECK(agrees, "the overlap list matches the ball's pose after every step");
+    CHECK(begins == 1 && ends == 1, "one begin and one end");
+    CHECK(timely, "each on the first step in and the first step out");
+    m2DestroyWorld(world);
+}
+
+// A visitor teleported far out of a sensor between steps loses its pair
+// at the next step's start; the end it is owed is a sensor event, never a
+// contact end.
+static void TestTeleportedVisitorEndsAsSensorEvent(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef zd = m2DefaultBodyDef();
+    m2BodyId zoneBody = NewBody(world, &zd);
+    m2ShapeDef zs = m2DefaultShapeDef();
+    zs.isSensor = true;
+    m2Polygon zone = m2MakeBox(1.0f, 1.0f);
+    NewPolygonShape(world, zoneBody, &zs, &zone);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_kinematicBody;
+    m2BodyId visitor = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle circle = {{0.0f, 0.0f}, 0.2f};
+    NewCircleShape(world, visitor, &sd, &circle);
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetSensorEvents(world).beginCount == 1, "the visitor begins inside");
+    m2Body_SetTransform(world, visitor, (m2Pos2){100.0, 0.0}, m2MakeRot(0.0f));
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetSensorEvents(world).endCount == 1, "its end is a sensor event");
+    CHECK(m2World_GetContactEvents(world).endCount == 0, "and no contact end");
+    m2DestroyWorld(world);
+}
+
 static void TestSensorOverlapQuery(void)
 {
     // Two visitors inside the zone, one outside: the list names
@@ -632,6 +751,9 @@ int main(void)
     TestDestroyBookending();
     TestRestoreClearsAndReplays();
     TestRestoreKeepsQueuedEnds();
+    TestSensorCountsOnlyOverlap();
+    TestSensorReportsTheStepsEnd();
+    TestTeleportedVisitorEndsAsSensorEvent();
 
     if (s_failures > 0)
     {

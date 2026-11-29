@@ -38,7 +38,7 @@ Shapes can change at run time: materials, filters, density, and the geometry its
 
 Two shapes collide when each one's category bits intersect the other's mask bits. A nonzero group index shared by both overrides that: positive always collides, negative never does. Two bodies joined by a joint do not collide unless the joint's `enableConnectedCollision` is set; the filter joint does nothing else.
 
-A sensor detects overlaps and never pushes back, and never affects sleep. Its overlaps arrive as sensor events, and `m2Shape_GetSensorOverlaps` lists who is inside now.
+A sensor detects overlaps and never pushes back, and never affects sleep. Its overlaps arrive as sensor events, and `m2Shape_GetSensorOverlaps` lists who was inside where the last step left the bodies.
 
 ## Chains
 

@@ -46,9 +46,6 @@ static const Allowed s_allowed[] = {
      "Maul2D sweeps only bullets; Box2D sweeps every fast dynamic body against statics (#380)"},
     {"fast_body", "x at 1 s", "the same: the ball Box2D stops flies on in Maul2D (#380)"},
     {"fast_body", "speed at 1 s", "the same: the ball Box2D stops flies on in Maul2D (#380)"},
-    {"sensor", "step of the end",
-     "Maul2D counts a sensor pair within the speculative 0.02 m as inside, from the positions "
-     "before the solve; Box2D tests the exact distance after it (#379)"},
 };
 
 static const DiffMaterial kMaterial = {0.6f, 0.0f, false};
