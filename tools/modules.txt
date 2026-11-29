@@ -6,7 +6,7 @@ body_motion: body fpenv island joint joint_row journal math_functions object_ids
 body_read: body fpenv object_ids shape world_internal
 broadphase: contact island joint_edges proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: world_internal
+ccd: distance world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv math_functions object_ids parallel world_internal
 contact_constraint: solver_base

@@ -413,25 +413,27 @@ static void TestBulletStopsAtEveryPostShape(void)
     }
 }
 
-// The bullet shapes the floor tests try: a circle, and three whose
-// bounding circle reaches far past their inside (a capsule, a thin box and
-// a segment), each lying flat.
+// The bullet shapes the floor tests try: a circle, three whose bounding
+// circle reaches far past their inside (a capsule, a thin box and a
+// segment), each lying flat, and a compound of a capsule lying flat with
+// a ball held above it.
 typedef enum BulletKind
 {
     BULLET_CIRCLE,
     BULLET_CAPSULE,
     BULLET_THIN_BOX,
     BULLET_SEGMENT,
+    BULLET_COMPOUND,
     BULLET_KINDS
 } BulletKind;
 
 static const char* const s_bulletKindNames[BULLET_KINDS] = {"circle", "capsule", "thin box",
-                                                            "segment"};
+                                                            "segment", "compound"};
 
 // How high the bullet's origin rests above the floor's top.
 static double RestHeight(BulletKind kind)
 {
-    static const double heights[BULLET_KINDS] = {0.1, 0.05, 0.01, 0.0};
+    static const double heights[BULLET_KINDS] = {0.1, 0.05, 0.01, 0.0, 0.05};
     return heights[kind];
 }
 
@@ -442,10 +444,15 @@ static void AddBulletShape(m2World* world, m2BodyId body, const m2ShapeDef* sd, 
         m2Circle ball = {{0.0f, 0.0f}, 0.1f};
         NewCircleShape(world, body, sd, &ball);
     }
-    else if (kind == BULLET_CAPSULE)
+    else if (kind == BULLET_CAPSULE || kind == BULLET_COMPOUND)
     {
         m2Capsule rod = {{-0.5f, 0.0f}, {0.5f, 0.0f}, 0.05f};
         NewCapsuleShape(world, body, sd, &rod);
+        if (kind == BULLET_COMPOUND)
+        {
+            m2Circle ball = {{0.0f, 0.3f}, 0.1f};
+            NewCircleShape(world, body, sd, &ball);
+        }
     }
     else if (kind == BULLET_THIN_BOX)
     {
@@ -559,7 +566,7 @@ static void TestSpinningBulletsStayInTheArena(void)
     };
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = COLUMNS * ROWS + 8;
-    def.shapeCapacity = COLUMNS * ROWS + 8;
+    def.shapeCapacity = 2 * COLUMNS * ROWS + 8;
     def.gravity = (m2Vec2){0.0f, 0.0f};
     m2World* world = NewWorld(&def);
     const double half = 15.0;
@@ -605,15 +612,66 @@ static void TestSpinningBulletsStayInTheArena(void)
     }
     if (total > 0)
     {
-        printf("  escaped: %d circles, %d capsules, %d thin boxes, %d segments\n", escaped[0],
-               escaped[1], escaped[2], escaped[3]);
+        printf("  escaped: %d circles, %d capsules, %d thin boxes, %d segments, %d compounds\n",
+               escaped[0], escaped[1], escaped[2], escaped[3], escaped[4]);
     }
     CHECK(total == 0, "no spinning bullet of any shape leaves the square");
     m2DestroyWorld(world);
 }
 
+// A compound bullet rests its capsule on the top of a thin wall, with a
+// ball hanging 0.39 m beside the wall, and is sent along the wall's top at
+// 100 m/s, 0.42 m a substep. The capsule's contact lets the capsule slide,
+// but the ball has none with the wall: it must stop at the wall's side.
+static void TestCompoundBulletStopsBesideTheWallItRestsOn(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef wd = m2DefaultBodyDef();
+    wd.position = (m2Pos2){0.0, -3.0};
+    m2BodyId wall = NewBody(world, &wd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Polygon slab = m2MakeBox(0.05f, 3.0f);
+    NewPolygonShape(world, wall, &sd, &slab);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 0.05};
+    bd.motionLocks.angularZ = true;
+    bd.enableBullet = true;
+    m2BodyId bullet = NewBody(world, &bd);
+    m2Capsule rod = {{-0.25f, 0.0f}, {0.25f, 0.0f}, 0.05f};
+    NewCapsuleShape(world, bullet, &sd, &rod);
+    m2Circle ball = {{0.54f, -0.3f}, 0.1f};
+    NewCircleShape(world, bullet, &sd, &ball);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4); // settle onto the wall's top
+    }
+    m2Body_SetLinearVelocity(world, bullet, (m2Vec2){-100.0f, 0.0f});
+    double leftmost = m2Body_GetPosition(world, bullet).x;
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        leftmost = x < leftmost ? x : leftmost;
+    }
+    // The ball's center stays right of the wall's side by its radius.
+    double ballLeftmost = leftmost + 0.54;
+    if (!(ballLeftmost > 0.13))
+    {
+        printf("  the ball reached x %.4f\n", ballLeftmost);
+    }
+    CHECK(ballLeftmost > 0.13,
+          "each shape of a compound bullet stops at a wall, though another shape slides on it");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestCompoundBulletStopsBesideTheWallItRestsOn();
     TestSpinningBulletsStayInTheArena();
     TestBulletSlidesAlongWall();
     TestBulletStruckIntoTheWallItRestsOn();
