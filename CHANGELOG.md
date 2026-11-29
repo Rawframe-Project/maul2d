@@ -9,6 +9,19 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.5.0](https://github.com/Rawframe-Project/maul2d/compare/v1.4.0...v1.5.0) (2026-11-29)
+
+
+### Added
+
+* **collision:** count a sensor's overlap where a step leaves the bodies ([#385](https://github.com/Rawframe-Project/maul2d/issues/385)) ([15fdc7b](https://github.com/Rawframe-Project/maul2d/commit/15fdc7b948d484f4e545c8058302995cbcd645c8))
+
+
+### Fixed
+
+* **geometry:** refuse a polygon ring that winds more than once ([#386](https://github.com/Rawframe-Project/maul2d/issues/386)) ([a70793e](https://github.com/Rawframe-Project/maul2d/commit/a70793e75a998bc6ecf1630045167fa1df266693))
+* **geometry:** refuse polygons by thickness, not by length to width ([#383](https://github.com/Rawframe-Project/maul2d/issues/383)) ([dd50b86](https://github.com/Rawframe-Project/maul2d/commit/dd50b8624578f7c00da900ce58b656ee93a3ddc2))
+
 ## [1.4.0](https://github.com/Rawframe-Project/maul2d/compare/v1.3.2...v1.4.0) (2026-11-28)
 
 This release fixes the distance joint's spring, which held its weight almost rigidly, and gives the prismatic joint a spring along its axis. A distance spring now settles where it should, so worlds with distance springs step to other results: two golden lines move. `M2_JOURNAL_VERSION` goes from 10 to 11; `M2_SNAPSHOT_VERSION` stays 9. As in every minor release, snapshots and tapes written by 1.3 are refused with `m2_errorVersion`.
