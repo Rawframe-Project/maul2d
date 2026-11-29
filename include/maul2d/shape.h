@@ -280,9 +280,11 @@ extern "C"
 
     /// Splits a simple counter-clockwise outline, without holes, into
     /// convex pieces of at most 8 vertices: the way from a sprite outline to
-    /// the shapes of a destructible body. Pieces of near-zero area are
-    /// dropped by validation; a clean outline loses nothing, and one that
-    /// would lose every piece is refused.
+    /// the shapes of a destructible body. A piece thinner than the 0.005 m
+    /// slop is dropped, as no shape can be that thin: a spike or strip of
+    /// the outline that thin, or a cap of a densely traced curve that no
+    /// piece of at most 8 vertices can take in. A clean outline loses
+    /// nothing, and one that would lose every piece is refused.
     ///
     /// @param points     The outline, up to M2_MAX_OUTLINE_POINTS points.
     /// @param count      The number of points.

@@ -354,6 +354,99 @@ static void TestDecomposeKeepsThinTriangles(void)
     CHECK(area > 16.615f && area < 16.625f, "the pieces keep the outline's 16.62 square meters");
 }
 
+// How far a point lies from a convex piece: 0 inside, else the distance
+// to its nearest edge.
+static double DistanceToPiece(const m2Polygon* piece, m2Vec2 p)
+{
+    double nearest = 1.0e30;
+    bool inside = true;
+    for (int32_t e = 0; e < piece->count; ++e)
+    {
+        m2Vec2 a = piece->vertices[e];
+        m2Vec2 b = piece->vertices[(e + 1) % piece->count];
+        double ex = (double)b.x - (double)a.x;
+        double ey = (double)b.y - (double)a.y;
+        double px = (double)p.x - (double)a.x;
+        double py = (double)p.y - (double)a.y;
+        inside = inside && ex * py - ey * px >= 0.0;
+        double t = (px * ex + py * ey) / (ex * ex + ey * ey);
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        double dx = px - t * ex;
+        double dy = py - t * ey;
+        double d = sqrt(dx * dx + dy * dy);
+        nearest = d < nearest ? d : nearest;
+    }
+    return inside ? 0.0 : nearest;
+}
+
+// A dense curve clips into ears thinner than the 0.005 m slop: a half
+// disc of radius 0.2 m, its arc in 41 points 0.016 m apart. The ears fan
+// into pieces of up to 8 vertices; the cap of arc points left over is
+// thinner than the slop and dropped, within the slop of the pieces kept.
+// The pieces never cover more than the outline.
+static void TestDecomposeKeepsDenseCurves(void)
+{
+    m2Vec2 outline[41];
+    for (int32_t i = 0; i <= 40; ++i)
+    {
+        m2Rot turn = m2MakeRot(M2_PI * (float)i / 40.0f);
+        outline[i] = (m2Vec2){0.2f * turn.c, 0.2f * turn.s};
+    }
+    double whole = 0.0;
+    for (int32_t i = 0; i < 41; ++i)
+    {
+        m2Vec2 a = outline[i];
+        m2Vec2 b = outline[(i + 1) % 41];
+        whole += 0.5 * ((double)a.x * (double)b.y - (double)b.x * (double)a.y);
+    }
+    m2Polygon pieces[16];
+    int32_t n = DecomposeOutline(outline, 41, pieces, 16);
+    CHECK(n >= 1 && n <= 16, "the half disc splits into pieces");
+    double kept = 0.0;
+    for (int32_t i = 0; i < n && i < 16; ++i)
+    {
+        kept += (double)PieceArea(&pieces[i]);
+    }
+    CHECK(kept <= whole + 1.0e-6 && kept > 0.99 * whole, "its pieces keep all but a sliver");
+    double farthest = 0.0;
+    for (int32_t k = 0; k < 41; ++k)
+    {
+        double nearest = 1.0e30;
+        for (int32_t i = 0; i < n && i < 16; ++i)
+        {
+            double d = DistanceToPiece(&pieces[i], outline[k]);
+            nearest = d < nearest ? d : nearest;
+        }
+        farthest = nearest > farthest ? nearest : farthest;
+    }
+    CHECK(farthest <= 0.005 + 1.0e-6, "and every point of it lies within the slop of a piece");
+
+    // A circular segment 0.012 m thick: an arc of radius 0.2 m over 40
+    // degrees in 9 points, closed by its chord. Every ear of consecutive
+    // arc points is a sliver, but the pieces fan from one corner and are
+    // not: it decomposes instead of being refused.
+    m2Vec2 segment[9];
+    for (int32_t i = 0; i < 9; ++i)
+    {
+        m2Rot turn = m2MakeRot(M2_PI * (70.0f + 5.0f * (float)i) / 180.0f);
+        segment[i] = (m2Vec2){0.2f * turn.c, 0.2f * turn.s};
+    }
+    n = DecomposeOutline(segment, 9, pieces, 16);
+    CHECK(n >= 1, "an outline of sliver ears decomposes");
+    farthest = 0.0;
+    for (int32_t k = 0; k < 9; ++k)
+    {
+        double nearest = 1.0e30;
+        for (int32_t i = 0; i < n && i < 16; ++i)
+        {
+            double d = DistanceToPiece(&pieces[i], segment[k]);
+            nearest = d < nearest ? d : nearest;
+        }
+        farthest = nearest > farthest ? nearest : farthest;
+    }
+    CHECK(n >= 1 && farthest <= 0.005 + 1.0e-6, "within the slop of its pieces");
+}
+
 // How far the farthest of the points lies outside the polygon's edges.
 static float FarthestOutside(const m2Polygon* polygon, const m2Vec2* points, int32_t count)
 {
@@ -1074,6 +1167,7 @@ int main(void)
     TestDecomposeOutline();
     TestDecomposeKeepsStraightRuns();
     TestDecomposeKeepsThinTriangles();
+    TestDecomposeKeepsDenseCurves();
     TestGeometryReadback();
     TestAabbAndMass();
 
