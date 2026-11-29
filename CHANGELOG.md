@@ -22,7 +22,7 @@ This release makes a sensor report only real overlap, measured where the step le
   |---|---|---|
   | `CONTACTS` | `6d21a40bb3c38814` | `dd005657805e70ca` |
 
-- **Polygons:** `m2ValidatePolygon`, and so `m2MakePolygon`, `m2MakeBox` and `m2CreatePolygonShape`, apply a new rule ([#383](https://github.com/Rawframe-Project/maul2d/pull/383), [#386](https://github.com/Rawframe-Project/maul2d/pull/386)). Every edge is at least 0.01 m, every other vertex lies strictly inside each edge's line, and some vertex lies more than the linear slop (0.005 m) inside it. Every box valid in 1.4 is still valid. A hand-built polygon under 0.005 m thick across some edge is now refused; 1.4 accepted one only when it was short, under about 0.6 m.
+- **Polygons:** `m2ValidatePolygon`, and so `m2MakePolygon`, `m2MakeBox` and `m2CreatePolygonShape`, apply a new rule ([#383](https://github.com/Rawframe-Project/maul2d/pull/383), [#386](https://github.com/Rawframe-Project/maul2d/pull/386)). Every edge is at least 0.01 m, every other vertex lies strictly inside each edge's line, and some vertex lies more than the linear slop (0.005 m) inside it. Every box valid in 1.4 is still valid. A hand-built polygon under 0.005 m thick across some edge is now refused; 1.4 accepted one only when it was short, under about 1.25 m (0.6 m for a triangle).
 
 ### Added
 
