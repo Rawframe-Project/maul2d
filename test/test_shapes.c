@@ -698,6 +698,56 @@ static void TestThinBoxesHold(void)
     m2DestroyWorld(world);
 }
 
+// A ring that turns left at every corner can still wind twice: the fuzz
+// target's seven points turn left everywhere and sum to a negative area,
+// and a pentagram winds twice around a positive one. Neither is convex,
+// so neither is a polygon, built by m2MakePolygon or by hand.
+static void TestRingsThatWindTwiceAreRefused(void)
+{
+    m2Vec2 found[7] = {{15.875f, 10.375f}, {4.375f, 2.25f},    {-1.625f, -7.125f},
+                       {11.625f, -16.0f},  {15.625f, -15.25f}, {-15.875f, -15.875f},
+                       {-16.0f, -16.0f}};
+    m2Vec2 star[5];
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        m2Rot turn = m2MakeRot(0.8f * M2_PI * (float)i);
+        star[i] = (m2Vec2){turn.c, turn.s};
+    }
+    m2Polygon polygon;
+    CHECK(m2MakePolygon(found, 7, 0.05f, &polygon) == m2_errorInvalid,
+          "the fuzz target's ring is not a polygon");
+    CHECK(m2MakePolygon(star, 5, 0.0f, &polygon) == m2_errorInvalid, "nor is a pentagram");
+
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    m2World* world = NewWorld(&def);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon byHand;
+    memset(&byHand, 0, sizeof(byHand));
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        byHand.vertices[i] = found[i];
+    }
+    byHand.count = 7;
+    byHand.radius = 0.05f;
+    m2ShapeId shape = m2_nullShapeId;
+    CHECK(m2CreatePolygonShape(world, body, &sd, &byHand, &shape) == m2_errorInvalid,
+          "a body refuses the ring built by hand");
+    memset(&byHand, 0, sizeof(byHand));
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        byHand.vertices[i] = star[i];
+    }
+    byHand.count = 5;
+    CHECK(m2CreatePolygonShape(world, body, &sd, &byHand, &shape) == m2_errorInvalid,
+          "and the pentagram");
+    m2DestroyWorld(world);
+}
+
 static void TestSmallPolygonFarFromOriginIsValid(void)
 {
     const float o = 65536.0f;
@@ -1011,6 +1061,7 @@ int main(void)
     TestLocalLengthsAreBounded();
     TestOutlineThatNearlyTouchesIsRefused();
     TestSmallPolygonFarFromOriginIsValid();
+    TestRingsThatWindTwiceAreRefused();
     TestThinBoxesHold();
     TestOutlineWithoutPiecesIsRefused();
     TestCrossingOrFoldedOutlineIsRefused();
