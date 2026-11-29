@@ -37,6 +37,7 @@ typedef struct m2ContactBlock
 {
     int32_t lanes;
     int32_t pointCount;
+    int32_t first; // its first constraint's place in solver.colorOrder
     int32_t bodyA[M2_LANES];
     int32_t bodyB[M2_LANES];
     int32_t pairIndex[M2_LANES];

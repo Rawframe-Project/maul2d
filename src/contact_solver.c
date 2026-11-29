@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Contact constraints: one per touching manifold that can move, built
-// fresh every step, then colored and packed into lane blocks. Every
-// stage runs the one kernel in contact_kernel.c: colored blocks in
-// parallel, and the overflow, whose constraints may share bodies, one
-// constraint at a time through a single-lane block.
+// Contact constraints: one per touching manifold that can move, selected
+// fresh every step, colored, laid out in lane blocks, then prepared block
+// by block. Every stage runs the one kernel in contact_kernel.c: colored
+// blocks in parallel, and the overflow, whose constraints may share
+// bodies, one constraint at a time through a single-lane block.
 
 #include "contact_solver.h"
 
 #include "contact_kernel.h"
 #include "graph_color.h"
 #include "joint_solver.h"
-#include "parallel.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -127,12 +126,8 @@ M2_NODISCARD static bool PairSolves(const m2World* world, int32_t shapeA, int32_
     return awakeA || awakeB;
 }
 
-int32_t m2PrepareContacts(m2World* world, m2ContactConstraint* constraints, float h)
+int32_t m2SelectContacts(m2World* world, m2ContactConstraint* constraints)
 {
-    m2Softness soft[2] = {
-        m2MakeSoft(M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h),
-        m2MakeSoft(2.0f * M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h),
-    };
     int32_t count = 0;
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
@@ -152,86 +147,108 @@ int32_t m2PrepareContacts(m2World* world, m2ContactConstraint* constraints, floa
         {
             continue; // dominance left nothing to move
         }
-        count += 1;
-        PrepareMaterial(world, c, shapeA, shapeB, soft);
-        c->normal = m2RotateVec2(world->bodies.transforms[c->bodyA].q, manifold->normal);
         c->pointCount = manifold->pointCount;
-        for (int32_t k = 0; k < manifold->pointCount; ++k)
-        {
-            PreparePoint(world, c, &manifold->points[k], &c->points[k]);
-        }
+        count += 1;
     }
     return count;
 }
 
-// Packs the constraints of one color with the given point count into
-// full blocks and one padded tail. Returns the new block count.
-static int32_t PackColor(m2World* world, const m2ContactPlan* plan, int32_t color,
-                         int32_t pointCount, int32_t blockCount)
+// Fills a selected constraint from its manifold.
+static void PrepareConstraint(const m2World* world, m2ContactConstraint* c,
+                              const m2Softness soft[2])
+{
+    const m2Manifold* manifold = &world->contacts.manifolds[c->pairIndex];
+    int32_t shapeA = (int32_t)(world->contacts.pairKeys[c->pairIndex] >> 32);
+    int32_t shapeB = (int32_t)(world->contacts.pairKeys[c->pairIndex] & 0xFFFFFFFFu);
+    PrepareMaterial(world, c, shapeA, shapeB, soft);
+    c->normal = m2RotateVec2(world->bodies.transforms[c->bodyA].q, manifold->normal);
+    for (int32_t k = 0; k < c->pointCount; ++k)
+    {
+        PreparePoint(world, c, &manifold->points[k], &c->points[k]);
+    }
+}
+
+// Lays out count constraints of one point count, from colorOrder[first],
+// in full blocks and one partial tail. Returns the new block count.
+static int32_t AddBlocks(m2World* world, int32_t first, int32_t count, int32_t pointCount,
+                         int32_t blockCount)
 {
     m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
-    m2ContactBlock* block = NULL;
-    for (int32_t k = plan->colorStart[color]; k < plan->colorStart[color + 1]; ++k)
+    for (int32_t offset = 0; offset < count; offset += M2_LANES)
     {
-        const m2ContactConstraint* c = plan->constraints + world->solver.colorOrder[k];
-        if (c->pointCount != pointCount)
-        {
-            continue;
-        }
-        if (block == NULL || block->lanes == M2_LANES)
-        {
-            block = blocks + blockCount;
-            blockCount += 1;
-            block->lanes = 0;
-            block->pointCount = pointCount;
-        }
-        m2PackContactLane(block, block->lanes, c);
-        block->lanes += 1;
+        m2ContactBlock* block = blocks + blockCount;
+        blockCount += 1;
+        block->first = first + offset;
+        block->lanes = count - offset < M2_LANES ? count - offset : M2_LANES;
+        block->pointCount = pointCount;
     }
-    if (block != NULL)
+    return blockCount;
+}
+
+void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h)
+{
+    plan->soft[0] = m2MakeSoft(M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
+    plan->soft[1] = m2MakeSoft(2.0f * M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
+    m2ColorContacts(world, plan->constraints, plan->count, plan->colorStart);
+    int32_t blockCount = 0;
+    for (int32_t color = 0; color < M2_GRAPH_COLORS; ++color)
     {
+        plan->blockStart[color] = blockCount;
+        int32_t begin = plan->colorStart[color];
+        int32_t end = plan->colorStart[color + 1];
+        int32_t twos = begin;
+        while (twos < end && plan->constraints[world->solver.colorOrder[twos]].pointCount == 2)
+        {
+            twos += 1;
+        }
+        blockCount = AddBlocks(world, begin, twos - begin, 2, blockCount);
+        blockCount = AddBlocks(world, twos, end - twos, 1, blockCount);
+    }
+    plan->blockStart[M2_GRAPH_COLORS] = blockCount;
+}
+
+void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end)
+{
+    m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
+    for (int32_t b = begin; b < end; ++b)
+    {
+        m2ContactBlock* block = blocks + b;
+        for (int32_t lane = 0; lane < block->lanes; ++lane)
+        {
+            m2ContactConstraint* c =
+                plan->constraints + world->solver.colorOrder[block->first + lane];
+            PrepareConstraint(world, c, plan->soft);
+            m2PackContactLane(block, lane, c);
+        }
         for (int32_t lane = block->lanes; lane < M2_LANES; ++lane)
         {
             m2PadContactLane(block, lane, world->bodies.bodyCapacity);
         }
     }
-    return blockCount;
 }
 
-void m2PlanContacts(m2World* world, m2ContactPlan* plan)
+void m2PrepareContactOverflow(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end)
 {
-    m2ColorConstraints(world, plan->constraints, plan->count, plan->colorStart);
-    int32_t blockCount = 0;
-    for (int32_t color = 0; color < M2_GRAPH_COLORS; ++color)
+    int32_t start = plan->colorStart[M2_GRAPH_COLORS];
+    for (int32_t k = start + begin; k < start + end; ++k)
     {
-        plan->blockStart[color] = blockCount;
-        blockCount = PackColor(world, plan, color, 2, blockCount);
-        blockCount = PackColor(world, plan, color, 1, blockCount);
-    }
-    plan->blockStart[M2_GRAPH_COLORS] = blockCount;
-}
-
-typedef struct StageTask
-{
-    m2World* world;
-    m2ContactBlock* blocks;
-    m2ContactStage stage;
-    float invH;
-    bool reversed;
-} StageTask;
-
-static void StageRange(int32_t begin, int32_t end, void* context)
-{
-    StageTask* task = (StageTask*)context;
-    for (int32_t i = begin; i < end; ++i)
-    {
-        m2RunContactBlock(task->world, task->blocks + i, task->stage, task->invH, task->reversed);
+        PrepareConstraint(world, plan->constraints + world->solver.colorOrder[k], plan->soft);
     }
 }
 
-// The overflow in canonical order, each constraint alone in lane 0 of a
-// block whose other lanes stay inert.
-static void RunOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStage stage)
+void m2RunContactBlocks(m2World* world, const m2ContactPlan* plan, m2ContactStage stage,
+                        int32_t begin, int32_t end)
+{
+    m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
+    for (int32_t b = begin; b < end; ++b)
+    {
+        m2RunContactBlock(world, blocks + b, stage, plan->invH, plan->reversed);
+    }
+}
+
+// The overflow in pair order, each constraint alone in lane 0 of a block
+// whose other lanes stay inert.
+void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStage stage)
 {
     int32_t begin = plan->colorStart[M2_GRAPH_COLORS];
     int32_t end = plan->colorStart[M2_GRAPH_COLORS + 1];
@@ -245,6 +262,7 @@ static void RunOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStag
         m2PadContactLane(&block, lane, world->bodies.bodyCapacity);
     }
     block.lanes = 1;
+    block.first = begin;
     for (int32_t k = begin; k < end; ++k)
     {
         m2ContactConstraint* c = plan->constraints + world->solver.colorOrder[k];
@@ -253,20 +271,4 @@ static void RunOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStag
         m2RunContactBlock(world, &block, stage, plan->invH, plan->reversed);
         m2UnpackContactLane(&block, 0, c);
     }
-}
-
-void m2RunContactStage(m2World* world, const m2ContactPlan* plan, m2ContactStage stage)
-{
-    StageTask task = {world, NULL, stage, plan->invH, plan->reversed};
-    for (int32_t color = 0; color < M2_GRAPH_COLORS; ++color)
-    {
-        int32_t begin = plan->blockStart[color];
-        int32_t count = plan->blockStart[color + 1] - begin;
-        if (count > 0)
-        {
-            task.blocks = (m2ContactBlock*)world->solver.contactBlocks + begin;
-            m2RunParallel(world, StageRange, &task, count, 1);
-        }
-    }
-    RunOverflow(world, plan, stage);
 }

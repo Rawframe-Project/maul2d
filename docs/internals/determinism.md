@@ -30,7 +30,7 @@ Every result that depends on an order has a canonical one:
 
 ## Threads
 
-The task hooks never change results. Parallel work is split into ranges where each item writes only its own output slot (a pair's manifold, a constraint block of one graph color, a particle's staging cell), so any split and any worker order produce the same bytes. Work whose order matters (the force passes of the fluid, which each read the velocities the previous one left; the merge of new pairs) stays serial. The concurrency test runs separate worlds on separate threads, and the golden scenes compare a four-worker run with the serial one.
+The task hooks never change results. Parallel work is split into ranges where each item writes only its own output slot (a pair's manifold, a body's velocity in an integration block, a constraint block of one graph color, a particle's staging cell), so any split and any worker order produce the same bytes. Joints and contacts share one coloring, joints first in slot order and then contacts in pair order, so no two constraints of one color touch the same dynamic body; the solve runs color after color, each color's joints and contacts together. The solver's stages run in one task for the whole solve, after Box2D v3: the calling thread publishes each stage, the task's ranges take its blocks, and continuous collision and the overflow run on the calling thread between stages. Work whose order matters (the force passes of the fluid, which each read the velocities the previous one left; the merge of new pairs) stays serial. The concurrency test runs separate worlds on separate threads, and the golden scenes compare a four-worker run with the serial one.
 
 ## State
 

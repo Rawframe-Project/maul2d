@@ -5,7 +5,8 @@
 // hands the rest to its kind. Each pass then loads the two bodies,
 // works out where the substep has taken the joint, lets the kind solve
 // its rows against that pose, and stores the dynamic bodies back.
-// Joints run serially in slot order.
+// Joints run by graph color, beside the contacts of their color; a
+// color's joints share no dynamic body, so they run in any order.
 
 #include "joint_solver.h"
 
@@ -104,23 +105,32 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
     c->angle = m2UnwindAngleWork(m2RelativeJointAngle(qA, qB) - joints->jointRefAngle[j]);
 }
 
-int32_t m2PrepareJoints(m2World* world, m2JointConstraint* joints, float h)
+int32_t m2SelectJoints(m2World* world)
 {
     int32_t count = 0;
     for (int32_t j = 0; j < world->joints.maxJointIndex; ++j)
     {
-        if (!JointSolves(world, j))
+        if (JointSolves(world, j))
         {
-            continue;
+            world->solver.jointOrder[count] = j;
+            count += 1;
         }
-        m2JointConstraint* c = joints + count;
-        count += 1;
+    }
+    return count;
+}
+
+void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begin, int32_t end,
+                         float h)
+{
+    for (int32_t s = begin; s < end; ++s)
+    {
+        m2JointConstraint* c = joints + s;
+        int32_t j = c->jointIndex;
         PrepareCommon(world, c, j, h);
         m2JointFrame frame = {j, h, world->bodies.transforms[c->bodyA].q,
                               world->bodies.transforms[c->bodyB].q};
         s_kinds[c->type]->prepare(world, c, &frame);
     }
-    return count;
 }
 
 static m2JointBodies LoadBodies(const m2World* world, const m2JointConstraint* c)

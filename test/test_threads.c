@@ -18,16 +18,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-static m2World* BuildBusyScene(int32_t workerCount)
+static m2WorldDef BusyDef(void)
 {
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = 128;
     def.shapeCapacity = 128;
     def.jointCapacity = 32;
-    static int32_t s_workers[TP_MAX_WORKERS + 1];
-    s_workers[workerCount] = workerCount;
-    TpUseWorkers(&def, &s_workers[workerCount]);
-    m2World* world = NewWorld(&def);
+    return def;
+}
+
+static m2World* BuildBusyWorld(const m2WorldDef* def)
+{
+    m2World* world = NewWorld(def);
 
     m2BodyDef fd = m2DefaultBodyDef();
     fd.position = (m2Pos2){5.5e5, -0.5};
@@ -114,6 +116,15 @@ static m2World* BuildBusyScene(int32_t workerCount)
     return world;
 }
 
+static m2World* BuildBusyScene(int32_t workerCount)
+{
+    m2WorldDef def = BusyDef();
+    static int32_t s_workers[TP_MAX_WORKERS + 1];
+    s_workers[workerCount] = workerCount;
+    TpUseWorkers(&def, &s_workers[workerCount]);
+    return BuildBusyWorld(&def);
+}
+
 static void FireBullet(m2World* world, int32_t step)
 {
     m2BodyDef bd = m2DefaultBodyDef();
@@ -131,9 +142,8 @@ static void FireBullet(m2World* world, int32_t step)
     }
 }
 
-static uint64_t RunTrajectory(int32_t workerCount, int32_t steps)
+static uint64_t RunWorld(m2World* world, int32_t steps)
 {
-    m2World* world = BuildBusyScene(workerCount);
     uint64_t h = M2_HASH_INIT;
     for (int32_t i = 0; i < steps; ++i)
     {
@@ -149,18 +159,100 @@ static uint64_t RunTrajectory(int32_t workerCount, int32_t steps)
     return h;
 }
 
+static uint64_t RunTrajectory(int32_t workerCount, int32_t steps)
+{
+    return RunWorld(BuildBusyScene(workerCount), steps);
+}
+
 static void TestWorkerCountIsNonSemantic(void)
 {
     uint64_t serial = RunTrajectory(1, 150);
     uint64_t two = RunTrajectory(2, 150);
     uint64_t four = RunTrajectory(4, 150);
+    uint64_t eight = RunTrajectory(8, 150);
     CHECK(serial == two, "2 workers match the serial bits");
     CHECK(serial == four, "4 workers match the serial bits");
+    CHECK(serial == eight, "8 workers match the serial bits");
+}
+
+// Hosts of other shapes. The solve keeps one task open while its ranges
+// wait for the calling thread's next stage, so a host that runs every
+// range inside its enqueue, one that runs them only when finish is
+// called, and one that runs each item as its own range one after another
+// must all finish every step, with the serial bits.
+typedef struct HeldTask
+{
+    m2TaskFunction* task;
+    void* taskContext;
+    int32_t itemCount;
+    int32_t enqueues;
+} HeldTask;
+
+static void* InlineEnqueue(m2TaskFunction* task, int32_t itemCount, int32_t minRange,
+                           void* taskContext, void* userContext)
+{
+    (void)minRange;
+    HeldTask* held = (HeldTask*)userContext;
+    held->enqueues += 1;
+    for (int32_t i = 0; i < itemCount; ++i)
+    {
+        task(i, i + 1, taskContext);
+    }
+    return NULL;
+}
+
+static void InlineFinish(void* userTask, void* userContext)
+{
+    (void)userTask;
+    (void)userContext;
+}
+
+static void* DeferredEnqueue(m2TaskFunction* task, int32_t itemCount, int32_t minRange,
+                             void* taskContext, void* userContext)
+{
+    (void)minRange;
+    HeldTask* held = (HeldTask*)userContext;
+    held->task = task;
+    held->taskContext = taskContext;
+    held->itemCount = itemCount;
+    held->enqueues += 1;
+    return held;
+}
+
+static void DeferredFinish(void* userTask, void* userContext)
+{
+    (void)userContext;
+    HeldTask* held = (HeldTask*)userTask;
+    held->task(0, held->itemCount, held->taskContext);
+}
+
+static uint64_t RunWithHooks(m2EnqueueTaskFunction* enqueue, m2FinishTaskFunction* finish,
+                             HeldTask* held)
+{
+    m2WorldDef def = BusyDef();
+    def.enqueueTask = enqueue;
+    def.finishTask = finish;
+    def.userTaskContext = held;
+    return RunWorld(BuildBusyWorld(&def), 150);
+}
+
+static void TestAnyHostShapeKeepsTheBits(void)
+{
+    uint64_t serial = RunTrajectory(1, 150);
+    HeldTask inlineHost = {0};
+    HeldTask deferredHost = {0};
+    CHECK(RunWithHooks(InlineEnqueue, InlineFinish, &inlineHost) == serial,
+          "a host that runs ranges inside its enqueue matches the serial bits");
+    CHECK(RunWithHooks(DeferredEnqueue, DeferredFinish, &deferredHost) == serial,
+          "a host that runs ranges in its finish matches the serial bits");
+    CHECK(inlineHost.enqueues >= 150 && deferredHost.enqueues >= 150,
+          "every step handed its solve to the hooks");
 }
 
 int main(void)
 {
     TestWorkerCountIsNonSemantic();
+    TestAnyHostShapeKeepsTheBits();
 
     if (s_failures > 0)
     {

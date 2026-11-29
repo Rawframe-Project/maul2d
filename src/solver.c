@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// The step: integration, the solver stages in order, and the joint
-// break pass.
+// The step: the solver stages in order, and the joint break pass. Like
+// Box2D v3's solver, the step is a list of stages over blocks: preparing
+// the joints and the contacts, integrating the bodies, and each graph
+// color's joints and contacts. One host task runs the whole solve, and
+// the calling thread publishes each stage in turn; continuous collision
+// and the overflow run on the calling thread between stages. A block
+// writes only its own items, so the split never changes a bit.
 
 #include "solver.h"
 
 #include "ccd.h"
 #include "contact_solver.h"
+#include "graph_color.h"
 #include "joint.h"
 #include "joint_solver.h"
+#include "parallel.h"
 #include "rotation.h"
 #include "world_internal.h"
 
@@ -49,11 +56,17 @@ static void HoldLockedAxes(m2World* world, int32_t i)
 // Forces, gravity and damping for one substep. Damping is implicit,
 // v' = v / (1 + h d), so it can never reverse a velocity however large
 // h d grows; the forces add on top: v' = h (F / m + s g) + v / (1 + h d),
-// held within M2_SPEED_LIMIT.
-static void IntegrateVelocities(m2World* world, float h)
+// held within M2_SPEED_LIMIT. The first substep also starts the deltas,
+// which measure motion since the step began.
+static void IntegrateVelocities(m2World* world, int32_t begin, int32_t end, float h, bool first)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t i = begin; i < end; ++i)
     {
+        if (first)
+        {
+            world->solver.deltaPositions[i] = (m2Vec2){0.0f, 0.0f};
+            world->solver.deltaRotations[i] = (m2Rot){1.0f, 0.0f};
+        }
         if (!Moving(world, i) || world->bodies.types[i] != (uint8_t)m2_dynamicBody)
         {
             continue;
@@ -73,18 +86,6 @@ static void IntegrateVelocities(m2World* world, float h)
                             angDamp * world->bodies.angularVelocities[i],
                         M2_SPEED_LIMIT);
         HoldLockedAxes(world, i);
-    }
-}
-
-// Bullet substep origins, captured before positions move.
-static void CaptureBulletOrigins(m2World* world)
-{
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
-    {
-        if (world->bodies.bullets[i] != 0 && world->bodies.disabled[i] == 0)
-        {
-            world->solver.ccdPrevPositions[i] = world->bodies.transforms[i].p;
-        }
     }
 }
 
@@ -132,10 +133,16 @@ static void AdvancePose(m2World* world, int32_t i, float h)
     world->bodies.transforms[i].p.y += (double)(centerBefore.y - centerAfter.y);
 }
 
-static void IntegratePositions(m2World* world, float h, float invH)
+// Moves the bodies; a bullet's substep origin is captured first, for
+// continuous collision.
+static void IntegratePositions(m2World* world, int32_t begin, int32_t end, float h, float invH)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t i = begin; i < end; ++i)
     {
+        if (world->bodies.bullets[i] != 0 && world->bodies.disabled[i] == 0)
+        {
+            world->solver.ccdPrevPositions[i] = world->bodies.transforms[i].p;
+        }
         if (!Moving(world, i))
         {
             continue;
@@ -194,61 +201,217 @@ static void BreakJoints(m2World* world, float invH)
     }
 }
 
-// The step's constraints: contacts planned into colored blocks and the
-// joints behind them in the same scratch block.
+/// The stages. The colors' stages run warm start, solve, relax and
+// restitution in turn, as the step sets them.
+enum
+{
+    STAGE_PREPARE_JOINTS,
+    STAGE_PREPARE_CONTACTS,
+    STAGE_INTEGRATE_VELOCITIES,
+    STAGE_INTEGRATE_POSITIONS,
+    STAGE_STORE,
+    STAGE_COLOR,
+};
+
+// The least items in a block: enough work to pay for a claim.
+#define BODY_BLOCK  64
+#define JOINT_BLOCK 16
+#define LANE_BLOCK  4 // contact lane blocks, or groups of eight constraints
+#define GROUP       8 // constraints in a group, about a lane block's work
+
+// The step's work: the constraints, their colors and blocks, and the
+// runner that runs the stages.
 typedef struct StepWork
 {
+    m2StageRunner runner;
+    m2World* world;
     m2ContactPlan plan;
     m2JointConstraint* joints;
     int32_t jointCount;
+    int32_t jointColorStart[M2_GRAPH_COLORS + 2]; // the last range is the overflow
+    float h;
+    float invH;
+    bool firstSubstep;
+    m2ContactStage op; // what the color stages run
 } StepWork;
 
-static void PrepareStep(m2World* world, StepWork* work, float h, float invH)
+static int32_t Groups(int32_t count)
 {
-    // The deltas measure motion since the step began.
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
-    {
-        world->solver.deltaPositions[i] = (m2Vec2){0.0f, 0.0f};
-        world->solver.deltaRotations[i] = (m2Rot){1.0f, 0.0f};
-    }
-    work->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
-    work->plan.count = m2PrepareContacts(world, work->plan.constraints, h);
-    work->plan.invH = invH;
-    work->plan.reversed = false;
-    work->joints =
-        (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
-                             (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
-    work->jointCount = m2PrepareJoints(world, work->joints, h);
-    m2PlanContacts(world, &work->plan);
+    return (count + GROUP - 1) / GROUP;
+}
 
-    const int32_t* colorStart = work->plan.colorStart;
-    world->solver.lastConstraintCount = work->plan.count;
-    world->solver.lastOverflow = colorStart[M2_GRAPH_COLORS + 1] - colorStart[M2_GRAPH_COLORS];
+static int32_t MinI(int32_t a, int32_t b)
+{
+    return a < b ? a : b;
+}
+
+// Items [begin, end) of a stage made of lanes lane blocks, then groups of
+// count constraints: the lane blocks, and the constraints of the groups.
+typedef struct Parts
+{
+    int32_t laneBegin;
+    int32_t laneEnd;
+    int32_t begin;
+    int32_t end;
+} Parts;
+
+static Parts SplitParts(int32_t begin, int32_t end, int32_t lanes, int32_t count)
+{
+    Parts p;
+    p.laneBegin = MinI(begin, lanes);
+    p.laneEnd = MinI(end, lanes);
+    p.begin = MinI((begin > lanes ? begin - lanes : 0) * GROUP, count);
+    p.end = MinI((end > lanes ? end - lanes : 0) * GROUP, count);
+    return p;
+}
+
+// The last step's coloring, for the counters.
+static void RecordColoring(m2World* world, const StepWork* w)
+{
+    const int32_t* colorStart = w->plan.colorStart;
+    const int32_t* jointStart = w->jointColorStart;
+    world->solver.lastConstraintCount = w->plan.count;
+    world->solver.lastOverflow = colorStart[M2_GRAPH_COLORS + 1] - colorStart[M2_GRAPH_COLORS] +
+                                 jointStart[M2_GRAPH_COLORS + 1] - jointStart[M2_GRAPH_COLORS];
     world->solver.lastGraphColors = 0;
     for (int32_t c = 0; c < M2_GRAPH_COLORS; ++c)
     {
-        world->solver.lastGraphColors += colorStart[c + 1] > colorStart[c] ? 1 : 0;
+        bool used = colorStart[c + 1] > colorStart[c] || jointStart[c + 1] > jointStart[c];
+        world->solver.lastGraphColors += used ? 1 : 0;
     }
 }
 
-// One substep: forces in; warm start, then the biased solve pushing
-// overlap and joint error out (joints first, so contacts see the
-// joints' result); positions move; continuous collision clamps the
-// fast bodies; then the relax pass, unbiased, removes the velocity the
-// push added.
-static void Substep(m2World* world, StepWork* work, float h, float invH, int32_t index)
+// Selects and colors the constraints, joints first, and lays out the
+// blocks; the stages prepare them.
+static void PlanStep(m2World* world, StepWork* w, float h, float invH)
 {
-    IntegrateVelocities(world, h);
-    work->plan.reversed = (index & 1) != 0;
-    m2WarmStartJoints(world, work->joints, work->jointCount);
-    m2RunContactStage(world, &work->plan, m2_stageWarmStart);
-    m2SolveJoints(world, work->joints, work->jointCount, true, invH);
-    m2RunContactStage(world, &work->plan, m2_stageSolve);
-    CaptureBulletOrigins(world);
-    IntegratePositions(world, h, invH);
-    m2SolveContinuous(world); // the last stage that moves transforms
-    m2SolveJoints(world, work->joints, work->jointCount, false, invH);
-    m2RunContactStage(world, &work->plan, m2_stageRelax);
+    w->world = world;
+    w->h = h;
+    w->invH = invH;
+    w->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
+    w->plan.invH = invH;
+    w->plan.reversed = false;
+    w->joints =
+        (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
+                             (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
+    m2ClearColors(world);
+    w->jointCount = m2SelectJoints(world);
+    m2ColorJoints(world, w->jointCount, w->joints, w->jointColorStart);
+    w->plan.count = m2SelectContacts(world, w->plan.constraints);
+    m2PlanContacts(world, &w->plan, h);
+    RecordColoring(world, w);
+}
+
+static int32_t LaneBlocks(const StepWork* w)
+{
+    return w->plan.blockStart[M2_GRAPH_COLORS];
+}
+
+static int32_t OverflowCount(const StepWork* w)
+{
+    return w->plan.colorStart[M2_GRAPH_COLORS + 1] - w->plan.colorStart[M2_GRAPH_COLORS];
+}
+
+// Every lane block, then the overflow's constraints.
+static void PrepareContacts(StepWork* w, int32_t begin, int32_t end)
+{
+    Parts p = SplitParts(begin, end, LaneBlocks(w), OverflowCount(w));
+    m2PrepareContactBlocks(w->world, &w->plan, p.laneBegin, p.laneEnd);
+    m2PrepareContactOverflow(w->world, &w->plan, p.begin, p.end);
+}
+
+// Every lane block, then every joint.
+static void Store(StepWork* w, int32_t begin, int32_t end)
+{
+    Parts p = SplitParts(begin, end, LaneBlocks(w), w->jointCount);
+    m2RunContactBlocks(w->world, &w->plan, m2_stageStore, p.laneBegin, p.laneEnd);
+    m2StoreJointImpulses(w->world, w->joints + p.begin, p.end - p.begin);
+}
+
+// Runs the stage's pass on joint slots [begin, end).
+static void RunJoints(StepWork* w, int32_t begin, int32_t end)
+{
+    if (w->op == m2_stageWarmStart)
+    {
+        m2WarmStartJoints(w->world, w->joints + begin, end - begin);
+    }
+    else if (w->op == m2_stageSolve || w->op == m2_stageRelax)
+    {
+        m2SolveJoints(w->world, w->joints + begin, end - begin, w->op == m2_stageSolve, w->invH);
+    }
+}
+
+// A color's lane blocks, then its joints.
+static void RunColor(StepWork* w, int32_t color, int32_t begin, int32_t end)
+{
+    int32_t laneStart = w->plan.blockStart[color];
+    int32_t jointStart = w->jointColorStart[color];
+    Parts p = SplitParts(begin, end, w->plan.blockStart[color + 1] - laneStart,
+                         w->jointColorStart[color + 1] - jointStart);
+    m2RunContactBlocks(w->world, &w->plan, w->op, laneStart + p.laneBegin, laneStart + p.laneEnd);
+    if (p.end > p.begin)
+    {
+        RunJoints(w, jointStart + p.begin, jointStart + p.end);
+    }
+}
+
+static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
+{
+    StepWork* w = (StepWork*)context;
+    switch (stage)
+    {
+    case STAGE_PREPARE_JOINTS:
+        m2PrepareJointSlots(w->world, w->joints, begin, end, w->h);
+        break;
+    case STAGE_PREPARE_CONTACTS:
+        PrepareContacts(w, begin, end);
+        break;
+    case STAGE_INTEGRATE_VELOCITIES:
+        IntegrateVelocities(w->world, begin, end, w->h, w->firstSubstep);
+        break;
+    case STAGE_INTEGRATE_POSITIONS:
+        IntegratePositions(w->world, begin, end, w->h, w->invH);
+        break;
+    case STAGE_STORE:
+        Store(w, begin, end);
+        break;
+    default:
+        RunColor(w, stage - STAGE_COLOR, begin, end);
+        break;
+    }
+}
+
+// One pass over every color, then the overflow on the calling thread:
+// its joints, then its contacts.
+static void RunColors(StepWork* w, m2ContactStage op)
+{
+    w->op = op;
+    for (int32_t c = 0; c < M2_GRAPH_COLORS; ++c)
+    {
+        int32_t lanes = w->plan.blockStart[c + 1] - w->plan.blockStart[c];
+        int32_t joints = w->jointColorStart[c + 1] - w->jointColorStart[c];
+        int32_t groups = op == m2_stageRestitution ? 0 : Groups(joints);
+        m2StagesRun(&w->runner, STAGE_COLOR + c, lanes + groups, LANE_BLOCK);
+    }
+    RunJoints(w, w->jointColorStart[M2_GRAPH_COLORS], w->jointColorStart[M2_GRAPH_COLORS + 1]);
+    m2RunContactOverflow(w->world, &w->plan, op);
+}
+
+// One substep: forces in; warm start, then the biased solve pushing
+// overlap and joint error out; positions move; continuous collision
+// clamps the fast bodies; then the relax pass, unbiased, removes the
+// velocity the push added.
+static void Substep(StepWork* w, int32_t index)
+{
+    int32_t bodies = w->world->bodies.maxBodyIndex;
+    w->firstSubstep = index == 0;
+    w->plan.reversed = (index & 1) != 0;
+    m2StagesRun(&w->runner, STAGE_INTEGRATE_VELOCITIES, bodies, BODY_BLOCK);
+    RunColors(w, m2_stageWarmStart);
+    RunColors(w, m2_stageSolve);
+    m2StagesRun(&w->runner, STAGE_INTEGRATE_POSITIONS, bodies, BODY_BLOCK);
+    m2SolveContinuous(w->world); // the last stage that moves transforms
+    RunColors(w, m2_stageRelax);
 }
 
 void m2SolveStep(m2World* world, float dt, int32_t substepCount)
@@ -256,16 +419,21 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     float h = dt / (float)substepCount;
     float invH = h > 0.0f ? 1.0f / h : 0.0f;
     world->lastInvH = invH;
-    StepWork work;
-    PrepareStep(world, &work, h, invH);
+    StepWork w;
+    m2StagesBegin(&w.runner, world, RunStage, &w);
+    PlanStep(world, &w, h, invH);
+    m2StagesRun(&w.runner, STAGE_PREPARE_JOINTS, w.jointCount, JOINT_BLOCK);
+    m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
+                LANE_BLOCK);
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
-        Substep(world, &work, h, invH, sub);
+        Substep(&w, sub);
     }
     // Once per step: the bounce, then the impulses kept for the next
     // step's warm start, then the joints that could not hold.
-    m2RunContactStage(world, &work.plan, m2_stageRestitution);
-    m2RunContactStage(world, &work.plan, m2_stageStore);
-    m2StoreJointImpulses(world, work.joints, work.jointCount);
+    RunColors(&w, m2_stageRestitution);
+    m2StagesRun(&w.runner, STAGE_STORE, LaneBlocks(&w) + Groups(w.jointCount), LANE_BLOCK);
+    m2RunContactOverflow(world, &w.plan, m2_stageStore);
+    m2StagesEnd(&w.runner);
     BreakJoints(world, invH);
 }
