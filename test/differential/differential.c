@@ -391,7 +391,8 @@ static void RunScene(const DiffBackend* b, const Scene* scene, double* out)
     {
         out[i] = 0.0;
     }
-    b->createWorld();
+    DiffWorldConfig config = {1, true};
+    b->createWorld(&config);
     scene->run(b, out);
     b->destroyWorld();
 }

@@ -71,7 +71,7 @@ cmake --preset linux-differential && cmake --build --preset linux-differential
 ctest --preset linux-differential
 ```
 
-`-DFETCHCONTENT_SOURCE_DIR_BOX2D=<dir>` uses a local Box2D checkout instead of fetching it. A new scene sets both sides up through the backend, never through either library directly, so the two always get the same calls.
+`-DFETCHCONTENT_SOURCE_DIR_BOX2D=<dir>` uses a local Box2D checkout instead of fetching it. The same build makes `differential_speed`, which times both libraries on larger scenes; [performance](../internals/performance.md) says how to run it and keeps the results. A new scene sets both sides up through the backend, never through either library directly, so the two always get the same calls.
 
 ## Reproducing a fuzz finding
 

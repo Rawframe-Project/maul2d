@@ -18,8 +18,15 @@
 #define DIFF_DT       (1.0f / 60.0f)
 #define DIFF_SUBSTEPS 4
 
-// The most bodies a scene makes.
-#define DIFF_MAX_BODIES 64
+// The most bodies, shapes and joints a scene makes.
+#define DIFF_MAX_BODIES 8192
+
+// How a scene's world steps.
+typedef struct DiffWorldConfig
+{
+    int workers;      // 0 or 1: serial; more: on the shared task pool, started with as many
+    bool enableSleep; // true for the differential's scenes
+} DiffWorldConfig;
 
 typedef enum DiffBodyType
 {
@@ -58,7 +65,7 @@ typedef struct DiffBodyState
 typedef struct DiffBackend
 {
     const char* name;
-    void (*createWorld)(void);
+    void (*createWorld)(const DiffWorldConfig* config);
     void (*destroyWorld)(void);
     int (*addBody)(const DiffBodyDef* def);
     void (*addBox)(int body, float halfWidth, float halfHeight, const DiffMaterial* material);

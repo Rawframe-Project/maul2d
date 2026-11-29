@@ -18,6 +18,7 @@
 - [Overview](internals/overview.md): the library profile, ids and misuse, host code, a step, how the parts fit.
 - [Glossary](internals/glossary.md).
 - [Determinism](internals/determinism.md): arithmetic, order, threads, state, and the golden scenes that hold them.
+- [Performance](internals/performance.md): the speed targets against Box2D v3, how they are measured, and where they stand.
 - [Snapshots and the journal](internals/snapshots-and-journal.md): the state table, the formats, untrusted bytes, replay.
 - [References](internals/references.md): the published sources behind the algorithms.
 - [Maul conventions](internals/maul-conventions.md): the rules every Maul library follows.

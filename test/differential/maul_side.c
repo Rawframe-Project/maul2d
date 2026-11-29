@@ -4,6 +4,7 @@
 // The harness's backend on Maul2D, through the public headers only.
 
 #include "diff.h"
+#include "task_pool.h"
 
 #include "maul2d/maul2d.h"
 
@@ -24,9 +25,37 @@ static void Require(m2Result result, const char* what)
     }
 }
 
-static void CreateWorld(void)
+static void RunMaulRange(const DiffPoolTask* task, int start, int end, uint32_t worker)
+{
+    (void)worker;
+    ((m2TaskFunction*)task->function)(start, end, task->context);
+}
+
+static void* EnqueueMaul(m2TaskFunction* task, int32_t itemCount, int32_t minRange,
+                         void* taskContext, void* userContext)
+{
+    (void)userContext;
+    return DiffPoolEnqueue(RunMaulRange, (void*)task, taskContext, itemCount, minRange);
+}
+
+static void FinishMaul(void* userTask, void* userContext)
+{
+    (void)userContext;
+    DiffPoolFinish((DiffPoolTask*)userTask);
+}
+
+static void CreateWorld(const DiffWorldConfig* config)
 {
     m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = DIFF_MAX_BODIES;
+    def.shapeCapacity = DIFF_MAX_BODIES;
+    def.jointCapacity = DIFF_MAX_BODIES;
+    def.enableSleep = config->enableSleep;
+    if (config->workers > 1)
+    {
+        def.enqueueTask = EnqueueMaul;
+        def.finishTask = FinishMaul;
+    }
     Require(m2CreateWorld(&def, &s_world), "m2CreateWorld");
     s_bodyCount = 0;
 }
@@ -46,7 +75,7 @@ static int AddBody(const DiffBodyDef* d)
     }
     m2BodyDef def = m2DefaultBodyDef();
     def.type = d->type == DIFF_DYNAMIC ? m2_dynamicBody : m2_staticBody;
-    def.position = (m2Pos2){d->x, d->y};
+    def.position = (m2Pos2){(double)d->x, (double)d->y};
     def.linearVelocity = (m2Vec2){d->vx, d->vy};
     def.gravityScale = d->gravityScale;
     def.enableBullet = d->bullet;
@@ -106,8 +135,8 @@ static void AddRevolute(int a, int b, float pivotX, float pivotY, float motorSpe
     m2RevoluteJointDef def = m2DefaultRevoluteJointDef();
     def.bodyIdA = s_bodies[a];
     def.bodyIdB = s_bodies[b];
-    def.localAnchorA = LocalPoint(a, pivotX, pivotY);
-    def.localAnchorB = LocalPoint(b, pivotX, pivotY);
+    def.localAnchorA = LocalPoint(a, (double)pivotX, (double)pivotY);
+    def.localAnchorB = LocalPoint(b, (double)pivotX, (double)pivotY);
     def.enableMotor = maxTorque > 0.0f;
     def.motorSpeed = motorSpeed;
     def.maxMotorEffort = maxTorque;
@@ -147,9 +176,9 @@ static DiffBodyState GetState(int body)
     s.x = p.x;
     s.y = p.y;
     s.angle = atan2((double)q.s, (double)q.c);
-    s.vx = v.x;
-    s.vy = v.y;
-    s.w = m2Body_GetAngularVelocity(s_world, id);
+    s.vx = (double)v.x;
+    s.vy = (double)v.y;
+    s.w = (double)m2Body_GetAngularVelocity(s_world, id);
     s.awake = m2Body_IsAwake(s_world, id);
     return s;
 }

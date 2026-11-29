@@ -5,6 +5,7 @@
 // CMakeLists.txt pins.
 
 #include "diff.h"
+#include "task_pool.h"
 
 #include "box2d/box2d.h"
 
@@ -16,9 +17,34 @@ static b2WorldId s_world;
 static b2BodyId s_bodies[DIFF_MAX_BODIES];
 static int s_bodyCount;
 
-static void CreateWorld(void)
+static void RunBox2DRange(const DiffPoolTask* task, int start, int end, uint32_t worker)
+{
+    ((b2TaskCallback*)task->function)(start, end, worker, task->context);
+}
+
+static void* EnqueueBox2D(b2TaskCallback* task, int itemCount, int minRange, void* taskContext,
+                          void* userContext)
+{
+    (void)userContext;
+    return DiffPoolEnqueue(RunBox2DRange, (void*)task, taskContext, itemCount, minRange);
+}
+
+static void FinishBox2D(void* userTask, void* userContext)
+{
+    (void)userContext;
+    DiffPoolFinish((DiffPoolTask*)userTask);
+}
+
+static void CreateWorld(const DiffWorldConfig* config)
 {
     b2WorldDef def = b2DefaultWorldDef();
+    def.enableSleep = config->enableSleep;
+    if (config->workers > 1)
+    {
+        def.workerCount = config->workers;
+        def.enqueueTask = EnqueueBox2D;
+        def.finishTask = FinishBox2D;
+    }
     s_world = b2CreateWorld(&def);
     s_bodyCount = 0;
 }
@@ -134,12 +160,12 @@ static DiffBodyState GetState(int body)
     b2Rot q = b2Body_GetRotation(id);
     b2Vec2 v = b2Body_GetLinearVelocity(id);
     DiffBodyState s;
-    s.x = p.x;
-    s.y = p.y;
+    s.x = (double)p.x;
+    s.y = (double)p.y;
     s.angle = atan2((double)q.s, (double)q.c);
-    s.vx = v.x;
-    s.vy = v.y;
-    s.w = b2Body_GetAngularVelocity(id);
+    s.vx = (double)v.x;
+    s.vy = (double)v.y;
+    s.w = (double)b2Body_GetAngularVelocity(id);
     s.awake = b2Body_IsAwake(id);
     return s;
 }
