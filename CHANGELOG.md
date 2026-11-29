@@ -11,16 +11,28 @@ across minor versions.
 
 ## [1.5.0](https://github.com/Rawframe-Project/maul2d/compare/v1.4.0...v1.5.0) (2026-11-29)
 
+This release makes a sensor report only real overlap, measured where the step leaves the bodies, as Box2D v3.1 does, and validates polygons by their thickness and convexity instead of by length to width: a box 0.01 m thick is valid at any length, and a ring that winds more than once is refused. Worlds with sensors step to other events: one golden line moves. `M2_JOURNAL_VERSION` stays 11 and `M2_SNAPSHOT_VERSION` stays 9. As in every minor release, snapshots and tapes written by 1.4 are refused with `m2_errorVersion`.
+
+### Changed
+
+- **Results:** sensor events and overlaps come from the poses the step's solve left, and nearness no longer counts ([#385](https://github.com/Rawframe-Project/maul2d/pull/385)); see Added. Solid contacts step exactly as before. One golden line moves, the same in the scalar and AVX2 builds:
+  - `CONTACTS` hashes its sensor zone's event stream, whose steps and counts change.
+
+  | Line | 1.4.0 | 1.5.0 |
+  |---|---|---|
+  | `CONTACTS` | `6d21a40bb3c38814` | `dd005657805e70ca` |
+
+- **Polygons:** `m2ValidatePolygon`, and so `m2MakePolygon`, `m2MakeBox` and `m2CreatePolygonShape`, apply a new rule ([#383](https://github.com/Rawframe-Project/maul2d/pull/383), [#386](https://github.com/Rawframe-Project/maul2d/pull/386)). Every edge is at least 0.01 m, every other vertex lies strictly inside each edge's line, and some vertex lies more than the linear slop (0.005 m) inside it. Every box valid in 1.4 is still valid. A hand-built polygon under 0.005 m thick across some edge is now refused; 1.4 accepted one only when it was short, under about 0.6 m.
 
 ### Added
 
-* **collision:** count a sensor's overlap where a step leaves the bodies ([#385](https://github.com/Rawframe-Project/maul2d/issues/385)) ([15fdc7b](https://github.com/Rawframe-Project/maul2d/commit/15fdc7b948d484f4e545c8058302995cbcd645c8))
-
+- **Sensors:** a shape is inside a sensor while the two overlap, touching included, at the poses the step's solve left ([#385](https://github.com/Rawframe-Project/maul2d/pull/385)). A ball 0.015 m above a sensor is no longer listed as inside, and a begin or end arrives on the first step in or out, not a step late. `m2World_GetSensorEvents` and `m2Shape_GetSensorOverlaps` follow it. A sensor pair that leaves the pair list between steps, such as a visitor teleported away, now ends with a sensor end event instead of a contact end.
+- **Long thin boxes:** a box more than about 250 times as long as it is thick is valid ([#383](https://github.com/Rawframe-Project/maul2d/pull/383)), for example a 30 m wall 0.1 m thick, which 1.4 refused.
 
 ### Fixed
 
-* **geometry:** refuse a polygon ring that winds more than once ([#386](https://github.com/Rawframe-Project/maul2d/issues/386)) ([a70793e](https://github.com/Rawframe-Project/maul2d/commit/a70793e75a998bc6ecf1630045167fa1df266693))
-* **geometry:** refuse polygons by thickness, not by length to width ([#383](https://github.com/Rawframe-Project/maul2d/issues/383)) ([dd50b86](https://github.com/Rawframe-Project/maul2d/commit/dd50b8624578f7c00da900ce58b656ee93a3ddc2))
+- **Polygons that wind twice:** `m2MakePolygon` accepted a ring that turns left at every corner but winds more than once, and building its shape tripped an assertion in the mass ([#386](https://github.com/Rawframe-Project/maul2d/pull/386)). A pentagram, which also winds twice, was accepted in 1.4 and stepped with its overlap counted twice in its mass. Both are now refused.
+- **Decomposition docs:** the `m2DecomposeOutline` block says which slivers it drops: a spike or strip thinner than the slop, or a dense curve's cap that no 8-vertex piece can take in ([#388](https://github.com/Rawframe-Project/maul2d/pull/388)).
 
 ## [1.4.0](https://github.com/Rawframe-Project/maul2d/compare/v1.3.2...v1.4.0) (2026-11-28)
 
