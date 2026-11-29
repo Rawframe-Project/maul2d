@@ -74,12 +74,18 @@ extern "C"
         float particleElasticStrength;
         float particleCohesionStrength;
         float particleNearPressureStrength;
-        /// The host's task system. The step hands enqueueTask a range job;
-        /// the host runs it on its own scheduler, splitting [0, itemCount)
-        /// into subranges of at least minRange, and finishTask returns only
-        /// when every subrange is done. Both null, the default, runs the
-        /// work serially on the calling thread. Any executor and any split
-        /// give the same bits.
+        /// The host's task system. The step hands enqueueTask range jobs,
+        /// one at a time; the host runs each on its own scheduler, splitting
+        /// [0, itemCount) into subranges of at least minRange, and
+        /// finishTask returns only when every subrange is done. The solve
+        /// is one job for the whole solve: each subrange joins it and runs
+        /// its share of every stage the calling thread publishes, busy-
+        /// waiting between stages, so split it into as many subranges as
+        /// threads you give the step. A subrange that runs inside
+        /// enqueueTask or finishTask on the calling thread, or that waits
+        /// too long for a stage, returns and leaves the work to the
+        /// caller. Both null, the default, runs the work serially on the
+        /// calling thread. Any executor and any split give the same bits.
         m2EnqueueTaskFunction* enqueueTask;
         m2FinishTaskFunction* finishTask;
         void* userTaskContext;

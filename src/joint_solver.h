@@ -102,8 +102,15 @@ extern const m2JointKind m2_gearJointKind;
 extern const m2JointKind m2_pulleyJointKind;
 extern const m2JointKind m2_ratchetJointKind;
 
-// The step's joint stages, in the order the solver runs them.
-int32_t m2PrepareJoints(m2World* world, m2JointConstraint* joints, float h);
+// The step's joint stages, in the order the solver runs them. Selection
+// lists the joints solved this step in solver.jointOrder, in slot order,
+// and returns how many; graph coloring then gives each constraint slot
+// its jointIndex, and prepare fills slots [begin, end). The passes take
+// a run of slots whose joints share no dynamic body, or run them in
+// order.
+int32_t m2SelectJoints(m2World* world);
+void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begin, int32_t end,
+                         float h);
 void m2WarmStartJoints(m2World* world, m2JointConstraint* joints, int32_t count);
 void m2SolveJoints(m2World* world, m2JointConstraint* joints, int32_t count, bool biased,
                    float invH);

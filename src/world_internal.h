@@ -316,6 +316,8 @@ typedef struct m2SolverScratch
     uint32_t* colorMasks;      // per body: colors already used (step-transient)
     uint8_t* constraintColors; // per constraint (step-transient)
     int32_t* colorOrder;       // constraints sorted by color (step-transient)
+    int32_t* jointOrder;       // per joint: the joints solved, in slot order (step-transient)
+    uint8_t* jointColors;      // per joint solved: its color (step-transient)
     int32_t lastConstraintCount;
     int32_t lastGraphColors;
     int32_t lastOverflow;

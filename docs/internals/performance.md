@@ -30,10 +30,10 @@ Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D: times from the 
 
 | scene | Maul2D ms, 1 worker | Box2D ms | ratio | Maul2D ms, 4 workers | Box2D ms | ratio | instructions per step, Maul2D / Box2D | ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large_pyramid | 5.31 | 3.88 | 1.37 | 4.88 | 1.22 | 4.01 | 53.3 M / 37.1 M | 1.44 |
-| scatter | 1.90 | 0.98 | 1.94 | 1.81 | 0.53 | 3.42 | 17.9 M / 10.6 M | 1.68 |
-| joint_grid | 3.74 | 1.70 | 2.21 | 3.73 | 0.82 | 4.58 | 35.2 M / 19.8 M | 1.78 |
-| bullets | 1.15 | 0.63 | 1.83 | 2.31 | 0.56 | 4.14 | 7.7 M / 3.5 M | 2.22 |
+| large_pyramid | 4.98 | 3.25 | 1.53 | 1.95 | 1.07 | 1.82 | 53.7 M / 37.1 M | 1.45 |
+| scatter | 1.76 | 0.93 | 1.90 | 1.27 | 0.63 | 2.03 | 18.0 M / 10.6 M | 1.70 |
+| joint_grid | 3.09 | 1.41 | 2.20 | 1.95 | 0.77 | 2.53 | 35.9 M / 19.8 M | 1.81 |
+| bullets | 0.94 | 0.50 | 1.85 | 0.99 | 0.37 | 2.69 | 7.8 M / 3.5 M | 2.24 |
 
 ## Targets
 
@@ -49,7 +49,7 @@ Every target is a ratio of 1 or less: no slower than Box2D at the same work.
 
 The issues carry callgrind profiles. In short:
 
-- **Workers (#389).** Maul2D runs three kinds of parallel loop: the narrowphase, each graph color of each contact stage in every substep, and the particle pass. Preparation, the joint solve, integration, islands, the pair update, continuous collision and sleep run on the calling thread, and the contact stages cost one dispatch per color per stage per substep. Box2D queues one task per worker for the whole solve, syncs its stages inside it, and runs almost every stage in parallel.
+- **Workers (#389).** The solve runs as Box2D's does: one task for the whole solve, whose ranges take blocks of each stage the calling thread publishes, with joints and contacts colored together and preparation, integration and the impulse store split into blocks. What still runs on the calling thread is the pair update, the solve's planning (selecting and coloring the constraints), continuous collision, islands and sleep; with four workers the planning alone is about a sixth of the pyramid's solve, and continuous collision is most of the bullets' step.
 - **Contacts (#390).** The contact solve, preparation and the step's own glue cost 28% to 73% more than Box2D's counterparts. Polygon collision is on par.
 - **Pairs (#391).** Finding and keeping pairs when many bodies move costs about twice Box2D's: proxies are reinserted one at a time where Box2D rebuilds in bulk, the pair list is sorted with `qsort` every step, and the contact stash is copied.
 - **Joints (#392).** The joint point pair solves its 2x2 mass in f64 (`docs/internals/determinism.md`), and the joints pass through a generic dispatch.

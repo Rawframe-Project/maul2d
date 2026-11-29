@@ -391,6 +391,8 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(solver.colorMasks, uint32_t, body, 0, 0),
     M2_STATE_ARRAY(solver.constraintColors, uint8_t, pair, 0, 0),
     M2_STATE_ARRAY(solver.colorOrder, int32_t, pair, 0, 0),
+    M2_STATE_ARRAY(solver.jointOrder, int32_t, joint, 0, 0),
+    M2_STATE_ARRAY(solver.jointColors, uint8_t, joint, 0, 0),
     M2_STATE_ARRAY(events.beginEvents, m2ContactBeginEvent, pair, 0, 0),
     M2_STATE_ARRAY(events.endEvents, m2ContactEndEvent, pair, 0, 0),
     M2_STATE_ARRAY(events.sensorBeginEvents, m2SensorBeginEvent, pair, 0, 0),

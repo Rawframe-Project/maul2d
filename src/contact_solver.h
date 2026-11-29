@@ -20,17 +20,33 @@ typedef struct m2ContactPlan
     int32_t count;
     int32_t colorStart[M2_GRAPH_COLORS + 2]; // the last range is the overflow
     int32_t blockStart[M2_GRAPH_COLORS + 1];
+    m2Softness soft[2]; // between dynamic bodies, and against an anchored one
     float invH;
     bool reversed; // points in reverse order this substep
 } m2ContactPlan;
 
-int32_t m2PrepareContacts(m2World* world, m2ContactConstraint* constraints, float h);
+// Lists the pairs solved this step, in pair order, with their bodies,
+// masses and point counts. Returns how many.
+int32_t m2SelectContacts(m2World* world, m2ContactConstraint* constraints);
 
-// Colors the prepared constraints and packs the colored ones into blocks.
-void m2PlanContacts(m2World* world, m2ContactPlan* plan);
+// Colors the selected constraints, after the joints, and lays out the
+// colored ones in blocks; the blocks are filled by m2PrepareContactBlocks.
+void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h);
 
-// Colors run block-parallel in color order; the overflow runs serially.
-void m2RunContactStage(m2World* world, const m2ContactPlan* plan, m2ContactStage stage);
+// Prepares the constraints of blocks [begin, end) and packs them.
+void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end);
+
+// Prepares the overflow's constraints [begin, end), counted from its start.
+void m2PrepareContactOverflow(m2World* world, const m2ContactPlan* plan, int32_t begin,
+                              int32_t end);
+
+// Runs a stage over blocks [begin, end); blocks of one color share no
+// dynamic body.
+void m2RunContactBlocks(m2World* world, const m2ContactPlan* plan, m2ContactStage stage,
+                        int32_t begin, int32_t end);
+
+// Runs a stage over the overflow, serially in pair order.
+void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStage stage);
 
 // sizeof(m2ContactConstraint): the scratch block is sized by its owner.
 int32_t m2ContactConstraintSize(void);
