@@ -159,6 +159,14 @@
       }
     },
     {
+      "name": "linux-differential-clang",
+      "displayName": "Clang 20, Release, the Box2D differential for counting instructions under valgrind",
+      "inherits": [
+        "clang",
+        "linux-differential"
+      ]
+    },
+    {
       "name": "linux-arm64-gcc-14",
       "displayName": "GCC 14 on arm64, NEON backend, Release",
       "inherits": "linux-gcc-14"
@@ -258,6 +266,10 @@
     {
       "name": "linux-differential",
       "configurePreset": "linux-differential"
+    },
+    {
+      "name": "linux-differential-clang",
+      "configurePreset": "linux-differential-clang"
     },
     {
       "name": "linux-arm64-gcc-14",
