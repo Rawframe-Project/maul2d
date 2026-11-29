@@ -25,6 +25,66 @@ static float EdgeLength(m2Vec2 a, m2Vec2 b)
     return sqrtf(dx * dx + dy * dy);
 }
 
+// The vertex average, the apex RoundedPolygonMass sums a polygon's core
+// triangles from.
+static m2Vec2 PolygonApex(const m2Vec2* vertices, int32_t count)
+{
+    m2Vec2 o = {0.0f, 0.0f};
+    for (int32_t i = 0; i < count; ++i)
+    {
+        o.x += vertices[i].x / (float)count;
+        o.y += vertices[i].y / (float)count;
+    }
+    return o;
+}
+
+// The core triangle from the apex o over the edge from p to q: its two
+// legs, and its signed area, which RoundedPolygonMass sums.
+static float CoreTriangle(m2Vec2 o, m2Vec2 p, m2Vec2 q, m2Vec2* aOut, m2Vec2* bOut)
+{
+    m2Vec2 a = {p.x - o.x, p.y - o.y};
+    m2Vec2 b = {q.x - o.x, q.y - o.y};
+    *aOut = a;
+    *bOut = b;
+    return 0.5f * (a.x * b.y - a.y * b.x);
+}
+
+// Whether the polygon is convex across the edge from vertex i to the next
+// and thicker than the slop there: every other vertex lies strictly
+// inside the edge's line, so the ring winds once (a ring turning left at
+// every corner can still wind twice), and the deepest lies more than
+// M2_LINEAR_SLOP inside, so the solver has an inside to resolve and the
+// area and inertia do not vanish. The bound is absolute, as the slop is,
+// so length never counts: with the edge floor, a box 0.01 m thick passes
+// however long it is. In double, where the products of floats are exact.
+M2_NODISCARD static bool ConvexAndThickAcross(const m2Polygon* polygon, int32_t i)
+{
+    int32_t j = (i + 1) % polygon->count;
+    m2Vec2 a = polygon->vertices[i];
+    m2Vec2 b = polygon->vertices[j];
+    double ex = (double)b.x - (double)a.x;
+    double ey = (double)b.y - (double)a.y;
+    double deepest = 0.0;
+    for (int32_t k = 0; k < polygon->count; ++k)
+    {
+        if (k == i || k == j)
+        {
+            continue;
+        }
+        m2Vec2 v = polygon->vertices[k];
+        double inside = ex * ((double)v.y - (double)a.y) - ey * ((double)v.x - (double)a.x);
+        if (!(inside > 0.0))
+        {
+            return false;
+        }
+        if (inside > deepest)
+        {
+            deepest = inside;
+        }
+    }
+    return deepest > (double)M2_LINEAR_SLOP * sqrt(ex * ex + ey * ey);
+}
+
 bool m2ValidateCircle(const m2Circle* circle)
 {
     return circle != NULL && m2LocalVec2(circle->center) && m2LocalLength(circle->radius) &&
@@ -62,42 +122,42 @@ bool m2ValidatePolygon(const m2Polygon* polygon)
 
     for (int32_t i = 0; i < polygon->count; ++i)
     {
-        m2Vec2 a = polygon->vertices[i];
-        m2Vec2 b = polygon->vertices[(i + 1) % polygon->count];
-        if (!m2LocalVec2(a))
-        {
-            return false;
-        }
-        float edge = EdgeLength(a, b);
-        if (edge < M2_MIN_EDGE_LENGTH)
-        {
-            return false; // near-coincident vertices: cancellation in normals
-        }
-        // Convexity + CCW winding: every cross product must be positive.
-        m2Vec2 c = polygon->vertices[(i + 2) % polygon->count];
-        float cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-        if (cross <= 0.0f)
-        {
-            return false;
-        }
-        // Thicker than the slop across every edge: some vertex lies more
-        // than M2_LINEAR_SLOP inside it. A thinner sliver has no inside
-        // the solver can resolve, and its area and inertia vanish. The
-        // bound is absolute, as the slop is, so length never counts: with
-        // the edge floor, a box 0.01 m thick passes however long it is.
-        float deepest = 0.0f;
-        for (int32_t k = 0; k < polygon->count; ++k)
-        {
-            m2Vec2 v = polygon->vertices[k];
-            float inside = (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x);
-            deepest = m2MaxF(deepest, inside);
-        }
-        if (deepest <= M2_LINEAR_SLOP * edge)
+        if (!m2LocalVec2(polygon->vertices[i]))
         {
             return false;
         }
     }
-    return true;
+    for (int32_t i = 0; i < polygon->count; ++i)
+    {
+        m2Vec2 a = polygon->vertices[i];
+        m2Vec2 b = polygon->vertices[(i + 1) % polygon->count];
+        if (EdgeLength(a, b) < M2_MIN_EDGE_LENGTH)
+        {
+            return false; // near-coincident vertices: cancellation in normals
+        }
+        // Counter-clockwise in float, where the normals are computed:
+        // every corner turns left.
+        m2Vec2 c = polygon->vertices[(i + 2) % polygon->count];
+        float cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (cross <= 0.0f || !ConvexAndThickAcross(polygon, i))
+        {
+            return false;
+        }
+    }
+    // The core area as RoundedPolygonMass sums it, in the same float
+    // steps. Every part it adds besides is positive and rounding is
+    // monotone, so its total is at least this sum: positive here, positive
+    // there.
+    m2Vec2 o = PolygonApex(polygon->vertices, polygon->count);
+    float area = 0.0f;
+    for (int32_t i = 0; i < polygon->count; ++i)
+    {
+        m2Vec2 a;
+        m2Vec2 b;
+        area += CoreTriangle(o, polygon->vertices[i], polygon->vertices[(i + 1) % polygon->count],
+                             &a, &b);
+    }
+    return area > 0.0f;
 }
 
 m2Result m2CheckCircle(const m2Circle* circle)
@@ -597,21 +657,16 @@ static void AddPart(Moments* m, float area, m2Vec2 centroid, float ownPolar)
 static m2MassData RoundedPolygonMass(const m2Vec2* vertices, const m2Vec2* normals, int32_t count,
                                      float radius, float density)
 {
-    m2Vec2 o = {0.0f, 0.0f};
-    for (int32_t i = 0; i < count; ++i)
-    {
-        o.x += vertices[i].x / (float)count;
-        o.y += vertices[i].y / (float)count;
-    }
+    m2Vec2 o = PolygonApex(vertices, count);
     Moments m = {0.0f, {0.0f, 0.0f}, 0.0f};
     for (int32_t i = 0; i < count; ++i)
     {
         int32_t j = i + 1 < count ? i + 1 : 0;
-        m2Vec2 a = {vertices[i].x - o.x, vertices[i].y - o.y};
-        m2Vec2 b = {vertices[j].x - o.x, vertices[j].y - o.y};
         // The core triangle o, a, b. Its second moment about o is
         // area / 6 * (a.a + a.b + b.b).
-        float tri = 0.5f * (a.x * b.y - a.y * b.x);
+        m2Vec2 a;
+        m2Vec2 b;
+        float tri = CoreTriangle(o, vertices[i], vertices[j], &a, &b);
         float triPolar = tri *
                          (a.x * a.x + a.y * a.y + a.x * b.x + a.y * b.y + b.x * b.x + b.y * b.y) *
                          (1.0f / 6.0f);
@@ -655,7 +710,7 @@ static m2MassData RoundedPolygonMass(const m2Vec2* vertices, const m2Vec2* norma
     }
     m2MassData data;
     data.mass = density * m.area;
-    M2_ASSERT(m.area > 0.0f); // validation guarantees this
+    M2_ASSERT(m.area > 0.0f); // m2ValidatePolygon sums the core the same way
     m2Vec2 c = {m.first.x / m.area, m.first.y / m.area};
     data.center = (m2Vec2){o.x + c.x, o.y + c.y};
     // About the centroid, so the caller's shift to the body center of
