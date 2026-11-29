@@ -283,9 +283,19 @@ void m2UpdatePairs(m2World* world)
                 {
                     int32_t a = (int32_t)(ok >> 32);
                     int32_t b = (int32_t)(ok & 0xFFFFFFFFu);
-                    if (world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0)
+                    // The destroy path emits its own; a sensor's end goes to
+                    // the sensor stream.
+                    bool alive =
+                        world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0;
+                    bool sensor =
+                        world->shapes.shapeSensor[a] != 0 || world->shapes.shapeSensor[b] != 0;
+                    if (alive && sensor)
                     {
-                        m2EmitEnd(world, a, b); // destroy path emits its own
+                        m2EmitSensorEnd(world, a, b);
+                    }
+                    else if (alive)
+                    {
+                        m2EmitEnd(world, a, b);
                     }
                 }
                 oi += 1;

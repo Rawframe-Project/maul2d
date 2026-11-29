@@ -90,7 +90,9 @@ extern "C"
         int32_t endCount;
     } m2SensorEvents;
 
-    /// Returns the sensor events of the last step. A destroyed or filtered
+    /// Returns the sensor events of the last step. A shape is inside a
+    /// sensor while the two overlap, touching included, where the step's
+    /// solve left them; nearness does not count. A destroyed or filtered
     /// overlap always emits its end.
     ///
     /// @param world  The world.
@@ -131,7 +133,9 @@ extern "C"
     /// several readers at once.
     M2_API m2JointEvents m2World_GetJointEvents(const m2World* world);
 
-    /// Lists the shapes inside a sensor now, in canonical pair order.
+    /// Lists the shapes inside a sensor, in canonical pair order: those
+    /// that overlapped it where the last step left them. A shape moved
+    /// since is counted again at the next step's end.
     ///
     /// @param world          The world.
     /// @param sensorShapeId  The sensor. A stale id or a shape that is not a

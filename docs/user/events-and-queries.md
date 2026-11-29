@@ -5,7 +5,7 @@ Nothing calls back into a program in the middle of a step. After a step, the pro
 ## Events
 
 - `m2World_GetContactEvents`: contacts that began and ended touching. A begin event carries what a game reacts to: the world normal, the contact points and the approach speed. An end event always follows a begin, even when the contact dies because a shape was destroyed or a filter or type changed.
-- `m2World_GetSensorEvents`: shapes that began and stopped overlapping a sensor, paired the same way. Each event names the sensor (`sensorShapeId`), the shape inside it (`visitorShapeId`) and the step; two sensors never detect each other.
+- `m2World_GetSensorEvents`: shapes that began and stopped overlapping a sensor, paired the same way. Each event names the sensor (`sensorShapeId`), the shape inside it (`visitorShapeId`) and the step; two sensors never detect each other. Overlap is measured where the step's solve left the bodies, as in Box2D, and counts only shapes that actually overlap, touching included. Contact events come from the start of the step, where a solid pair's speculative points begin it before the shapes meet.
 - `m2World_GetJointEvents`: joints that broke, with the force and torque that broke them.
 
 The arrays belong to the world and stay valid until the next step or restore. A refused step leaves them as the last step wrote them, so read them only after a step that returns `m2_success`. A restore clears them (a refused replay leaves them), and the steps simulated again after a rollback emit their events again, the end events of a destroy between steps included when the snapshot was taken after it; a program that must see each event once keys it by step and shape ids.

@@ -367,38 +367,87 @@ static void MoveProxies(m2World* world)
     }
 }
 
-// Begin and end events for every pair whose touching flag changed, in
-// canonical pair order.
+M2_NODISCARD static bool IsSensorPair(const m2World* world, int32_t i)
+{
+    int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
+    int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+    return world->shapes.shapeSensor[a] != 0 || world->shapes.shapeSensor[b] != 0;
+}
+
+// Contact begin and end events for every solid pair whose touching flag
+// changed, in canonical pair order. A solid pair touches when its
+// manifold has a point, speculative ones included: that is how the
+// solver stops a body before it arrives. Sensor pairs wait for
+// EmitSensorEvents.
 static void EmitTouchEvents(m2World* world)
 {
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
         uint8_t touchingNow = world->contacts.manifolds[i].pointCount > 0 ? 1 : 0;
-        if (touchingNow != world->contacts.pairTouching[i])
+        if (touchingNow != world->contacts.pairTouching[i] && !IsSensorPair(world, i))
         {
             int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
             int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-            bool sensor = world->shapes.shapeSensor[a] != 0 || world->shapes.shapeSensor[b] != 0;
             if (touchingNow != 0)
             {
-                if (sensor)
-                {
-                    m2EmitSensorBegin(world, a, b);
-                }
-                else
-                {
-                    m2EmitBegin(world, a, b, i);
-                }
-            }
-            else if (sensor)
-            {
-                m2EmitSensorEnd(world, a, b);
+                m2EmitBegin(world, a, b, i);
             }
             else
             {
                 m2EmitEnd(world, a, b);
             }
             world->contacts.pairTouching[i] = touchingNow;
+        }
+    }
+}
+
+// Whether a sensor pair's shapes overlap where the solve left them: some
+// manifold point at or below zero separation. The speculative points a
+// manifold also keeps lie outside, so they do not count.
+M2_NODISCARD static bool SensorPairOverlaps(const m2World* world, int32_t a, int32_t b)
+{
+    m2RelativePose pose = m2MakeRelativePose(world->bodies.transforms[world->shapes.shapeBody[a]],
+                                             world->bodies.transforms[world->shapes.shapeBody[b]]);
+    m2Manifold m =
+        m2ComputeManifold(&world->shapes.shapeGeometry[a], &world->shapes.shapeGeometry[b], pose);
+    for (int32_t k = 0; k < m.pointCount; ++k)
+    {
+        if (m.points[k].separation <= 0.0f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Sensor begin and end events for every sensor pair whose overlap
+// changed, in canonical pair order, from the poses the solve left: a
+// sensor reports who is inside after the step, as Box2D's do, and
+// m2Shape_GetSensorOverlaps lists the same. The pairs are the ones the
+// step began with; a shape that ends the step inside a sensor it was not
+// near at the start is reported a step later.
+static void EmitSensorEvents(m2World* world)
+{
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        if (!IsSensorPair(world, i))
+        {
+            continue;
+        }
+        int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
+        int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+        uint8_t overlapping = SensorPairOverlaps(world, a, b) ? 1 : 0;
+        if (overlapping != world->contacts.pairTouching[i])
+        {
+            if (overlapping != 0)
+            {
+                m2EmitSensorBegin(world, a, b);
+            }
+            else
+            {
+                m2EmitSensorEnd(world, a, b);
+            }
+            world->contacts.pairTouching[i] = overlapping;
         }
     }
 }
@@ -559,6 +608,7 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     uint64_t tSolve = m2TimeNowNs();
     m2UpdateSleep(world, dt);
     MoveProxies(world);
+    EmitSensorEvents(world);
 #ifdef MAUL2D_VALIDATE
     // The validate build walks the invariants after every step.
     M2_ASSERT(m2World_Validate(world));
