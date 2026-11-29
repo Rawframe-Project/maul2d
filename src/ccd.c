@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Bullet continuous collision: conservative advancement
-// per substep for bullet-flagged bodies. Deterministic by construction:
-// a bullet writes only its own pose, every shape in its sweep is advanced
-// against, and the earliest impact over them does not depend on the order
-// the trees yield them, so bullets sweep in any order, on any thread; iteration counts are capped,
-// and hitting the cap is documented behavior (slight overlap next substep, which the speculative
-// solver then resolves). Bullets do not sweep against other bullets.
+// Bullet continuous collision: conservative advancement per substep for
+// bullet-flagged bodies. Deterministic by construction: a bullet writes
+// only its own pose, every shape in its sweep is advanced against, and
+// the earliest impact over them does not depend on the order the trees
+// yield them, so bullets sweep in any order, on any thread. Iteration
+// counts are capped, and hitting the cap is documented behavior (slight
+// overlap next substep, which the speculative solver then resolves).
+// Bullets do not sweep against other bullets. A bullet against a shape
+// whose contact holds it slides along it; see ImpactOn.
 //
 // Simplifications: the bullet sweeps as its bounding circle (exact for
 // circle shapes, conservative for the rest), and rotation during the
@@ -162,6 +164,65 @@ static float EarliestImpact(const m2World* world, int32_t shape, m2Pos2 p0, doub
     return minT;
 }
 
+// Whether the solver holds the bullet against a shape this step: a pair
+// between one of the bullet's shapes and it has manifold points, so its
+// contact keeps the bullet on the shape's side of the contact plane.
+M2_NODISCARD static bool HeldByContact(const m2World* world, int32_t body, int32_t shape)
+{
+    for (int32_t bs = world->bodies.bodyShapeHead[body]; bs != -1; bs = world->shapes.shapeNext[bs])
+    {
+        uint64_t lo = (uint64_t)(bs < shape ? bs : shape);
+        uint64_t hi = (uint64_t)(bs < shape ? shape : bs);
+        uint64_t key = (lo << 32) | hi;
+        int32_t first = 0;
+        int32_t last = world->contacts.pairCount;
+        while (first < last)
+        {
+            int32_t mid = first + (last - first) / 2;
+            if (world->contacts.pairKeys[mid] < key)
+            {
+                first = mid + 1;
+            }
+            else
+            {
+                last = mid;
+            }
+        }
+        if (first < world->contacts.pairCount && world->contacts.pairKeys[first] == key &&
+            world->contacts.manifolds[first].pointCount > 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The bullet's impact on one shape. A shape the bullet already touches
+// where the sweep begins would stop it at once. When a contact holds the
+// bullet against it, the bullet may slide along it: only a core circle a
+// quarter of the bullet's radius sweeps, as in Box2D, and stops the bullet
+// should the contact let it sink that far, never at the start. Otherwise
+// (a bullet stopped against the shape earlier in this step, before any
+// contact) it stays where it is.
+static float ImpactOn(const m2World* world, int32_t body, int32_t shape, m2Pos2 p0, double mx,
+                      double my, float moveLen, float bulletRadius, float minT)
+{
+    if (DistanceToShape(world, shape, p0, bulletRadius) >= M2_TOI_TARGET)
+    {
+        return EarliestImpact(world, shape, p0, mx, my, moveLen, bulletRadius, minT);
+    }
+    if (!HeldByContact(world, body, shape))
+    {
+        return 0.0f;
+    }
+    float core = 0.25f * bulletRadius;
+    if (DistanceToShape(world, shape, p0, core) < M2_TOI_TARGET)
+    {
+        return minT; // already that deep: the contact pushes it out
+    }
+    return EarliestImpact(world, shape, p0, mx, my, moveLen, core, minT);
+}
+
 // Sweep one bullet from p0 toward its current position; clamp on impact.
 static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
 {
@@ -195,7 +256,7 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
         {
             if (BulletMayHit(world, body, shape))
             {
-                minT = EarliestImpact(world, shape, p0, mx, my, moveLen, bulletRadius, minT);
+                minT = ImpactOn(world, body, shape, p0, mx, my, moveLen, bulletRadius, minT);
             }
         }
     }

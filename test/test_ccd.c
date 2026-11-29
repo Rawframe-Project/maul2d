@@ -412,8 +412,79 @@ static void TestBulletStopsAtEveryPostShape(void)
     }
 }
 
+// A bullet on a frictionless floor, with gravity: it rests on the floor,
+// touching it where every sweep begins.
+static m2World* FloorWorld(float floorHalfHeight, m2BodyId* bullet, float speed)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef fd = m2DefaultBodyDef();
+    fd.position = (m2Pos2){0.0, -(double)floorHalfHeight};
+    m2BodyId floor = NewBody(world, &fd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Polygon slab = m2MakeBox(200.0f, floorHalfHeight);
+    NewPolygonShape(world, floor, &sd, &slab);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-150.0, 0.1};
+    bd.enableBullet = true;
+    *bullet = NewBody(world, &bd);
+    m2Circle ball = {{0.0f, 0.0f}, 0.1f};
+    NewCircleShape(world, *bullet, &sd, &ball);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4); // settle onto the floor
+    }
+    m2Body_SetLinearVelocity(world, *bullet, (m2Vec2){speed, 0.0f});
+    return world;
+}
+
+static void TestBulletSlidesAlongWall(void)
+{
+    // 60 m/s along the floor is 0.25 m a substep, so every substep sweeps,
+    // and every sweep begins touching the floor.
+    m2BodyId bullet;
+    m2World* world = FloorWorld(0.5f, &bullet, 60.0f);
+    double start = m2Body_GetPosition(world, bullet).x;
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    m2Pos2 p = m2Body_GetPosition(world, bullet);
+    CHECK(p.x - start > 59.0 && p.x - start < 61.0,
+          "a bullet slides 60 m along a frictionless floor in 1 s");
+    CHECK(p.y > 0.08 && p.y < 0.12, "and stays on the floor");
+    m2DestroyWorld(world);
+}
+
+static void TestBulletStruckIntoTheWallItRestsOn(void)
+{
+    // A bullet resting on a 0.1 m floor is sent straight down at 300 m/s,
+    // 1.25 m a substep: the contact holding it is soft, so the sweep must
+    // still stop it before it passes the floor.
+    m2BodyId bullet;
+    m2World* world = FloorWorld(0.05f, &bullet, 0.0f);
+    m2Body_SetLinearVelocity(world, bullet, (m2Vec2){0.0f, -300.0f});
+    double lowest = m2Body_GetPosition(world, bullet).y;
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        double y = m2Body_GetPosition(world, bullet).y;
+        lowest = y < lowest ? y : lowest;
+    }
+    CHECK(lowest > 0.0,
+          "a bullet struck into the floor it rests on never sinks its center into it");
+    CHECK(m2Body_GetPosition(world, bullet).y > 0.08, "and ends on top of it");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestBulletSlidesAlongWall();
+    TestBulletStruckIntoTheWallItRestsOn();
     TestSegmentBulletStops();
     TestCapsuleBulletStops();
     TestBulletStopsAtEveryPostShape();
