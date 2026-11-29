@@ -5,7 +5,10 @@
 # Test hygiene, as the repository standard's Enforcement asks: a test is
 # deterministic, hermetic and fast, and never skips unexplained. In the
 # test sources (test/, and test/ beside each part tools/source-dirs.txt
-# lists) it rejects:
+# lists) it rejects the four rules below; in the benchmarks (bench/, and
+# bench/ beside each listed part) it rejects the wall clock, which a step
+# of NTP or of WSL's resynchronisation moves mid-run (bench/bench_clock.h
+# is their monotonic clock):
 #
 # - sleep: sleep, usleep, nanosleep, Sleep, thrd_sleep and C++'s
 #   sleep_for and sleep_until, which make a test slow and its result
@@ -42,7 +45,7 @@
 #
 # --self-test runs the rules over tools/test_hygiene/, whose files mark
 # each line that must be found with "expect: <rule>", and fails unless
-# exactly those are found.
+# exactly those are found; its bench/ folder gets the benchmarks' rule.
 
 import argparse
 import json
@@ -79,6 +82,7 @@ CMAKE_RULES = [
     ("skip", re.compile(r"\b(SKIP_RETURN_CODE|SKIP_REGULAR_EXPRESSION|DISABLED)\b"),
      "a skipped or disabled test checks nothing"),
 ]
+BENCH_RULES = {"wall-clock"}
 MARKER = re.compile(r"\bhygiene:(.*)")
 EXPECT = re.compile(r"\bexpect:\s*([\w-]+)")
 RAW_PREFIX = re.compile(r"(?:^|[^\w])(?:u8|u|U|L)?R$")
@@ -207,10 +211,10 @@ def library_names(folders):
     return names
 
 
-def scan_file(path, rel, findings, library=frozenset()):
+def scan_file(path, rel, findings, library=frozenset(), only=None):
     text = open(path, encoding="utf-8", errors="replace").read()
     if path.endswith(C_SUFFIXES):
-        rules = C_RULES
+        rules = [r for r in C_RULES if only is None or r[0] in only]
         codes, comments = tokens(text)
     else:
         rules = CMAKE_RULES
@@ -263,6 +267,11 @@ def scan_tree(findings):
         if os.path.isdir(folder):
             for path in walk(folder, lambda n: n.endswith(C_SUFFIXES)):
                 scan_file(path, os.path.relpath(path, ROOT), findings, library)
+    for top in [os.path.join(d, "bench") for d in parts]:
+        folder = os.path.join(ROOT, top)
+        if os.path.isdir(folder):
+            for path in walk(folder, lambda n: n.endswith(C_SUFFIXES)):
+                scan_file(path, os.path.relpath(path, ROOT), findings, only=BENCH_RULES)
     skipped = [os.path.join(ROOT, d) for d in external_dirs()] + [FIXTURES]
     for path in walk(ROOT, is_cmake):
         if not any(path.startswith(d + os.sep) for d in skipped):
@@ -292,7 +301,9 @@ def self_test():
     library = library_names([os.path.join(FIXTURES, "include")])
     for path in walk(FIXTURES, lambda n: n.endswith(C_SUFFIXES) or is_cmake(n)):
         rel = os.path.relpath(path, ROOT)
-        scan_file(path, rel, findings, library)
+        bench = os.path.join(FIXTURES, "bench") + os.sep
+        scan_file(path, rel, findings, library,
+                  only=BENCH_RULES if path.startswith(bench) and path.endswith(C_SUFFIXES) else None)
         for number, line in enumerate(open(path, encoding="utf-8").read().split("\n"), 1):
             for rule in EXPECT.findall(line):
                 expected.add((rel, number, rule))
@@ -334,7 +345,8 @@ def main():
     if findings:
         return 1
     builds = f", every test labeled in {len(args.ctest)} build(s)" if args.ctest else ""
-    print(f"test hygiene: no sleep, wall clock, retry or skip{builds}")
+    print(f"test hygiene: no sleep, wall clock, retry or skip in tests, no wall clock in"
+          f" benchmarks{builds}")
     return 0
 
 

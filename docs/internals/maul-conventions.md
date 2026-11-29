@@ -102,6 +102,8 @@ The libraries are one product family: a program may link several of them, and a 
 
 - Each library's overview states its determinism class: bit-exact on every platform, reproducible on one platform and build, or exempt, and which outputs it covers.
 - No fast math, and no implicit floating-point contraction: both change results between compilers. Fused multiply-add appears only where code spells it through the family's SIMD header, the same on every backend.
+- Vector code goes through the family's SIMD header (`src/simd.h`): eight lanes on AVX2, NEON and scalar, four lanes on SSE2, NEON, wasm simd128 and scalar. A kernel that promises the same bits applies its scalar code's operations in its scalar code's order and is tested against that scalar code bit for bit. It uses `MulAdd` only where the scalar code spells `fmaf`. On SSE2 and wasm, `F4MulAdd` is `fmaf` per lane, a library call on a CPU without fused multiply-add, so a kernel that must be fast on baseline x86-64 is written without it.
+- A library may build a kernel once per backend (for example with and without `-mavx2 -mfma`) and choose among them at run time, once, when the object that runs the kernel is made. Every backend gives the same bits, so the choice never changes a result. The family's `cpu.c` reports and checks only the backend the build targets, so such a library builds the family files for its baseline and makes the choice with its own feature test (AVX2 and FMA through `__builtin_cpu_supports`, or `cpuid` and `xgetbv` on MSVC, as `cpu.c`'s AVX2 branch does), and reports the backend it chose through its own call.
 - A library that promises the same bits everywhere calls only exactly rounded `<math.h>` functions, listed in `tools/libm-allowed.txt`, and writes its own where it needs another.
 - Such a library also computes in its own floating-point environment, whatever the host's flush-to-zero, denormals-are-zero or rounding mode. Every public function that compares or computes floats is a wrapper: it enters with `PFloatEnvEnter()`, calls one `PP_NOINLINE` worker with its arguments unchanged (names, their addresses, pointer casts or constants), and leaves with `PFloatEnvLeave()`. Task bodies on host threads run through `PFloatEnvRun`. Host code that computes nothing the library promises, such as an allocator, task hooks or a draw callback, runs between `PFloatHostEnter` and `PFloatHostLeave`, in the host's own setting. A public function that does no float work is named, under its reason, in `tools/float-env-allowed.txt`. WebAssembly has one environment and nothing to switch, so there `fpenv.h` makes the entries and the host pairs empty inline functions and `PP_NOINLINE` nothing: a wrapper compiles to its worker alone.
 
@@ -125,7 +127,7 @@ The libraries are one product family: a program may link several of them, and a 
 
 ## Performance
 
-- Each library has plain C benchmarks in `bench/` with fixed inputs and no dependencies, which print their timings. Timings are never a CI gate: wall time is not repeatable on shared runners.
+- Each library has plain C benchmarks in `bench/` with fixed inputs and no dependencies, which print their timings. They time with `BenchSeconds()` from the family's `bench/bench_clock.h`, a monotonic clock, never the wall clock, which a step of NTP or of WSL's resynchronisation moves mid-run. Timings are never a CI gate: they are not repeatable on shared runners.
 - A change meant to affect performance is measured before and after on the same machine, and the pull request gives the numbers.
 - CI reports the library's size, in total and per optional feature.
 - Hot paths take no locks, make no system calls and call nothing locale-dependent.
@@ -165,7 +167,7 @@ The libraries are one product family: a program may link several of them, and a 
 | Every internal function returning `bool` carries `PP_NODISCARD`; a declaration in a shape the check cannot read fails | `tools/check_nodiscard.py`, with its self-test |
 | Public documentation blocks and thread safety statements, in the library's headers and each part's | `tools/check_docs.py` |
 | Documentation snippets run by tests | `tools/check_guide.py` |
-| No sleeps, wall-clock reads, retries or unexplained skips in tests; every test labeled | `tools/check_test_hygiene.py`, with its self-test over `tools/test_hygiene/` |
+| No sleeps, wall-clock reads, retries or unexplained skips in tests, and no wall-clock reads in benchmarks; every test labeled | `tools/check_test_hygiene.py`, with its self-test over `tools/test_hygiene/` |
 | Fast math refused | `cmake/CompilerFlags.cmake` |
 | Allowed documentation files, em dash, record numbers, links | the organization's documentation check |
 | Commit and pull request titles; no body line that makes release-please drop the commit or read it as a commit header | the organization's title check |

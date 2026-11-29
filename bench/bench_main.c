@@ -1,41 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Benchmarks. Wall time is not deterministic, so timings are reported,
+// Benchmarks. Timings are not repeatable, so they are reported,
 // never gated. Each scene also prints its final world hash, so two runs
 // can be compared for the same physics, not just the clock.
 // Pass a step count to run every scene longer than its default.
 
-#ifndef _WIN32
-#define _POSIX_C_SOURCE 199309L // clock_gettime under strict C17
-#endif
-
+#include "bench_clock.h"
 #include "scenes.h"
 
 #include "maul2d/maul2d.h"
 
 #include <stdio.h>
 #include <stdlib.h>
-
-#ifdef _WIN32
-#include <windows.h>
-static double NowMs(void)
-{
-    LARGE_INTEGER freq;
-    LARGE_INTEGER now;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&now);
-    return 1000.0 * (double)now.QuadPart / (double)freq.QuadPart;
-}
-#else
-#include <time.h>
-static double NowMs(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return 1000.0 * (double)ts.tv_sec + 1.0e-6 * (double)ts.tv_nsec;
-}
-#endif
 
 int main(int argc, char** argv)
 {
@@ -48,13 +25,13 @@ int main(int argc, char** argv)
         const BenchScene* scene = &scenes[k];
         int32_t steps = override > 0 ? override : scene->steps;
         m2World* world = scene->build();
-        double t0 = NowMs();
+        double t0 = BenchSeconds();
         m2Result stepped = m2_success;
         for (int32_t i = 0; i < steps && stepped == m2_success; ++i)
         {
             stepped = m2World_Step(world, BENCH_DT, BENCH_SUBSTEPS);
         }
-        double totalMs = NowMs() - t0;
+        double totalMs = 1000.0 * (BenchSeconds() - t0);
         if (stepped != m2_success)
         {
             printf("M2_BENCH %s FAILED: a step returns %s\n", scene->name,
