@@ -74,6 +74,47 @@ static float BulletBoundingRadius(const m2World* world, int32_t body)
     return radius;
 }
 
+// Half the bullet's thinnest width: the move under which a substep cannot
+// carry it through anything, since a contact catches it first. A capsule
+// or a thin box is far thinner than its bounding circle; a segment has no
+// width, so it sweeps whenever it moves.
+static float BulletThinnest(const m2World* world, int32_t body)
+{
+    float thinnest = 1.0e30f;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        const m2ShapeGeometry* g = &world->shapes.shapeGeometry[s];
+        float width = 0.0f;
+        if (g->type == m2_circleShape)
+        {
+            width = g->circle.radius;
+        }
+        else if (g->type == m2_capsuleShape)
+        {
+            width = g->capsule.radius;
+        }
+        else if (g->type == m2_polygonShape)
+        {
+            m2Vec2 mid = {0.0f, 0.0f};
+            for (int32_t v = 0; v < g->polygon.count; ++v)
+            {
+                mid.x += g->polygon.vertices[v].x / (float)g->polygon.count;
+                mid.y += g->polygon.vertices[v].y / (float)g->polygon.count;
+            }
+            width = 1.0e30f;
+            for (int32_t v = 0; v < g->polygon.count; ++v)
+            {
+                m2Vec2 n = g->polygon.normals[v];
+                m2Vec2 d = {g->polygon.vertices[v].x - mid.x, g->polygon.vertices[v].y - mid.y};
+                width = m2MinF(width, n.x * d.x + n.y * d.y);
+            }
+            width += g->polygon.radius;
+        }
+        thinnest = m2MinF(thinnest, width);
+    }
+    return thinnest;
+}
+
 // Distance from the bullet's bounding circle (center at world point wp)
 // to a target shape, in the target body's frame (single f64 crossing).
 static float DistanceToShape(const m2World* world, int32_t shape, m2Pos2 wp, float bulletRadius)
@@ -164,11 +205,15 @@ static float EarliestImpact(const m2World* world, int32_t shape, m2Pos2 p0, doub
     return minT;
 }
 
-// Whether the solver holds the bullet against a shape this step: a pair
-// between one of the bullet's shapes and it has manifold points, so its
-// contact keeps the bullet on the shape's side of the contact plane.
-M2_NODISCARD static bool HeldByContact(const m2World* world, int32_t body, int32_t shape)
+// Whether the bullet has a contact with a shape this step: a pair between
+// one of its shapes and it with manifold points. If so, *into is how far
+// the move goes into the shape along the contact's normal, the most over
+// such pairs.
+M2_NODISCARD static bool ContactInto(const m2World* world, int32_t body, int32_t shape, double mx,
+                                     double my, float* into)
 {
+    bool held = false;
+    *into = -1.0e30f;
     for (int32_t bs = world->bodies.bodyShapeHead[body]; bs != -1; bs = world->shapes.shapeNext[bs])
     {
         uint64_t lo = (uint64_t)(bs < shape ? bs : shape);
@@ -188,22 +233,30 @@ M2_NODISCARD static bool HeldByContact(const m2World* world, int32_t body, int32
                 last = mid;
             }
         }
-        if (first < world->contacts.pairCount && world->contacts.pairKeys[first] == key &&
-            world->contacts.manifolds[first].pointCount > 0)
+        const m2Manifold* manifold = &world->contacts.manifolds[first];
+        if (first == world->contacts.pairCount || world->contacts.pairKeys[first] != key ||
+            manifold->pointCount == 0)
         {
-            return true;
+            continue;
         }
+        // The normal points from the pair's lower shape toward the higher,
+        // in the lower shape's body frame.
+        m2Rot q = world->bodies.transforms[world->shapes.shapeBody[(int32_t)lo]].q;
+        m2Vec2 local = manifold->normal;
+        m2Vec2 n = {q.c * local.x - q.s * local.y, q.s * local.x + q.c * local.y};
+        float along = (float)mx * n.x + (float)my * n.y;
+        *into = m2MaxF(*into, bs < shape ? along : -along);
+        held = true;
     }
-    return false;
+    return held;
 }
 
 // The bullet's impact on one shape. A shape the bullet already touches
-// where the sweep begins would stop it at once. When a contact holds the
-// bullet against it, the bullet may slide along it: only a core circle a
-// quarter of the bullet's radius sweeps, as in Box2D, and stops the bullet
-// should the contact let it sink that far, never at the start. Otherwise
-// (a bullet stopped against the shape earlier in this step, before any
-// contact) it stays where it is.
+// where the sweep begins stops it at once, unless a contact holds the
+// bullet against it and the move goes no deeper into the shape than the
+// target: then the bullet slides along it, held on its side by the
+// contact. A bullet stopped against the shape earlier in this step, before
+// any contact, and one sent into the shape, stay where they are.
 static float ImpactOn(const m2World* world, int32_t body, int32_t shape, m2Pos2 p0, double mx,
                       double my, float moveLen, float bulletRadius, float minT)
 {
@@ -211,16 +264,12 @@ static float ImpactOn(const m2World* world, int32_t body, int32_t shape, m2Pos2 
     {
         return EarliestImpact(world, shape, p0, mx, my, moveLen, bulletRadius, minT);
     }
-    if (!HeldByContact(world, body, shape))
+    float into = 0.0f;
+    if (ContactInto(world, body, shape, mx, my, &into) && into <= M2_TOI_TARGET)
     {
-        return 0.0f;
+        return minT;
     }
-    float core = 0.25f * bulletRadius;
-    if (DistanceToShape(world, shape, p0, core) < M2_TOI_TARGET)
-    {
-        return minT; // already that deep: the contact pushes it out
-    }
-    return EarliestImpact(world, shape, p0, mx, my, moveLen, core, minT);
+    return 0.0f;
 }
 
 // Sweep one bullet from p0 toward its current position; clamp on impact.
@@ -231,7 +280,7 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
     double my = p1.y - p0.y;
     float moveLen = sqrtf((float)(mx * mx + my * my));
     float bulletRadius = BulletBoundingRadius(world, body);
-    if (moveLen < 0.5f * bulletRadius || bulletRadius == 0.0f)
+    if (bulletRadius == 0.0f || moveLen < 0.5f * BulletThinnest(world, body))
     {
         return; // slow enough for the speculative pipeline
     }

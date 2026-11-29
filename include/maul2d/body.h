@@ -208,9 +208,9 @@ extern "C"
     /// Makes a body a bullet, which sweeps continuously against the shapes
     /// of non-bullets, or a plain body again. A bullet stops where it would
     /// pass into a shape; against a shape it already touches and has a
-    /// contact with, it slides on, and the sweep stops it only should the
-    /// contact let it sink three quarters of its bounding radius into it.
-    /// A stale id counts one misuse. Journaled.
+    /// contact with, it slides on, and stops where it is when a substep
+    /// would take it more than 5 mm into that shape. A stale id counts one
+    /// misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
