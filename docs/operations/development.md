@@ -62,6 +62,17 @@ A line that moves unexpectedly is a determinism bug until proven otherwise. Comp
 
 `-DMAUL2D_BUILD_TESTBED=ON` (or the `linux-testbed` preset) builds the interactive testbed on raylib, which CMake fetches. The Pages workflow compiles it to WebAssembly with the documentation site.
 
+## The Box2D differential
+
+`test/differential/` steps the same scenes in Maul2D and in Box2D v3.1.1, which CMake fetches at a pinned commit, and compares what each measures. Each scene is written once in `differential.c` against a small backend; `maul_side.c` implements it on the public API and `box2d_side.c` on Box2D. Every measure has a tolerance, and a measure past it fails unless the `s_allowed` list gives the reason, usually an issue. A listed measure that matches again fails too, so the list goes when the difference does. It builds only in the `linux-differential` preset (`-DMAUL2D_DIFFERENTIAL=ON`) and runs in the nightly CI:
+
+```sh
+cmake --preset linux-differential && cmake --build --preset linux-differential
+ctest --preset linux-differential
+```
+
+`-DFETCHCONTENT_SOURCE_DIR_BOX2D=<dir>` uses a local Box2D checkout instead of fetching it. A new scene sets both sides up through the backend, never through either library directly, so the two always get the same calls.
+
 ## Reproducing a fuzz finding
 
 A finding in CI prints only a report: the target, the kind of each finding and the sanitizers' error. The input, its seed and the log stay on the runner. Fuzz the target locally until it finds the same fault; `tools/fuzz_target.sh` keeps each finding in `out/fuzz-crashes/<target>/` and the log in `out/fuzz-logs/`, and the input and its details stay on your machine:

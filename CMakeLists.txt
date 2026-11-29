@@ -32,6 +32,7 @@ set(MAUL2D_SIMD "auto" CACHE STRING "SIMD backend: auto or scalar")
 set_property(CACHE MAUL2D_SIMD PROPERTY STRINGS auto scalar)
 option(MAUL2D_VALIDATE "Validate the world after every step" OFF)
 option(MAUL2D_FUZZ "Build the libFuzzer targets (Clang only)" OFF)
+option(MAUL2D_DIFFERENTIAL "Build the differential harness against Box2D v3 (test only)" OFF)
 
 # Every executable (tests, samples, benchmarks, tools) lands in the top
 # of the build tree, so scripts and CI find them in one place.
@@ -175,6 +176,12 @@ if(MAUL2D_BUILD_TESTS)
                          -P ${PROJECT_SOURCE_DIR}/cmake/PackageTest.cmake)
         set_tests_properties(package PROPERTIES LABELS package)
     endif()
+endif()
+# The differential harness against Box2D v3 (test/differential), built
+# only by its own preset: it fetches Box2D.
+if(MAUL2D_DIFFERENTIAL)
+    enable_testing()
+    add_subdirectory(test/differential)
 endif()
 # The fuzz targets: test/fuzz_<area>.c, run as fuzz_<area> <corpus dir>.
 if(MAUL2D_FUZZ)

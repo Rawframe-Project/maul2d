@@ -365,6 +365,20 @@ jobs:
       - name: Deep API walk
         run: ./out/linux-clang-20/test_walk 200
 
+  # Every night: the same scenes in Maul2D and in Box2D v3, fetched at a
+  # pinned commit (test/differential). A measure that differs fails unless
+  # the harness's allowed list gives the reason, and a listed one that
+  # matches again fails too. Not a pull request check: a pull request that
+  # moves results already moves a golden line, and the fetch and a second
+  # library's build would slow every run.
+  differential:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
+    permissions:
+      contents: read
+    with:
+      preset: linux-differential
+
   # Every push to main saves a ccache entry per build cell keyed by its
   # commit, and each fuzz run a corpus keyed by its run id; nothing else
   # deletes the entries a newer save replaced, and once the repository's
@@ -372,7 +386,7 @@ jobs:
   # After every job that saves a cache, main's run deletes the replaced
   # entries and keeps the newest of each key.
   prune-caches:
-    needs: [build, testbed, fuzz]
+    needs: [build, testbed, fuzz, differential]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
     permissions:

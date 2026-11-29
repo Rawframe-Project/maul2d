@@ -21,9 +21,10 @@
 #                            documentation site, and the linux-clang-20-asan,
 #                            linux-gcc-14 and linux-shared presets.
 #   tools/check.sh full      also the other Linux presets (ThreadSanitizer,
-#                            Clang Release), the testbed, the nightly
-#                            simulation, and each fuzz target for
-#                            FUZZ_SECONDS (default 20).
+#                            Clang Release), the testbed, the Box2D
+#                            differential, the nightly simulation, and
+#                            each fuzz target for FUZZ_SECONDS (default
+#                            20).
 #
 # The builds are the CI cells' CMake presets (CMakePresets.json), in
 # out/<preset>. Needs gcc-14, clang-20, clang-tidy-20, ninja, python3
@@ -202,6 +203,8 @@ preset linux-clang-20
 step "the testbed builds"
 cmake --preset linux-testbed >"$out/linux-testbed.log"
 cmake --build --preset linux-testbed -j "$jobs" >>"$out/linux-testbed.log"
+
+preset linux-differential
 
 step "the nightly simulation"
 "$out/linux-clang-20/test_soak" 300000
