@@ -3,12 +3,11 @@
 //
 // Bullet continuous collision: conservative advancement
 // per substep for bullet-flagged bodies. Deterministic by construction:
-// bullets advance in body-index order, every shape in a bullet's sweep is
-// advanced against, and the earliest impact over them does not depend on
-// the order the trees yield them; iteration counts are capped, and
-// hitting the cap is documented behavior (slight overlap next substep,
-// which the speculative solver then resolves). Bullets do not sweep
-// against other bullets.
+// a bullet writes only its own pose, every shape in its sweep is advanced
+// against, and the earliest impact over them does not depend on the order
+// the trees yield them, so bullets sweep in any order, on any thread; iteration counts are capped,
+// and hitting the cap is documented behavior (slight overlap next substep, which the speculative
+// solver then resolves). Bullets do not sweep against other bullets.
 //
 // Simplifications: the bullet sweeps as its bounding circle (exact for
 // circle shapes, conservative for the rest), and rotation during the
@@ -212,11 +211,9 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
     }
 }
 
-// Called after each substep's position integration: the last pass of the
-// substep that moves transforms.
-void m2SolveContinuous(m2World* world)
+void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t i = begin; i < end; ++i)
     {
         if (world->bodies.alive[i] == 0 || world->bodies.bullets[i] == 0 ||
             world->bodies.asleep[i] != 0 || world->bodies.disabled[i] != 0 ||

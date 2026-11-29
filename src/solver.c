@@ -4,9 +4,9 @@
 // The step: the solver stages in order, and the joint break pass. Like
 // Box2D v3's solver, the step is a list of stages over blocks: preparing
 // the joints and the contacts, integrating the bodies, and each graph
-// color's joints and contacts. One host task runs the whole solve, and
-// the calling thread publishes each stage in turn; continuous collision
-// and the overflow run on the calling thread between stages. A block
+// color's joints and contacts, and the bullets' sweeps. One host task
+// runs the whole solve, and the calling thread publishes each stage in
+// turn; the overflow runs on the calling thread between stages. A block
 // writes only its own items, so the split never changes a bit.
 
 #include "solver.h"
@@ -210,14 +210,16 @@ enum
     STAGE_INTEGRATE_VELOCITIES,
     STAGE_INTEGRATE_POSITIONS,
     STAGE_STORE,
+    STAGE_CONTINUOUS,
     STAGE_COLOR,
 };
 
 // The least items in a block: enough work to pay for a claim.
-#define BODY_BLOCK  64
-#define JOINT_BLOCK 16
-#define LANE_BLOCK  4 // contact lane blocks, or groups of eight constraints
-#define GROUP       8 // constraints in a group, about a lane block's work
+#define BODY_BLOCK   64
+#define BULLET_BLOCK 16 // bodies, of which the bullets sweep
+#define JOINT_BLOCK  16
+#define LANE_BLOCK   4 // contact lane blocks, or groups of eight constraints
+#define GROUP        8 // constraints in a group, about a lane block's work
 
 // The step's work: the constraints, their colors and blocks, and the
 // runner that runs the stages.
@@ -375,6 +377,9 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
     case STAGE_STORE:
         Store(w, begin, end);
         break;
+    case STAGE_CONTINUOUS:
+        m2SolveContinuous(w->world, begin, end);
+        break;
     default:
         RunColor(w, stage - STAGE_COLOR, begin, end);
         break;
@@ -410,7 +415,7 @@ static void Substep(StepWork* w, int32_t index)
     RunColors(w, m2_stageWarmStart);
     RunColors(w, m2_stageSolve);
     m2StagesRun(&w->runner, STAGE_INTEGRATE_POSITIONS, bodies, BODY_BLOCK);
-    m2SolveContinuous(w->world); // the last stage that moves transforms
+    m2StagesRun(&w->runner, STAGE_CONTINUOUS, bodies, BULLET_BLOCK); // the last to move bodies
     RunColors(w, m2_stageRelax);
 }
 
