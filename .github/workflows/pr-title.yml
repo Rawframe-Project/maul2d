@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   title:
-    uses: Rawframe-Project/.github/.github/workflows/pr-title.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
+    uses: Rawframe-Project/.github/.github/workflows/pr-title.yml@8f86444f02aab5151e287789a1e10c22bf65532b # v0.0.67
     permissions:
       pull-requests: read
     with:
