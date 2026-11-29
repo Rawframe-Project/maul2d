@@ -39,7 +39,7 @@ typedef struct m2TaskCall
 // changes a bit.
 typedef struct m2StageRunner
 {
-    alignas(64) volatile int64_t sync;                 // the publication's generation
+    alignas(64) volatile long sync;                    // the publication's generation
     volatile long launched;                            // where the hooks' enqueue is
     volatile long joined;                              // participants so far
     alignas(64) volatile long done;                    // the publication's blocks finished

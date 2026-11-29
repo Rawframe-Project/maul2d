@@ -43,7 +43,7 @@
 #define M2_STALLED   2
 
 // The generation that tells participants the run is over.
-#define M2_STAGES_OVER 0xFFFFFFFFu
+#define M2_STAGES_OVER (-1L)
 
 typedef struct TaskRange
 {
@@ -103,24 +103,6 @@ void m2RunParallel(m2World* world, m2TaskFunction* fn, void* ctx, int32_t itemCo
 
 // The runner's atomics. Stores release and loads acquire, so a stage's
 // inputs travel with its publication and its results with its count.
-static int64_t Load64(const volatile int64_t* p)
-{
-#if defined(_MSC_VER)
-    return _InterlockedCompareExchange64((volatile long long*)p, 0, 0);
-#else
-    return __atomic_load_n(p, __ATOMIC_ACQUIRE);
-#endif
-}
-
-static void Store64(volatile int64_t* p, int64_t value)
-{
-#if defined(_MSC_VER)
-    (void)_InterlockedExchange64((volatile long long*)p, value);
-#else
-    __atomic_store_n(p, value, __ATOMIC_RELEASE);
-#endif
-}
-
 static long LoadLong(const volatile long* p)
 {
 #if defined(_MSC_VER)
@@ -208,12 +190,12 @@ static void Participate(int32_t start, int32_t end, void* context)
     (void)end;
     m2StageRunner* runner = (m2StageRunner*)context;
     int32_t participant = (int32_t)AddLong(&runner->joined, 1) + 1; // the caller is 0
-    int64_t seen = 0;
+    long seen = 0;
     uint32_t idle = 0;
     for (;;)
     {
-        int64_t sync = Load64(&runner->sync);
-        if ((uint64_t)sync == M2_STAGES_OVER)
+        long sync = LoadLong(&runner->sync);
+        if (sync == M2_STAGES_OVER)
         {
             return;
         }
@@ -221,7 +203,7 @@ static void Participate(int32_t start, int32_t end, void* context)
         {
             seen = sync;
             idle = 0;
-            long ran = RunShare(runner, participant, (long)sync);
+            long ran = RunShare(runner, participant, sync);
             if (ran > 0)
             {
                 (void)AddLong(&runner->done, ran);
@@ -254,7 +236,7 @@ void m2StagesBegin(m2StageRunner* runner, m2World* world, m2StageFunction* run, 
     runner->call = (m2TaskCall){Participate, runner};
     StoreLong(&runner->launched, M2_ENQUEUING);
     StoreLong(&runner->joined, 0);
-    Store64(&runner->sync, 0);
+    StoreLong(&runner->sync, 0);
     if (runner->parallel)
     {
         runner->task = Enqueue(world, &runner->call, M2_STAGE_PARTICIPANTS, 1);
@@ -283,7 +265,7 @@ static void Publish(m2StageRunner* runner, int32_t stage, int32_t itemCount, int
         StoreLong(&runner->blocks[k], 2 * generation);
     }
     StoreLong(&runner->done, 0);
-    Store64(&runner->sync, (int64_t)generation);
+    StoreLong(&runner->sync, generation);
 }
 
 void m2StagesRun(m2StageRunner* runner, int32_t stage, int32_t itemCount, int32_t minBlock)
@@ -324,6 +306,6 @@ void m2StagesEnd(m2StageRunner* runner)
     {
         return;
     }
-    Store64(&runner->sync, (int64_t)M2_STAGES_OVER);
+    StoreLong(&runner->sync, M2_STAGES_OVER);
     Finish(runner->world, runner->task);
 }
