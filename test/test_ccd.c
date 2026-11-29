@@ -12,6 +12,7 @@
 #include "maul2d/base.h"
 #include "maul2d/maul2d.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -412,8 +413,268 @@ static void TestBulletStopsAtEveryPostShape(void)
     }
 }
 
+// The bullet shapes the floor tests try: a circle, three whose bounding
+// circle reaches far past their inside (a capsule, a thin box and a
+// segment), each lying flat, and a compound of a capsule lying flat with
+// a ball held above it.
+typedef enum BulletKind
+{
+    BULLET_CIRCLE,
+    BULLET_CAPSULE,
+    BULLET_THIN_BOX,
+    BULLET_SEGMENT,
+    BULLET_COMPOUND,
+    BULLET_KINDS
+} BulletKind;
+
+static const char* const s_bulletKindNames[BULLET_KINDS] = {"circle", "capsule", "thin box",
+                                                            "segment", "compound"};
+
+// How high the bullet's origin rests above the floor's top.
+static double RestHeight(BulletKind kind)
+{
+    static const double heights[BULLET_KINDS] = {0.1, 0.05, 0.01, 0.0, 0.05};
+    return heights[kind];
+}
+
+static void AddBulletShape(m2World* world, m2BodyId body, const m2ShapeDef* sd, BulletKind kind)
+{
+    if (kind == BULLET_CIRCLE)
+    {
+        m2Circle ball = {{0.0f, 0.0f}, 0.1f};
+        NewCircleShape(world, body, sd, &ball);
+    }
+    else if (kind == BULLET_CAPSULE || kind == BULLET_COMPOUND)
+    {
+        m2Capsule rod = {{-0.5f, 0.0f}, {0.5f, 0.0f}, 0.05f};
+        NewCapsuleShape(world, body, sd, &rod);
+        if (kind == BULLET_COMPOUND)
+        {
+            m2Circle ball = {{0.0f, 0.3f}, 0.1f};
+            NewCircleShape(world, body, sd, &ball);
+        }
+    }
+    else if (kind == BULLET_THIN_BOX)
+    {
+        m2Polygon plank = m2MakeBox(0.5f, 0.01f);
+        NewPolygonShape(world, body, sd, &plank);
+    }
+    else
+    {
+        m2Segment line = {{-0.5f, 0.0f}, {0.5f, 0.0f}};
+        NewSegmentShape(world, body, sd, &line);
+    }
+}
+
+// A bullet of the given kind on a frictionless floor, with gravity: it
+// rests on the floor, touching it where every sweep begins.
+static m2World* FloorWorld(float floorHalfHeight, BulletKind kind, m2BodyId* bullet, float speed)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef fd = m2DefaultBodyDef();
+    fd.position = (m2Pos2){0.0, -(double)floorHalfHeight};
+    m2BodyId floor = NewBody(world, &fd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Polygon slab = m2MakeBox(200.0f, floorHalfHeight);
+    NewPolygonShape(world, floor, &sd, &slab);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-150.0, RestHeight(kind)};
+    bd.motionLocks.angularZ = true;
+    bd.enableBullet = true;
+    *bullet = NewBody(world, &bd);
+    AddBulletShape(world, *bullet, &sd, kind);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4); // settle onto the floor
+    }
+    m2Body_SetLinearVelocity(world, *bullet, (m2Vec2){speed, 0.0f});
+    return world;
+}
+
+static void TestBulletSlidesAlongWall(void)
+{
+    // 60 m/s along the floor is 0.25 m a substep, so every substep sweeps,
+    // and every sweep begins touching the floor.
+    for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+    {
+        m2BodyId bullet;
+        m2World* world = FloorWorld(0.5f, (BulletKind)kind, &bullet, 60.0f);
+        double start = m2Body_GetPosition(world, bullet).x;
+        for (int32_t i = 0; i < 60; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        m2Pos2 p = m2Body_GetPosition(world, bullet);
+        double rest = RestHeight((BulletKind)kind);
+        if (!(p.x - start > 59.0 && p.x - start < 61.0 && p.y > rest - 0.02 && p.y < rest + 0.02))
+        {
+            printf("  %s bullet: moved %.4f m, at height %.4f\n", s_bulletKindNames[kind],
+                   p.x - start, p.y);
+        }
+        CHECK(p.x - start > 59.0 && p.x - start < 61.0,
+              "a bullet of every shape slides 60 m along a frictionless floor in 1 s");
+        CHECK(p.y > rest - 0.02 && p.y < rest + 0.02, "and stays on the floor");
+        m2DestroyWorld(world);
+    }
+}
+
+static void TestBulletStruckIntoTheWallItRestsOn(void)
+{
+    // A bullet resting on a 0.02 m plank is sent straight down at 400 m/s,
+    // 1.67 m a substep: the contact holding it is soft, so the sweep must
+    // still stop it before it passes the floor.
+    for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+    {
+        m2BodyId bullet;
+        m2World* world = FloorWorld(0.01f, (BulletKind)kind, &bullet, 0.0f);
+        m2Body_SetLinearVelocity(world, bullet, (m2Vec2){0.0f, -400.0f});
+        double rest = RestHeight((BulletKind)kind);
+        double lowest = m2Body_GetPosition(world, bullet).y;
+        for (int32_t i = 0; i < 30; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+            double y = m2Body_GetPosition(world, bullet).y;
+            lowest = y < lowest ? y : lowest;
+        }
+        double end = m2Body_GetPosition(world, bullet).y;
+        if (!(lowest > -0.02 && end > rest - 0.02))
+        {
+            printf("  %s bullet: lowest %.4f, ended at %.4f\n", s_bulletKindNames[kind], lowest,
+                   end);
+        }
+        CHECK(lowest > -0.02,
+              "a bullet of every shape struck into the thin floor it rests on stays in it");
+        CHECK(end > rest - 0.02, "and ends on top of it");
+        m2DestroyWorld(world);
+    }
+}
+
+// Bullets of every kind, spinning freely, bounce around a closed square
+// of 0.5 m walls at 100 m/s, 1.7 m a step. They keep meeting the walls
+// they already touch, at every angle: none may leave the square.
+static void TestSpinningBulletsStayInTheArena(void)
+{
+    enum
+    {
+        COLUMNS = 20,
+        ROWS = 12
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = COLUMNS * ROWS + 8;
+    def.shapeCapacity = 2 * COLUMNS * ROWS + 8;
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    const double half = 15.0;
+    const double centers[4][2] = {{0.0, -half}, {0.0, half}, {-half, 0.0}, {half, 0.0}};
+    for (int32_t w = 0; w < 4; ++w)
+    {
+        m2BodyDef wd = m2DefaultBodyDef();
+        wd.position = (m2Pos2){centers[w][0], centers[w][1]};
+        m2BodyId wall = NewBody(world, &wd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon slab = w < 2 ? m2MakeBox(15.25f, 0.25f) : m2MakeBox(0.25f, 15.25f);
+        NewPolygonShape(world, wall, &sd, &slab);
+    }
+    m2ShapeDef bouncy = m2DefaultShapeDef();
+    bouncy.restitution = 0.8f;
+    uint32_t seed = 12345u;
+    m2BodyId bullets[COLUMNS * ROWS];
+    for (int32_t i = 0; i < COLUMNS * ROWS; ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        double angle = 6.283185307179586 * (double)(seed >> 8) / 16777216.0;
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position =
+            (m2Pos2){-11.4 + 1.2 * (double)(i % COLUMNS), -7.2 + 1.2 * (double)(i / COLUMNS)};
+        bd.linearVelocity = (m2Vec2){(float)(100.0 * cos(angle)), (float)(100.0 * sin(angle))};
+        bd.enableBullet = true;
+        bullets[i] = NewBody(world, &bd);
+        AddBulletShape(world, bullets[i], &bouncy, (BulletKind)(i % BULLET_KINDS));
+    }
+    int32_t escaped[BULLET_KINDS] = {0};
+    for (int32_t step = 0; step < 300; ++step)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    int32_t total = 0;
+    for (int32_t i = 0; i < COLUMNS * ROWS; ++i)
+    {
+        m2Pos2 p = m2Body_GetPosition(world, bullets[i]);
+        bool inside = fabs(p.x) < half && fabs(p.y) < half;
+        escaped[i % BULLET_KINDS] += inside ? 0 : 1;
+        total += inside ? 0 : 1;
+    }
+    if (total > 0)
+    {
+        printf("  escaped: %d circles, %d capsules, %d thin boxes, %d segments, %d compounds\n",
+               escaped[0], escaped[1], escaped[2], escaped[3], escaped[4]);
+    }
+    CHECK(total == 0, "no spinning bullet of any shape leaves the square");
+    m2DestroyWorld(world);
+}
+
+// A compound bullet rests its capsule on the top of a thin wall, with a
+// ball hanging 0.39 m beside the wall, and is sent along the wall's top at
+// 100 m/s, 0.42 m a substep. The capsule's contact lets the capsule slide,
+// but the ball has none with the wall: it must stop at the wall's side.
+static void TestCompoundBulletStopsBesideTheWallItRestsOn(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef wd = m2DefaultBodyDef();
+    wd.position = (m2Pos2){0.0, -3.0};
+    m2BodyId wall = NewBody(world, &wd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Polygon slab = m2MakeBox(0.05f, 3.0f);
+    NewPolygonShape(world, wall, &sd, &slab);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 0.05};
+    bd.motionLocks.angularZ = true;
+    bd.enableBullet = true;
+    m2BodyId bullet = NewBody(world, &bd);
+    m2Capsule rod = {{-0.25f, 0.0f}, {0.25f, 0.0f}, 0.05f};
+    NewCapsuleShape(world, bullet, &sd, &rod);
+    m2Circle ball = {{0.54f, -0.3f}, 0.1f};
+    NewCircleShape(world, bullet, &sd, &ball);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4); // settle onto the wall's top
+    }
+    m2Body_SetLinearVelocity(world, bullet, (m2Vec2){-100.0f, 0.0f});
+    double leftmost = m2Body_GetPosition(world, bullet).x;
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        leftmost = x < leftmost ? x : leftmost;
+    }
+    // The ball's center stays right of the wall's side by its radius.
+    double ballLeftmost = leftmost + 0.54;
+    if (!(ballLeftmost > 0.13))
+    {
+        printf("  the ball reached x %.4f\n", ballLeftmost);
+    }
+    CHECK(ballLeftmost > 0.13,
+          "each shape of a compound bullet stops at a wall, though another shape slides on it");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestCompoundBulletStopsBesideTheWallItRestsOn();
+    TestSpinningBulletsStayInTheArena();
+    TestBulletSlidesAlongWall();
+    TestBulletStruckIntoTheWallItRestsOn();
     TestSegmentBulletStops();
     TestCapsuleBulletStops();
     TestBulletStopsAtEveryPostShape();

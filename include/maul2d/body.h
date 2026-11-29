@@ -206,8 +206,12 @@ extern "C"
     M2_API void m2Body_SetAwake(m2World* world, m2BodyId bodyId, bool awake);
 
     /// Makes a body a bullet, which sweeps continuously against the shapes
-    /// of non-bullets, or a plain body again. A stale id counts one misuse.
-    /// Journaled.
+    /// of non-bullets, or a plain body again. A bullet stops where any of
+    /// its shapes would pass into a shape. One of its shapes that already
+    /// touches a shape and has a contact with it slides along it, and the
+    /// bullet stops where it is when a substep would take that shape more
+    /// than 5 mm into it; its other shapes still stop it at that shape. A
+    /// stale id counts one misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Bullet continuous collision: conservative advancement
-// per substep for bullet-flagged bodies. Deterministic by construction:
-// a bullet writes only its own pose, every shape in its sweep is advanced
-// against, and the earliest impact over them does not depend on the order
-// the trees yield them, so bullets sweep in any order, on any thread; iteration counts are capped,
-// and hitting the cap is documented behavior (slight overlap next substep, which the speculative
-// solver then resolves). Bullets do not sweep against other bullets.
+// Bullet continuous collision: conservative advancement per substep for
+// bullet-flagged bodies. Deterministic by construction: a bullet writes
+// only its own pose, every shape in its sweep is advanced against, and
+// the earliest impact over them does not depend on the order the trees
+// yield them, so bullets sweep in any order, on any thread. Iteration
+// counts are capped, and hitting the cap is documented behavior (slight
+// overlap next substep, which the speculative solver then resolves).
+// Bullets do not sweep against other bullets. A bullet against a shape
+// whose contact holds it slides along it; see ImpactOn.
 //
 // Simplifications: the bullet sweeps as its bounding circle (exact for
 // circle shapes, conservative for the rest), and rotation during the
-// sweep is ignored.
+// sweep is ignored. Where that circle already touches a shape, each of
+// the bullet's shapes is swept as itself instead.
 
 #include "ccd.h"
 
+#include "distance.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -72,6 +76,47 @@ static float BulletBoundingRadius(const m2World* world, int32_t body)
     return radius;
 }
 
+// Half the bullet's thinnest width: the move under which a substep cannot
+// carry it through anything, since a contact catches it first. A capsule
+// or a thin box is far thinner than its bounding circle; a segment has no
+// width, so it sweeps whenever it moves.
+static float BulletThinnest(const m2World* world, int32_t body)
+{
+    float thinnest = 1.0e30f;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        const m2ShapeGeometry* g = &world->shapes.shapeGeometry[s];
+        float width = 0.0f;
+        if (g->type == m2_circleShape)
+        {
+            width = g->circle.radius;
+        }
+        else if (g->type == m2_capsuleShape)
+        {
+            width = g->capsule.radius;
+        }
+        else if (g->type == m2_polygonShape)
+        {
+            m2Vec2 mid = {0.0f, 0.0f};
+            for (int32_t v = 0; v < g->polygon.count; ++v)
+            {
+                mid.x += g->polygon.vertices[v].x / (float)g->polygon.count;
+                mid.y += g->polygon.vertices[v].y / (float)g->polygon.count;
+            }
+            width = 1.0e30f;
+            for (int32_t v = 0; v < g->polygon.count; ++v)
+            {
+                m2Vec2 n = g->polygon.normals[v];
+                m2Vec2 d = {g->polygon.vertices[v].x - mid.x, g->polygon.vertices[v].y - mid.y};
+                width = m2MinF(width, n.x * d.x + n.y * d.y);
+            }
+            width += g->polygon.radius;
+        }
+        thinnest = m2MinF(thinnest, width);
+    }
+    return thinnest;
+}
+
 // Distance from the bullet's bounding circle (center at world point wp)
 // to a target shape, in the target body's frame (single f64 crossing).
 static float DistanceToShape(const m2World* world, int32_t shape, m2Pos2 wp, float bulletRadius)
@@ -82,6 +127,18 @@ static float DistanceToShape(const m2World* world, int32_t shape, m2Pos2 wp, flo
     float dy = (float)(wp.y - xf.p.y);
     m2Vec2 local = {xf.q.c * dx + xf.q.s * dy, -xf.q.s * dx + xf.q.c * dy};
     return m2PointShapeDistance(&world->shapes.shapeGeometry[shape], local) - bulletRadius;
+}
+
+// Whether the collision filters let one of the bullet's shapes hit a shape.
+M2_NODISCARD static bool FiltersPass(const m2World* world, int32_t bulletShape, int32_t shape)
+{
+    int32_t group = world->shapes.shapeGroup[bulletShape];
+    if (group != 0 && group == world->shapes.shapeGroup[shape])
+    {
+        return group > 0;
+    }
+    return (world->shapes.shapeCategory[bulletShape] & world->shapes.shapeMask[shape]) != 0 &&
+           (world->shapes.shapeCategory[shape] & world->shapes.shapeMask[bulletShape]) != 0;
 }
 
 // Whether a shape the sweep overlaps may stop the bullet body: not a
@@ -123,36 +180,40 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
     bool mayCollide = false;
     for (int32_t bs = world->bodies.bodyShapeHead[body]; bs != -1; bs = world->shapes.shapeNext[bs])
     {
-        int32_t group = world->shapes.shapeGroup[bs];
-        if (group != 0 && group == world->shapes.shapeGroup[shape])
-        {
-            mayCollide = mayCollide || group > 0;
-            continue;
-        }
-        mayCollide = mayCollide ||
-                     ((world->shapes.shapeCategory[bs] & world->shapes.shapeMask[shape]) != 0 &&
-                      (world->shapes.shapeCategory[shape] & world->shapes.shapeMask[bs]) != 0);
+        mayCollide = mayCollide || FiltersPass(world, bs, shape);
     }
     return mayCollide;
 }
 
-// Conservative advancement of a bullet's move against one shape: the
-// time of impact if it comes before minT, else minT. A shape's own steps
-// never depend on the others, so the earliest impact over a sweep's shapes
-// is the same in whatever order the trees yield them.
-static float EarliestImpact(const m2World* world, int32_t shape, m2Pos2 p0, double mx, double my,
-                            float moveLen, float bulletRadius, float minT)
+// One bullet's move in a substep: from p0 by (mx, my), at the rotation q
+// it ends the substep with.
+typedef struct BulletMove
+{
+    int32_t body;
+    m2Pos2 p0;
+    m2Rot q;
+    double mx;
+    double my;
+    float moveLen;
+    float radius; // the bounding circle's
+} BulletMove;
+
+// Conservative advancement of a bullet's bounding circle against one
+// shape: the time of impact if it comes before minT, else minT. A shape's
+// own steps never depend on the others, so the earliest impact over a
+// sweep's shapes is the same in whatever order the trees yield them.
+static float EarliestImpact(const m2World* world, const BulletMove* m, int32_t shape, float minT)
 {
     float t = 0.0f;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS; ++iter)
     {
-        m2Pos2 wp = {p0.x + (double)t * mx, p0.y + (double)t * my};
-        float distance = DistanceToShape(world, shape, wp, bulletRadius);
+        m2Pos2 wp = {m->p0.x + (double)t * m->mx, m->p0.y + (double)t * m->my};
+        float distance = DistanceToShape(world, shape, wp, m->radius);
         if (distance < M2_TOI_TARGET)
         {
             return t < minT ? t : minT;
         }
-        float advance = (distance - 0.5f * M2_TOI_TARGET) / moveLen;
+        float advance = (distance - 0.5f * M2_TOI_TARGET) / m->moveLen;
         t += advance;
         if (t >= minT || t >= 1.0f)
         {
@@ -162,15 +223,141 @@ static float EarliestImpact(const m2World* world, int32_t shape, m2Pos2 p0, doub
     return minT;
 }
 
+// The gap between one of the bullet's shapes, at fraction t of the move,
+// and a shape, in that shape's body frame (single f64 crossing).
+static float ShapeGap(const m2World* world, const BulletMove* m, int32_t bulletShape, int32_t shape,
+                      float t)
+{
+    m2Transform xf = world->bodies.transforms[world->shapes.shapeBody[shape]];
+    float dx = (float)(m->p0.x + (double)t * m->mx - xf.p.x);
+    float dy = (float)(m->p0.y + (double)t * m->my - xf.p.y);
+    m2Vec2 offset = {xf.q.c * dx + xf.q.s * dy, -xf.q.s * dx + xf.q.c * dy};
+    m2Rot q = {xf.q.c * m->q.c + xf.q.s * m->q.s, xf.q.c * m->q.s - xf.q.s * m->q.c};
+    m2DistanceProxy a = m2GeometryProxy(&world->shapes.shapeGeometry[shape]);
+    m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[bulletShape]);
+    for (int32_t i = 0; i < b.count; ++i)
+    {
+        m2Vec2 p = b.points[i];
+        b.points[i] = (m2Vec2){q.c * p.x - q.s * p.y + offset.x, q.s * p.x + q.c * p.y + offset.y};
+    }
+    return m2ShapeDistance(&a, &b).distance - a.radius - b.radius;
+}
+
+// Conservative advancement of one of the bullet's shapes, as itself,
+// against a shape it is gap away from where the move begins.
+static float ShapeImpact(const m2World* world, const BulletMove* m, int32_t bulletShape,
+                         int32_t shape, float gap, float minT)
+{
+    float t = 0.0f;
+    for (int32_t iter = 0; iter < M2_TOI_ITERATIONS; ++iter)
+    {
+        if (gap < M2_TOI_TARGET)
+        {
+            return t < minT ? t : minT;
+        }
+        t += (gap - 0.5f * M2_TOI_TARGET) / m->moveLen;
+        if (t >= minT || t >= 1.0f)
+        {
+            return minT;
+        }
+        gap = ShapeGap(world, m, bulletShape, shape, t);
+    }
+    return minT;
+}
+
+// Whether one of the bullet's shapes has a contact with a shape this step:
+// their pair has manifold points. If so, *into is how far the move goes
+// into the shape along the contact's normal.
+M2_NODISCARD static bool ContactInto(const m2World* world, const BulletMove* m, int32_t bulletShape,
+                                     int32_t shape, float* into)
+{
+    uint64_t lo = (uint64_t)(bulletShape < shape ? bulletShape : shape);
+    uint64_t hi = (uint64_t)(bulletShape < shape ? shape : bulletShape);
+    uint64_t key = (lo << 32) | hi;
+    int32_t first = 0;
+    int32_t last = world->contacts.pairCount;
+    while (first < last)
+    {
+        int32_t mid = first + (last - first) / 2;
+        if (world->contacts.pairKeys[mid] < key)
+        {
+            first = mid + 1;
+        }
+        else
+        {
+            last = mid;
+        }
+    }
+    if (first == world->contacts.pairCount || world->contacts.pairKeys[first] != key ||
+        world->contacts.manifolds[first].pointCount == 0)
+    {
+        return false;
+    }
+    // The normal points from the pair's lower shape toward the higher, in
+    // the lower shape's body frame.
+    m2Rot q = world->bodies.transforms[world->shapes.shapeBody[(int32_t)lo]].q;
+    m2Vec2 local = world->contacts.manifolds[first].normal;
+    m2Vec2 n = {q.c * local.x - q.s * local.y, q.s * local.x + q.c * local.y};
+    float along = (float)m->mx * n.x + (float)m->my * n.y;
+    *into = bulletShape < shape ? along : -along;
+    return true;
+}
+
+// The bullet's impact on one shape. Where its bounding circle does not
+// touch the shape at the start, the circle sweeps. Where it does, each of
+// the bullet's shapes that may hit the shape decides for itself:
+// - one with a contact against it slides along it, held on its side by
+//   the contact, unless the move goes deeper into it than the target;
+// - one touching it without a contact (stopped against it earlier in this
+//   step, before the narrowphase made one) cannot move;
+// - any other sweeps as itself, at the bullet's end rotation.
+// A shape that cannot move stops the whole bullet where it is.
+static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, float minT)
+{
+    if (DistanceToShape(world, shape, m->p0, m->radius) >= M2_TOI_TARGET)
+    {
+        return EarliestImpact(world, m, shape, minT);
+    }
+    for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
+         bs = world->shapes.shapeNext[bs])
+    {
+        if (world->shapes.shapeSensor[bs] != 0 || !FiltersPass(world, bs, shape))
+        {
+            continue;
+        }
+        float into = 0.0f;
+        if (ContactInto(world, m, bs, shape, &into))
+        {
+            if (into > M2_TOI_TARGET)
+            {
+                return 0.0f;
+            }
+            continue;
+        }
+        float gap = ShapeGap(world, m, bs, shape, 0.0f);
+        if (gap < M2_TOI_TARGET)
+        {
+            return 0.0f;
+        }
+        minT = ShapeImpact(world, m, bs, shape, gap, minT);
+    }
+    return minT;
+}
+
 // Sweep one bullet from p0 toward its current position; clamp on impact.
 static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
 {
     m2Pos2 p1 = world->bodies.transforms[body].p;
-    double mx = p1.x - p0.x;
-    double my = p1.y - p0.y;
-    float moveLen = sqrtf((float)(mx * mx + my * my));
-    float bulletRadius = BulletBoundingRadius(world, body);
-    if (moveLen < 0.5f * bulletRadius || bulletRadius == 0.0f)
+    BulletMove m;
+    m.body = body;
+    m.p0 = p0;
+    m.q = world->bodies.transforms[body].q;
+    m.mx = p1.x - p0.x;
+    m.my = p1.y - p0.y;
+    m.moveLen = sqrtf((float)(m.mx * m.mx + m.my * m.my));
+    m.radius = BulletBoundingRadius(world, body);
+    float bulletRadius = m.radius;
+    if (bulletRadius == 0.0f || m.moveLen < 0.5f * BulletThinnest(world, body))
     {
         return; // slow enough for the speculative pipeline
     }
@@ -195,7 +382,7 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
         {
             if (BulletMayHit(world, body, shape))
             {
-                minT = EarliestImpact(world, shape, p0, mx, my, moveLen, bulletRadius, minT);
+                minT = ImpactOn(world, &m, shape, minT);
             }
         }
     }
@@ -205,9 +392,9 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
         // Clamp position to the impact time. Velocity is left alone: the
         // next substep's speculative contact resolves the collision.
         world->bodies.transforms[body].p =
-            (m2Pos2){p0.x + (double)minT * mx, p0.y + (double)minT * my};
-        world->solver.deltaPositions[body].x -= (1.0f - minT) * (float)mx;
-        world->solver.deltaPositions[body].y -= (1.0f - minT) * (float)my;
+            (m2Pos2){p0.x + (double)minT * m.mx, p0.y + (double)minT * m.my};
+        world->solver.deltaPositions[body].x -= (1.0f - minT) * (float)m.mx;
+        world->solver.deltaPositions[body].y -= (1.0f - minT) * (float)m.my;
     }
 }
 
