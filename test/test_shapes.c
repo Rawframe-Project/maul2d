@@ -39,11 +39,17 @@ static void TestValidation(void)
     CHECK(m2Shape_IsValid(world, NewCapsuleShape(world, body, &sd, &good)),
           "ordinary capsule must pass");
 
-    // Sliver polygon: large area but pathological thinness (scale-free
-    // rejection; an absolute epsilon would pass this one).
+    // Sliver polygon: its 0.002 m edge is under the 0.01 m floor.
     m2Vec2 sliver[3] = {{0.0f, 0.0f}, {100.0f, 0.0f}, {100.0f, 0.002f}};
     m2Polygon sliverPoly = MakePolygon(sliver, 3, 0.0f);
     CHECK(sliverPoly.count == 0, "sliver polygon must be rejected");
+
+    // A triangle no thicker than the 0.005 m slop is refused, however long;
+    // one just past it is kept.
+    m2Vec2 flat[3] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.004f}};
+    CHECK(MakePolygon(flat, 3, 0.0f).count == 0, "a triangle within the slop is refused");
+    flat[2].y = 0.006f;
+    CHECK(MakePolygon(flat, 3, 0.0f).count == 3, "one just past it is kept");
 
     // Winding: clockwise input violates the CCW contract - rejected, not
     // silently repaired.
@@ -597,7 +603,7 @@ static void TestOutlineThatNearlyTouchesIsRefused(void)
 
     // A simple outline whose one piece fails validation is refused after
     // the decomposition ran: its pieces are left as they were.
-    m2Vec2 sliver[3] = {{0.0f, 0.0f}, {100.0f, 0.0f}, {100.0f, 0.02f}};
+    m2Vec2 sliver[3] = {{0.0f, 0.0f}, {100.0f, 0.0f}, {50.0f, 0.004f}};
     pieces[0].count = 99;
     count = 7;
     CHECK(m2DecomposeOutline(sliver, 3, pieces, 8, &count) == m2_errorInvalid && count == 7 &&
@@ -608,6 +614,90 @@ static void TestOutlineThatNearlyTouchesIsRefused(void)
 // A small polygon far from the origin of its body is valid. Its area was
 // summed in float, where the cross products near 65536 m lie 512 apart, so
 // a 1 m box there came out with an area of noise and was refused.
+// A box at least 0.01 m thick is valid at any length, as in Box2D, and
+// the solver holds it: boxes rest and slide on a 1000:1 floor, a 1000:1
+// plank lands flat on the ground, and a bullet stops at a 1000:1 wall.
+// (A body falling more than its own thickness and the 0.02 m speculative
+// margin in a step can pass a floor as thin, whatever its length, unless
+// it is a bullet: only bullets sweep.)
+static void TestThinBoxesHold(void)
+{
+    const float ratios[3] = {250.0f, 1000.0f, 3000.0f};
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m2Polygon box = m2MakeBox(0.005f * ratios[i], 0.005f);
+        CHECK(box.count == 4, "a 0.01 m thick box is valid at 250:1, 1000:1 and 3000:1");
+    }
+
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2BodyDef fd = m2DefaultBodyDef();
+    m2BodyId floor = NewBody(world, &fd);
+    m2Polygon floorBox = m2MakeBox(20.0f, 0.02f); // 40 m by 0.04 m
+    CHECK(m2Shape_IsValid(world, NewPolygonShape(world, floor, &sd, &floorBox)),
+          "a 40 m floor 0.04 m thick is one box");
+
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-10.0, 1.0};
+    m2BodyId dropped = NewBody(world, &bd);
+    m2Polygon unit = m2MakeBox(0.25f, 0.25f);
+    NewPolygonShape(world, dropped, &sd, &unit);
+    bd.position = (m2Pos2){0.0, 0.27};
+    bd.linearVelocity = (m2Vec2){4.0f, 0.0f};
+    m2BodyId slider = NewBody(world, &bd);
+    NewPolygonShape(world, slider, &sd, &unit);
+    m2BodyDef gd = m2DefaultBodyDef();
+    gd.position = (m2Pos2){30.0, -0.5}; // ground beyond the floor, its top at y = 0
+    m2BodyId ground = NewBody(world, &gd);
+    m2Polygon groundBox = m2MakeBox(6.0f, 0.5f);
+    NewPolygonShape(world, ground, &sd, &groundBox);
+    bd.position = (m2Pos2){30.0, 3.0};
+    bd.linearVelocity = (m2Vec2){0.0f, 0.0f};
+    m2BodyId plank = NewBody(world, &bd);
+    m2Polygon plankBox = m2MakeBox(5.0f, 0.005f); // 10 m by 0.01 m
+    NewPolygonShape(world, plank, &sd, &plankBox);
+    for (int32_t i = 0; i < 180; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    // Resting on the floor's top at y = 0.02, within the slop.
+    double rest = m2Body_GetPosition(world, dropped).y;
+    CHECK(rest > 0.26 && rest < 0.28, "a box dropped on the thin floor rests on it");
+    m2Pos2 slid = m2Body_GetPosition(world, slider);
+    CHECK(slid.y > 0.26 && slid.y < 0.28, "a box sliding on it stays on it");
+    // v^2 / (2 mu g) = 16 / 12 = 1.33 m at friction 0.6.
+    CHECK(slid.x > 1.2 && slid.x < 1.5, "and stops where friction says");
+    CHECK(fabsf(m2Body_GetLinearVelocity(world, slider).x) < 0.01f, "at rest");
+    double plankY = m2Body_GetPosition(world, plank).y;
+    m2Rot plankQ = m2Body_GetRotation(world, plank);
+    CHECK(plankY > 0.0 && plankY < 0.01, "a 1000:1 plank lands on the ground");
+    CHECK(fabsf(plankQ.s) < 0.01f, "and lies flat");
+    CHECK(m2World_Validate(world), "the world stays valid");
+    m2DestroyWorld(world);
+
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    world = NewWorld(&def);
+    m2BodyId wall = NewBody(world, &fd);
+    m2Polygon wallBox = m2MakeBox(0.01f, 10.0f); // 0.02 m by 20 m
+    NewPolygonShape(world, wall, &sd, &wallBox);
+    bd.position = (m2Pos2){-5.0, 0.0};
+    bd.linearVelocity = (m2Vec2){200.0f, 0.0f};
+    bd.enableBullet = true;
+    m2BodyId bullet = NewBody(world, &bd);
+    m2Circle ball = {{0.0f, 0.0f}, 0.05f};
+    NewCircleShape(world, bullet, &sd, &ball);
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2Body_GetPosition(world, bullet).x < 0.0, "a bullet stops at a 1000:1 wall");
+    m2DestroyWorld(world);
+}
+
 static void TestSmallPolygonFarFromOriginIsValid(void)
 {
     const float o = 65536.0f;
@@ -623,15 +713,16 @@ static void TestSmallPolygonFarFromOriginIsValid(void)
 // Outlines the decomposition used to accept. A small clockwise hexagon far
 // from the origin: summed in float, its area came out positive, and it
 // split into two pieces; wound the other way, it still decomposes. A long
-// thin triangle: counter-clockwise, but too thin for any piece to pass
-// validation, so it was accepted with none.
+// triangle whose tip lies within the slop of its base: counter-clockwise,
+// but too thin for any piece to pass validation, so it was accepted with
+// none.
 static void TestOutlineWithoutPiecesIsRefused(void)
 {
     const float o = 98304.0f; // 1.5 * 2^16, where floats lie 1/128 m apart
     m2Vec2 clockwise[6] = {{o + 4.9609375f, o + 0.1875f},    {o + 2.84375f, o - 0.046875f},
                            {o - 1.2109375f, o - 2.3515625f}, {o - 1.25f, o - 0.0546875f},
                            {o - 1.59375f, o + 2.7265625f},   {o + 0.640625f, o + 1.1796875f}};
-    m2Vec2 needle[3] = {{-5.0e4f, 0.0f}, {5.0e4f, 0.0f}, {0.0f, 0.01f}};
+    m2Vec2 needle[3] = {{-5.0f, 0.0f}, {5.0f, 0.0f}, {0.0f, 0.004f}};
     m2Polygon pieces[4];
     int32_t count = 7;
     CHECK(m2DecomposeOutline(clockwise, 6, pieces, 4, &count) == m2_errorInvalid && count == 7,
@@ -920,6 +1011,7 @@ int main(void)
     TestLocalLengthsAreBounded();
     TestOutlineThatNearlyTouchesIsRefused();
     TestSmallPolygonFarFromOriginIsValid();
+    TestThinBoxesHold();
     TestOutlineWithoutPiecesIsRefused();
     TestCrossingOrFoldedOutlineIsRefused();
     TestRoundOutlineSplitsAtEightVertices();

@@ -16,9 +16,6 @@
 
 // Slop-scaled geometric floors.
 #define M2_MIN_EDGE_LENGTH (2.0f * M2_LINEAR_SLOP)
-// Thinness bound: area must exceed this fraction of perimeter^2 (a
-// scale-free sliver rejector; a square scores 1/16 = 0.0625).
-#define M2_MIN_THINNESS 0.001f
 
 static float EdgeLength(m2Vec2 a, m2Vec2 b)
 {
@@ -63,10 +60,6 @@ bool m2ValidatePolygon(const m2Polygon* polygon)
         return false;
     }
 
-    // The area is summed in double, where the products of floats are exact:
-    // in float, a small polygon far from the origin sums to noise.
-    double area = 0.0;
-    float perimeter = 0.0f;
     for (int32_t i = 0; i < polygon->count; ++i)
     {
         m2Vec2 a = polygon->vertices[i];
@@ -80,8 +73,6 @@ bool m2ValidatePolygon(const m2Polygon* polygon)
         {
             return false; // near-coincident vertices: cancellation in normals
         }
-        perimeter += edge;
-        area += 0.5 * ((double)a.x * (double)b.y - (double)a.y * (double)b.x);
         // Convexity + CCW winding: every cross product must be positive.
         m2Vec2 c = polygon->vertices[(i + 2) % polygon->count];
         float cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
@@ -89,10 +80,24 @@ bool m2ValidatePolygon(const m2Polygon* polygon)
         {
             return false;
         }
+        // Thicker than the slop across every edge: some vertex lies more
+        // than M2_LINEAR_SLOP inside it. A thinner sliver has no inside
+        // the solver can resolve, and its area and inertia vanish. The
+        // bound is absolute, as the slop is, so length never counts: with
+        // the edge floor, a box 0.01 m thick passes however long it is.
+        float deepest = 0.0f;
+        for (int32_t k = 0; k < polygon->count; ++k)
+        {
+            m2Vec2 v = polygon->vertices[k];
+            float inside = (b.x - a.x) * (v.y - a.y) - (b.y - a.y) * (v.x - a.x);
+            deepest = m2MaxF(deepest, inside);
+        }
+        if (deepest <= M2_LINEAR_SLOP * edge)
+        {
+            return false;
+        }
     }
-    // Scale-free sliver rejection (an absolute area epsilon would be
-    // scale-dependent).
-    return area > (double)(M2_MIN_THINNESS * perimeter * perimeter);
+    return true;
 }
 
 m2Result m2CheckCircle(const m2Circle* circle)

@@ -55,8 +55,11 @@ extern "C"
     } m2Capsule;
 
     /// A convex, counter-clockwise polygon of at most 8 vertices; a radius
-    /// above zero rounds it. Build one with m2MakePolygon, m2ComputeHull or
-    /// m2MakeBox, which compute the normals and check it. A world keeps
+    /// above zero rounds it. Every edge is at least 0.01 m long, and across
+    /// every edge the polygon is more than 0.005 m (the linear slop) thick,
+    /// so a box at least 0.01 m thick is valid at any length.
+    /// Build one with m2MakePolygon, m2ComputeHull or m2MakeBox, which
+    /// compute the normals and check it. A world keeps
     /// only the vertices, count and radius of a polygon it is given: it
     /// computes the normals itself and zeroes the unused slots.
     typedef struct m2Polygon
@@ -345,7 +348,9 @@ extern "C"
     /// @param halfWidth   Half the width, above 0.
     /// @param halfHeight  Half the height, above 0.
     /// @return The box; a polygon with count 0 when the extents are not
-    ///         positive and finite, which every create refuses.
+    ///         positive and finite or the box is under 0.01 m on a side,
+    ///         which every create refuses. No ratio of the sides is
+    ///         refused.
     /// @par Thread safety
     /// Safe from any thread.
     M2_API m2Polygon m2MakeBox(float halfWidth, float halfHeight);
