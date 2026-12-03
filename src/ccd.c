@@ -141,6 +141,21 @@ M2_NODISCARD static bool FiltersPass(const m2World* world, int32_t bulletShape, 
            (world->shapes.shapeCategory[shape] & world->shapes.shapeMask[bulletShape]) != 0;
 }
 
+// How far a world point lies from a chain segment's line: positive or
+// zero on the solid side, negative on the ghost side.
+static float ChainSide(const m2World* world, int32_t shape, m2Pos2 wp)
+{
+    const m2ChainSegment* link = &world->shapes.shapeGeometry[shape].chainSegment;
+    m2Transform cxf = world->bodies.transforms[world->shapes.shapeBody[shape]];
+    m2Vec2 rel = {(float)(wp.x - cxf.p.x), (float)(wp.y - cxf.p.y)};
+    m2Vec2 local = {cxf.q.c * rel.x + cxf.q.s * rel.y, -cxf.q.s * rel.x + cxf.q.c * rel.y};
+    m2Vec2 e = {link->segment.point2.x - link->segment.point1.x,
+                link->segment.point2.y - link->segment.point1.y};
+    float cross =
+        (local.x - link->segment.point1.x) * e.y - (local.y - link->segment.point1.y) * e.x;
+    return cross / sqrtf(e.x * e.x + e.y * e.y);
+}
+
 // Whether a shape the sweep overlaps may stop the bullet body: not a
 // sensor, not on the ghost side of a one-way chain, not the bullet itself
 // or another bullet, and allowed by the collision filters.
@@ -152,20 +167,24 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
     }
     if (world->shapes.shapeGeometry[shape].type == m2_chainSegmentShape)
     {
-        // One-way platforms are one-way for bullets too: a
-        // sweep that begins on the ghost side never blocks.
-        // Same sign law as the contact and ray paths.
-        const m2ChainSegment* link = &world->shapes.shapeGeometry[shape].chainSegment;
-        int32_t chainBody = world->shapes.shapeBody[shape];
-        m2Transform cxf = world->bodies.transforms[chainBody];
-        m2Pos2 start = world->solver.ccdPrevPositions[body];
-        m2Vec2 rel = {(float)(start.x - cxf.p.x), (float)(start.y - cxf.p.y)};
-        m2Vec2 local = {cxf.q.c * rel.x + cxf.q.s * rel.y, -cxf.q.s * rel.x + cxf.q.c * rel.y};
-        m2Vec2 e = {link->segment.point2.x - link->segment.point1.x,
-                    link->segment.point2.y - link->segment.point1.y};
-        float offset =
-            (local.x - link->segment.point1.x) * e.y - (local.y - link->segment.point1.y) * e.x;
-        if (offset < 0.0f)
+        // A chain is one-sided: a sweep that begins on its ghost side never
+        // blocks (the same sign law as the contact and ray paths), nor does
+        // one that ends on its solid side or less than the target behind
+        // it, since the bullet has not passed it and the contact holds it
+        // there. Without the second test, a bullet sliding along a chain
+        // stops at every seam, on a link it touches before the narrowphase
+        // gives it a contact; the target keeps a bullet whose center lies
+        // on the chain from stopping as it wavers across the line. Both
+        // tests take the center of mass, as Box2D does: the origin may lie
+        // far from the shapes. The sweep keeps the end rotation, so the
+        // center moves with the origin.
+        m2Transform xf = world->bodies.transforms[body];
+        m2Vec2 lc = world->bodies.localCenters[body];
+        m2Vec2 c = {xf.q.c * lc.x - xf.q.s * lc.y, xf.q.s * lc.x + xf.q.c * lc.y};
+        m2Pos2 p0 = world->solver.ccdPrevPositions[body];
+        m2Pos2 start = {p0.x + (double)c.x, p0.y + (double)c.y};
+        m2Pos2 end = {xf.p.x + (double)c.x, xf.p.y + (double)c.y};
+        if (ChainSide(world, shape, start) < 0.0f || ChainSide(world, shape, end) >= -M2_TOI_TARGET)
         {
             return false;
         }
