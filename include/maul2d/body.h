@@ -213,8 +213,10 @@ extern "C"
     /// than 5 mm into it; its other shapes still stop it at that shape. A
     /// chain, being one-sided, stops a bullet only when a substep carries
     /// the bullet's center of mass from its solid side to more than 5 mm
-    /// behind it, so a bullet slides over a chain's seams. A stale id counts one
-    /// misuse. Journaled.
+    /// behind it, so a bullet slides over a chain's seams. A dynamic body
+    /// that is not a bullet sweeps too, once a step, against static shapes
+    /// only, when the step moves it more than half its thinnest width, and
+    /// by the same rules. A stale id counts one misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

@@ -55,7 +55,7 @@ The world calls host code in three places: the task hooks during a step, the deb
 1. **Collide.** Moved shapes update their broadphase trees, the pair list is rebuilt in key order, and every pair's manifold is computed again from the current positions. Begin and end events are emitted from the difference.
 2. **Fluids and fields.** Particles solve once per step against frozen pairs and age; water volumes and wind add their forces to the same accumulators gravity uses.
 3. **Islands.** Bodies joined by touching contacts and joints are unioned into islands; an island with an awake member or a moving kinematic neighbor wakes whole.
-4. **Solve.** Contacts are planned into graph-colored blocks and solved with the joints in substeps: forces in, warm start, a biased pass that pushes overlap and joint error out, integration, continuous collision for fast bodies, then an unbiased relax pass. Restitution, the stored impulses for the next step's warm start, and the break check run once per step after the substeps.
+4. **Solve.** Contacts are planned into graph-colored blocks and solved with the joints in substeps: forces in, warm start, a biased pass that pushes overlap and joint error out, integration, continuous collision for bullets, then an unbiased relax pass. Restitution, the stored impulses for the next step's warm start, a sweep of the other fast dynamic bodies against static shapes, and the break check run once per step after the substeps.
 5. **Sleep.** Each island accounts its members' rest time; one that has rested long enough sleeps whole.
 
 When every dynamic body sleeps and nothing kinematic moves, the world hibernates: the step only counts itself.

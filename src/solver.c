@@ -211,6 +211,7 @@ enum
     STAGE_INTEGRATE_POSITIONS,
     STAGE_STORE,
     STAGE_CONTINUOUS,
+    STAGE_FAST,
     STAGE_COLOR,
 };
 
@@ -380,6 +381,9 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
     case STAGE_CONTINUOUS:
         m2SolveContinuous(w->world, begin, end);
         break;
+    case STAGE_FAST:
+        m2SweepFastBodies(w->world, begin, end);
+        break;
     default:
         RunColor(w, stage - STAGE_COLOR, begin, end);
         break;
@@ -439,6 +443,8 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     RunColors(&w, m2_stageRestitution);
     m2StagesRun(&w.runner, STAGE_STORE, LaneBlocks(&w) + Groups(w.jointCount), LANE_BLOCK);
     m2RunContactOverflow(world, &w.plan, m2_stageStore);
+    // Then the fast bodies sweep from where the step began.
+    m2StagesRun(&w.runner, STAGE_FAST, world->bodies.maxBodyIndex, BULLET_BLOCK);
     m2StagesEnd(&w.runner);
     BreakJoints(world, invH);
 }
