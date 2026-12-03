@@ -554,6 +554,119 @@ static void TestBulletStruckIntoTheWallItRestsOn(void)
     }
 }
 
+// A bullet of each kind fired at a one-sided chain at 400 m/s, 1.67 m a
+// substep: from above it stops on the chain, from below it passes.
+static void TestBulletMeetsChainFromEitherSide(void)
+{
+    static const m2Vec2 points[5] = {
+        {2.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}, {-1.0f, 0.0f}, {-2.0f, 0.0f}};
+    for (int32_t below = 0; below < 2; ++below)
+    {
+        for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+        {
+            m2WorldDef def = m2DefaultWorldDef();
+            def.bodyCapacity = 4;
+            def.shapeCapacity = 8;
+            def.gravity = (m2Vec2){0.0f, 0.0f};
+            m2World* world = NewWorld(&def);
+            m2BodyDef cd = m2DefaultBodyDef();
+            m2BodyId ground = NewBody(world, &cd);
+            m2ChainDef chain = m2DefaultChainDef();
+            chain.points = points;
+            chain.count = 5;
+            NewChain(world, ground, &chain);
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            bd.position = (m2Pos2){0.3, below != 0 ? -3.0 : 3.0};
+            bd.linearVelocity = (m2Vec2){0.0f, below != 0 ? 400.0f : -400.0f};
+            bd.motionLocks.angularZ = true;
+            bd.enableBullet = true;
+            m2BodyId body = NewBody(world, &bd);
+            m2ShapeDef sd = m2DefaultShapeDef();
+            AddBulletShape(world, body, &sd, (BulletKind)kind);
+            double lowest = 3.0;
+            for (int32_t i = 0; i < 10; ++i)
+            {
+                Step(world, 1.0f / 60.0f, 4);
+                double y = m2Body_GetPosition(world, body).y;
+                lowest = y < lowest ? y : lowest;
+            }
+            double end = m2Body_GetPosition(world, body).y;
+            bool ok = below != 0 ? end > 1.0 : lowest > -0.02;
+            if (!ok)
+            {
+                printf("  %s bullet from %s: lowest %.4f, ended at %.4f\n", s_bulletKindNames[kind],
+                       below != 0 ? "below" : "above", lowest, end);
+            }
+            CHECK(ok,
+                  "a bullet of every shape stops on a chain from above and passes it from below");
+            m2DestroyWorld(world);
+        }
+    }
+}
+
+// A body of each kind, bullet or not, resting on a frictionless chain of
+// 1 m links and sent along it at 60 m/s: it crosses a seam every few
+// substeps, onto a link it has no contact with yet, and keeps its motion.
+static void TestSlidesOverChainSeams(void)
+{
+    enum
+    {
+        LINKS = 400
+    };
+    static m2Vec2 points[LINKS + 1];
+    for (int32_t bullet = 0; bullet < 2; ++bullet)
+    {
+        for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+        {
+            m2WorldDef def = m2DefaultWorldDef();
+            def.bodyCapacity = 4;
+            def.shapeCapacity = LINKS + 4;
+            m2World* world = NewWorld(&def);
+            for (int32_t i = 0; i <= LINKS; ++i)
+            {
+                // Right to left, so the side above is the solid one.
+                points[i] = (m2Vec2){200.0f - (float)i, 0.0f};
+            }
+            m2BodyDef cd = m2DefaultBodyDef();
+            m2BodyId ground = NewBody(world, &cd);
+            m2ChainDef chain = m2DefaultChainDef();
+            chain.points = points;
+            chain.count = LINKS + 1;
+            chain.friction = 0.0f;
+            NewChain(world, ground, &chain);
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            bd.position = (m2Pos2){-150.0, RestHeight((BulletKind)kind)};
+            bd.motionLocks.angularZ = true;
+            bd.enableBullet = bullet != 0;
+            m2BodyId body = NewBody(world, &bd);
+            m2ShapeDef sd = m2DefaultShapeDef();
+            sd.friction = 0.0f;
+            AddBulletShape(world, body, &sd, (BulletKind)kind);
+            for (int32_t i = 0; i < 30; ++i)
+            {
+                Step(world, 1.0f / 60.0f, 4);
+            }
+            m2Body_SetLinearVelocity(world, body, (m2Vec2){60.0f, 0.0f});
+            double start = m2Body_GetPosition(world, body).x;
+            for (int32_t i = 0; i < 60; ++i)
+            {
+                Step(world, 1.0f / 60.0f, 4);
+            }
+            m2Pos2 p = m2Body_GetPosition(world, body);
+            if (!(p.x - start > 59.0 && p.x - start < 61.0))
+            {
+                printf("  %s %s on a chain: moved %.4f m, at height %.4f\n",
+                       bullet != 0 ? "bullet" : "fast", s_bulletKindNames[kind], p.x - start, p.y);
+            }
+            CHECK(p.x - start > 59.0 && p.x - start < 61.0,
+                  "a body of every shape slides 60 m over the seams of a chain in 1 s");
+            m2DestroyWorld(world);
+        }
+    }
+}
+
 // Bullets of every kind, spinning freely, bounce around a closed square
 // of 0.5 m walls at 100 m/s, 1.7 m a step. They keep meeting the walls
 // they already touch, at every angle: none may leave the square.
@@ -675,6 +788,8 @@ int main(void)
     TestSpinningBulletsStayInTheArena();
     TestBulletSlidesAlongWall();
     TestBulletStruckIntoTheWallItRestsOn();
+    TestSlidesOverChainSeams();
+    TestBulletMeetsChainFromEitherSide();
     TestSegmentBulletStops();
     TestCapsuleBulletStops();
     TestBulletStopsAtEveryPostShape();
