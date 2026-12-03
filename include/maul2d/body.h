@@ -212,8 +212,8 @@ extern "C"
     /// bullet stops where it is when a substep would take that shape more
     /// than 5 mm into it; its other shapes still stop it at that shape. A
     /// chain, being one-sided, stops a bullet only when a substep carries
-    /// the bullet's origin from its solid side to more than 5 mm behind
-    /// it, so a bullet slides over a chain's seams. A stale id counts one
+    /// the bullet's center of mass from its solid side to more than 5 mm
+    /// behind it, so a bullet slides over a chain's seams. A stale id counts one
     /// misuse. Journaled.
     ///
     /// @param world   The world.

@@ -555,15 +555,20 @@ static void TestBulletStruckIntoTheWallItRestsOn(void)
 }
 
 // A bullet of each kind fired at a one-sided chain at 400 m/s, 1.67 m a
-// substep: from above it stops on the chain, from below it passes.
+// substep: from above it stops on the chain, from below it passes. The
+// last kind is a ball held 0.3 m below the origin, fired at 60 m/s: in a
+// substep the origin stays above the chain while the ball crosses it.
 static void TestBulletMeetsChainFromEitherSide(void)
 {
     static const m2Vec2 points[5] = {
         {2.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}, {-1.0f, 0.0f}, {-2.0f, 0.0f}};
     for (int32_t below = 0; below < 2; ++below)
     {
-        for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+        for (int32_t kind = 0; kind <= BULLET_KINDS; ++kind)
         {
+            bool offset = kind == BULLET_KINDS;
+            float speed = offset ? 60.0f : 400.0f;
+            double drop = offset ? 0.3 : 0.0; // the lowest shape's center below the origin
             m2WorldDef def = m2DefaultWorldDef();
             def.bodyCapacity = 4;
             def.shapeCapacity = 8;
@@ -578,12 +583,20 @@ static void TestBulletMeetsChainFromEitherSide(void)
             m2BodyDef bd = m2DefaultBodyDef();
             bd.type = m2_dynamicBody;
             bd.position = (m2Pos2){0.3, below != 0 ? -3.0 : 3.0};
-            bd.linearVelocity = (m2Vec2){0.0f, below != 0 ? 400.0f : -400.0f};
+            bd.linearVelocity = (m2Vec2){0.0f, below != 0 ? speed : -speed};
             bd.motionLocks.angularZ = true;
             bd.enableBullet = true;
             m2BodyId body = NewBody(world, &bd);
             m2ShapeDef sd = m2DefaultShapeDef();
-            AddBulletShape(world, body, &sd, (BulletKind)kind);
+            if (offset)
+            {
+                m2Circle ball = {{0.0f, -0.3f}, 0.1f};
+                NewCircleShape(world, body, &sd, &ball);
+            }
+            else
+            {
+                AddBulletShape(world, body, &sd, (BulletKind)kind);
+            }
             double lowest = 3.0;
             for (int32_t i = 0; i < 10; ++i)
             {
@@ -592,10 +605,11 @@ static void TestBulletMeetsChainFromEitherSide(void)
                 lowest = y < lowest ? y : lowest;
             }
             double end = m2Body_GetPosition(world, body).y;
-            bool ok = below != 0 ? end > 1.0 : lowest > -0.02;
+            bool ok = below != 0 ? end > 1.0 : lowest - drop > -0.02;
             if (!ok)
             {
-                printf("  %s bullet from %s: lowest %.4f, ended at %.4f\n", s_bulletKindNames[kind],
+                printf("  %s bullet from %s: lowest %.4f, ended at %.4f\n",
+                       offset ? "offset ball" : s_bulletKindNames[kind],
                        below != 0 ? "below" : "above", lowest, end);
             }
             CHECK(ok,

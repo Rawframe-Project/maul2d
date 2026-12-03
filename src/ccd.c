@@ -173,10 +173,17 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
         // it, since the bullet has not passed it and the contact holds it
         // there. Without the second test, a bullet sliding along a chain
         // stops at every seam, on a link it touches before the narrowphase
-        // gives it a contact; the target keeps a bullet whose origin lies
-        // on the chain from stopping as it wavers across the line.
-        m2Pos2 start = world->solver.ccdPrevPositions[body];
-        m2Pos2 end = world->bodies.transforms[body].p;
+        // gives it a contact; the target keeps a bullet whose center lies
+        // on the chain from stopping as it wavers across the line. Both
+        // tests take the center of mass, as Box2D does: the origin may lie
+        // far from the shapes. The sweep keeps the end rotation, so the
+        // center moves with the origin.
+        m2Transform xf = world->bodies.transforms[body];
+        m2Vec2 lc = world->bodies.localCenters[body];
+        m2Vec2 c = {xf.q.c * lc.x - xf.q.s * lc.y, xf.q.s * lc.x + xf.q.c * lc.y};
+        m2Pos2 p0 = world->solver.ccdPrevPositions[body];
+        m2Pos2 start = {p0.x + (double)c.x, p0.y + (double)c.y};
+        m2Pos2 end = {xf.p.x + (double)c.x, xf.p.y + (double)c.y};
         if (ChainSide(world, shape, start) < 0.0f || ChainSide(world, shape, end) >= -M2_TOI_TARGET)
         {
             return false;
