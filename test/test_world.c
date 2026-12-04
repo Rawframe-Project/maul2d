@@ -702,6 +702,7 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             sd.friction = m2Shape_GetFriction(source, shapes[s]);
             sd.restitution = m2Shape_GetRestitution(source, shapes[s]);
             sd.tangentSpeed = m2Shape_GetTangentSpeed(source, shapes[s]);
+            sd.rollingResistance = m2Shape_GetRollingResistance(source, shapes[s]);
             sd.isSensor = m2Shape_IsSensor(source, shapes[s]);
             m2Shape_GetFilter(source, shapes[s], &sd.categoryBits, &sd.maskBits, &sd.groupIndex);
             sd.userData = m2Shape_GetUserData(source, shapes[s]);
@@ -2482,6 +2483,7 @@ static void SweepShapeWriters(Sweep* sw)
     M2_SWEEP_VOID(m2Shape_SetFriction(w, s, 0.1f));
     M2_SWEEP_VOID(m2Shape_SetRestitution(w, s, 0.5f));
     M2_SWEEP_VOID(m2Shape_SetTangentSpeed(w, s, 1.0f));
+    M2_SWEEP_VOID(m2Shape_SetRollingResistance(w, s, 0.1f));
     M2_SWEEP_VOID(m2Shape_SetFilter(w, s, 2, 2, -1));
     M2_SWEEP_VOID(m2Shape_SetCircle(w, s, &circle));
     M2_SWEEP_VOID(m2Shape_SetCapsule(w, s, &capsule));
@@ -2657,7 +2659,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     twin.control = true;
     uint64_t twinMisuse = m2World_GetCounters(twin.world).misuseCount;
     SweepWriters(&twin);
-    CHECK(twin.voidCalls == 69 && twin.statusCalls == 0,
+    CHECK(twin.voidCalls == 70 && twin.statusCalls == 0,
           "the control made every void call but the destroy");
     CHECK(m2World_GetCounters(twin.world).misuseCount == twinMisuse,
           "and the world accepted each one, counting no misuse");
@@ -2680,7 +2682,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     draw.drawAabbs = true;
     draw.context = &sw;
     m2World_Draw(sw.world, &draw);
-    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 70,
+    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 71,
           "the draw swept every writer");
     CHECK(sw.busy == sw.statusCalls, "every status writer said m2_errorBusy");
     CHECK(m2World_GetCounters(sw.world).misuseCount ==
@@ -3138,6 +3140,7 @@ static void TestStaleIdsCountInEveryCall(void)
     CHECK(m2Shape_GetTangentSpeed(world, sensor) == 0.0f, "a stale shape reads zero");
     CHECK(m2Shape_GetFriction(world, sensor) == 0.0f, "for friction");
     CHECK(m2Shape_GetRestitution(world, sensor) == 0.0f, "and restitution");
+    CHECK(m2Shape_GetRollingResistance(world, sensor) == 0.0f, "and rolling resistance");
     CHECK(m2Joint_GetReactionForce(world, joint) == 0.0f, "a stale joint carries no force");
     CHECK(m2Joint_GetReactionTorque(world, joint) == 0.0f, "nor torque");
     CHECK(m2WaterVolume_GetSurface(world, volume) == 0.0, "a stale volume has no surface");
@@ -3149,8 +3152,8 @@ static void TestStaleIdsCountInEveryCall(void)
     m2Vec2 global = m2Body_GetWorldPointVelocity(world, body, (m2Pos2){1.0, 0.0});
     CHECK(local.x == 0.0f && local.y == 0.0f && global.x == 0.0f && global.y == 0.0f,
           "a stale body's points do not move");
-    CHECK(m2World_GetCounters(world).misuseCount == misuse + 23,
-          "each of the 23 calls counts once");
+    CHECK(m2World_GetCounters(world).misuseCount == misuse + 24,
+          "each of the 24 calls counts once");
     m2DestroyWorld(world);
 }
 
@@ -4757,6 +4760,10 @@ static void ChangeTangentSpeed(const HashScene* s)
 {
     m2Shape_SetTangentSpeed(s->world, s->shape, 1.0f);
 }
+static void ChangeRollingResistance(const HashScene* s)
+{
+    m2Shape_SetRollingResistance(s->world, s->shape, 0.5f);
+}
 static void ChangeFilter(const HashScene* s)
 {
     m2Shape_SetFilter(s->world, s->shape, 2u, ~0ull, 0);
@@ -4865,6 +4872,7 @@ static void TestHashCoversEverySetting(void)
         {"friction", HASH_SCENE_PLAIN, ChangeFriction, PART_BODIES},
         {"restitution", HASH_SCENE_PLAIN, ChangeRestitution, PART_BODIES},
         {"tangent speed", HASH_SCENE_PLAIN, ChangeTangentSpeed, PART_BODIES},
+        {"rolling resistance", HASH_SCENE_PLAIN, ChangeRollingResistance, PART_BODIES},
         {"filter", HASH_SCENE_PLAIN, ChangeFilter, PART_BODIES},
         {"chain friction", HASH_SCENE_PLAIN, ChangeChainFriction, PART_BODIES},
         {"limits", HASH_SCENE_PLAIN, ChangeLimits, PART_JOINTS},

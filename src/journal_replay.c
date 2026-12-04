@@ -273,6 +273,7 @@ M2_NODISCARD static bool ApplyCreateChain(m2ReplayCursor* r, const m2OpPayload* 
     def.maskBits = op->maskBits;
     def.groupIndex = op->groupIndex;
     def.userData = op->userData;
+    def.rollingResistance = op->rollingResistance;
     m2ChainId chain = m2_nullChainId;
     m2Result made = m2CreateChain(r->world, op->body, &def, &chain);
     m2WorldFree(r->world, points, (size_t)pointBytes);

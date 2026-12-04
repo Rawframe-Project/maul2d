@@ -72,6 +72,7 @@ static m2Result ChainDefCheck(const m2ChainDef* def)
     }
     m2Result result =
         m2BothChecks(m2CheckCoefficient(def->friction), m2CheckRestitution(def->restitution));
+    result = m2BothChecks(result, m2CheckCoefficient(def->rollingResistance));
     for (int32_t i = 0; i < def->count; ++i)
     {
         result = m2BothChecks(result, m2CheckLocalVec2(def->points[i]));
@@ -97,6 +98,7 @@ static int32_t CreateSegments(m2World* world, m2BodyId bodyId, const m2ChainDef*
     shapeDef.density = 0.0f;
     shapeDef.friction = def->friction;
     shapeDef.restitution = def->restitution;
+    shapeDef.rollingResistance = def->rollingResistance;
     shapeDef.categoryBits = def->categoryBits;
     shapeDef.maskBits = def->maskBits;
     shapeDef.groupIndex = def->groupIndex;

@@ -119,6 +119,14 @@ static float GetTangentSpeed(const Channel* c)
 {
     return m2Shape_GetTangentSpeed(c->world, c->shape);
 }
+static void SetRollingResistance(const Channel* c, float v)
+{
+    m2Shape_SetRollingResistance(c->world, c->shape, v);
+}
+static float GetRollingResistance(const Channel* c)
+{
+    return m2Shape_GetRollingResistance(c->world, c->shape);
+}
 static void SetGravity(const Channel* c, float v)
 {
     m2World_SetGravity(c->world, (m2Vec2){0.0f, v});
@@ -314,6 +322,9 @@ static void TestShapeEdges(void)
     c.set = SetTangentSpeed;
     c.get = GetTangentSpeed;
     ExpectEdge(&c, -M2_SPEED_LIMIT, "tangent speed");
+    c.set = SetRollingResistance;
+    c.get = GetRollingResistance;
+    ExpectEdge(&c, M2_COEFFICIENT_LIMIT, "rolling resistance");
 
     // The def takes the same ranges as the setters.
     m2ShapeDef def = m2DefaultShapeDef();
@@ -327,6 +338,7 @@ static void TestShapeEdges(void)
     def.density = M2_DENSITY_LIMIT;
     def.friction = M2_COEFFICIENT_LIMIT;
     def.tangentSpeed = M2_SPEED_LIMIT;
+    def.rollingResistance = M2_COEFFICIENT_LIMIT;
     CHECK(NewCircleShape(world, body, &def, &circle).index1 != 0,
           "a shape def at its edges is accepted");
     ExpectRestores(world);

@@ -897,6 +897,7 @@ static void FilledShapeDef(m2ShapeDef* to, const m2ShapeDef* from, uint8_t fill)
     to->isSensor = from->isSensor;
     to->userData = from->userData;
     to->internalValue = from->internalValue;
+    to->rollingResistance = from->rollingResistance;
 }
 
 static void FilledChainDef(m2ChainDef* to, const m2ChainDef* from, uint8_t fill)
@@ -912,6 +913,7 @@ static void FilledChainDef(m2ChainDef* to, const m2ChainDef* from, uint8_t fill)
     to->groupIndex = from->groupIndex;
     to->userData = from->userData;
     to->internalValue = from->internalValue;
+    to->rollingResistance = from->rollingResistance;
 }
 
 static void FilledWaterVolumeDef(m2WaterVolumeDef* to, const m2WaterVolumeDef* from, uint8_t fill)

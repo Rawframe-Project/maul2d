@@ -96,8 +96,25 @@ static void PreparePoint(const m2World* world, m2ContactConstraint* c, const m2M
     cp->approach = (vB.x - vA.x) * n.x + (vB.y - vA.y) * n.y;
 }
 
+// A shape's rounding: the radius a rolling resistance acts through.
+static float ShapeRadius(const m2ShapeGeometry* g)
+{
+    switch (g->type)
+    {
+    case m2_circleShape:
+        return g->circle.radius;
+    case m2_capsuleShape:
+        return g->capsule.radius;
+    case m2_polygonShape:
+        return g->polygon.radius;
+    default:
+        return 0.0f;
+    }
+}
+
 // Surface mixing: friction by geometric mean, restitution by maximum,
-// belt speeds add. Contacts with a static or kinematic body use the
+// belt speeds add, rolling resistance by maximum, through the larger
+// radius. Contacts with a static or kinematic body use the
 // stiffer softness: a soft ground row stores energy under a tall stack.
 static void PrepareMaterial(const m2World* world, m2ContactConstraint* c, int32_t shapeA,
                             int32_t shapeB, const m2Softness soft[2])
@@ -107,6 +124,11 @@ static void PrepareMaterial(const m2World* world, m2ContactConstraint* c, int32_
         m2MaxF(world->shapes.shapeRestitution[shapeA], world->shapes.shapeRestitution[shapeB]);
     c->beltSpeed =
         world->shapes.shapeTangentSpeed[shapeA] + world->shapes.shapeTangentSpeed[shapeB];
+    float radius = m2MaxF(ShapeRadius(&world->shapes.shapeGeometry[shapeA]),
+                          ShapeRadius(&world->shapes.shapeGeometry[shapeB]));
+    c->rollingResistance = m2MaxF(world->shapes.shapeRollingResistance[shapeA],
+                                  world->shapes.shapeRollingResistance[shapeB]) *
+                           radius;
     bool anchored = !IsDynamic(world, c->bodyA) || !IsDynamic(world, c->bodyB);
     c->softness = soft[anchored ? 1 : 0];
 }
@@ -162,6 +184,9 @@ static void PrepareConstraint(const m2World* world, m2ContactConstraint* c,
     int32_t shapeB = (int32_t)(world->contacts.pairKeys[c->pairIndex] & 0xFFFFFFFFu);
     PrepareMaterial(world, c, shapeA, shapeB, soft);
     c->normal = m2RotateVec2(world->bodies.transforms[c->bodyA].q, manifold->normal);
+    float spin = c->invIA + c->invIB;
+    c->rollingMass = spin > 0.0f ? 1.0f / spin : 0.0f;
+    c->rollingImpulse = c->rollingResistance > 0.0f ? manifold->rollingImpulse : 0.0f;
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         PreparePoint(world, c, &manifold->points[k], &c->points[k]);

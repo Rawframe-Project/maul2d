@@ -388,6 +388,7 @@ static void DoRandomOp(m2World* world)
         sd.density = (float)(Pick(3) + 1) * 0.75f;
         sd.friction = PickUnit() * 0.9f;
         sd.restitution = PickUnit() * 0.8f;
+        sd.rollingResistance = sd.restitution * 0.25f; // no draw of its own
         sd.isSensor = Pick(10) == 0;
         sd.categoryBits = 1ull << Pick(4);
         sd.maskBits = Pick(5) == 0 ? 0x5u : UINT64_MAX;
@@ -810,7 +811,9 @@ static void DoRandomOp(m2World* world)
         }
         else if (which == 1)
         {
-            m2Shape_SetRestitution(world, shape, PickUnit() * 0.8f);
+            float restitution = PickUnit() * 0.8f;
+            m2Shape_SetRestitution(world, shape, restitution);
+            m2Shape_SetRollingResistance(world, shape, restitution * 0.25f);
         }
         else if (which == 3)
         {

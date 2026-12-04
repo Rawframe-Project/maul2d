@@ -879,6 +879,10 @@ static void TestShapeAndParticleBounds(const Scene* scene)
     ExpectLower(scene, (Bound){"restitution", &w->shapes.shapeRestitution, shape, 0.0f});
     ExpectUpper(scene,
                 (Bound){"tangent speed", &w->shapes.shapeTangentSpeed, shape, M2_SPEED_LIMIT});
+    ExpectUpper(scene, (Bound){"rolling resistance", &w->shapes.shapeRollingResistance, shape,
+                               M2_COEFFICIENT_LIMIT});
+    ExpectLower(scene,
+                (Bound){"rolling resistance", &w->shapes.shapeRollingResistance, shape, 0.0f});
     ExpectUpper(scene,
                 (Bound){"chain friction", &w->chains.chainFriction, 0, M2_COEFFICIENT_LIMIT});
     ExpectLower(scene, (Bound){"chain friction", &w->chains.chainFriction, 0, 0.0f});

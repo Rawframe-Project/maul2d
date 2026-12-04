@@ -112,6 +112,7 @@ enum
     m2_shapeParamFriction = 0,
     m2_shapeParamRestitution = 1,
     m2_shapeParamTangentSpeed = 2,
+    m2_shapeParamRollingResistance = 3,
     m2_shapeParamCount
 };
 
@@ -264,6 +265,7 @@ typedef struct m2OpChainHeader
     int32_t groupIndex;
     M2_ALIGN8 uint64_t userData;
     uint8_t isLoop;
+    float rollingResistance;
 } m2OpChainHeader;
 
 // Chain friction and restitution.
