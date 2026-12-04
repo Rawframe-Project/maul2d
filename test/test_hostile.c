@@ -1463,6 +1463,129 @@ static void TestBulletThroughOneWayChain(void)
     m2DestroyWorld(world);
 }
 
+// A one-way platform that moves: a one-sided chain, solid side up, on a
+// kinematic body that slides up and to the right while it turns. A box
+// starts on top, moving with it, and a ball is thrown up from below.
+typedef struct MovingShelf
+{
+    m2World* world;
+    m2BodyId platform;
+    m2BodyId rider;
+    m2BodyId riser;
+} MovingShelf;
+
+static MovingShelf MakeMovingShelf(int32_t* workers)
+{
+    MovingShelf s;
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 16;
+    TpUseWorkers(&def, workers);
+    s.world = NewWorld(&def);
+    m2BodyDef pd = m2DefaultBodyDef();
+    pd.type = m2_kinematicBody;
+    pd.position = (m2Pos2){0.0, 2.0};
+    pd.linearVelocity = (m2Vec2){1.0f, 0.25f};
+    pd.angularVelocity = 0.1f;
+    s.platform = NewBody(s.world, &pd);
+    m2Vec2 pts[6] = {{3.0f, 0.0f},  {1.8f, 0.0f},  {0.6f, 0.0f},
+                     {-0.6f, 0.0f}, {-1.8f, 0.0f}, {-3.0f, 0.0f}};
+    m2ChainDef chain = m2DefaultChainDef();
+    chain.points = pts;
+    chain.count = 6; // right to left: solid side up, links from -1.8 to 1.8
+    NewChain(s.world, s.platform, &chain);
+
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 2.31};
+    bd.linearVelocity = pd.linearVelocity;
+    s.rider = NewBody(s.world, &bd);
+    m2Polygon crate = m2MakeBox(0.3f, 0.3f);
+    NewPolygonShape(s.world, s.rider, &sd, &crate);
+
+    bd.position = (m2Pos2){0.8, -1.0};
+    bd.linearVelocity = (m2Vec2){1.0f, 9.0f};
+    s.riser = NewBody(s.world, &bd);
+    m2Circle ball = {{0.0f, 0.0f}, 0.15f};
+    NewCircleShape(s.world, s.riser, &sd, &ball);
+    return s;
+}
+
+// Where a body is in the platform's frame.
+static m2Vec2 OnShelf(const MovingShelf* s, m2BodyId body)
+{
+    return m2Body_GetLocalPoint(s->world, s->platform, m2Body_GetPosition(s->world, body));
+}
+
+// A one-sided chain keeps its rule on a moving, turning body: what comes
+// from below passes and lands on top, what rests on top rides along,
+// casts and the mover see the links only from above, and the step keeps
+// its bits across worker counts and a rollback.
+static void TestMovingOneWayPlatform(void)
+{
+    int32_t serial = 1;
+    MovingShelf s = MakeMovingShelf(&serial);
+    int64_t size = m2World_GetSnapshotSize(s.world);
+    uint8_t* snap = malloc((size_t)size);
+    CHECK(snap != NULL, "the snapshot buffer exists");
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        if (i == 40)
+        {
+            CHECK(Snapshot(s.world, snap, size) == size, "the snapshot is taken mid-flight");
+        }
+        Step(s.world, 1.0f / 60.0f, 4);
+    }
+    m2Vec2 rider = OnShelf(&s, s.rider);
+    CHECK(rider.x > -1.5f && rider.x < 1.5f && rider.y > 0.2f && rider.y < 0.5f,
+          "the box rides along on top of the moving platform");
+    m2Vec2 riser = OnShelf(&s, s.riser);
+    CHECK(riser.x > -1.8f && riser.x < 1.8f && riser.y > 0.05f && riser.y < 0.35f,
+          "the ball thrown up from below passes through and lands on top");
+
+    m2QueryFilter all = m2DefaultQueryFilter();
+    m2Pos2 below = m2Body_GetWorldPoint(s.world, s.platform, (m2Vec2){-1.4f, -1.0f});
+    m2Pos2 above = m2Body_GetWorldPoint(s.world, s.platform, (m2Vec2){-1.4f, 1.0f});
+    m2Vec2 up = {(float)(above.x - below.x), (float)(above.y - below.y)};
+    m2CastHit hit;
+    CHECK(!m2World_CastRayClosest(s.world, below, up, all, &hit),
+          "a ray from below passes the turned links");
+    CHECK(m2World_CastRayClosest(s.world, above, (m2Vec2){-up.x, -up.y}, all, &hit) &&
+              hit.fraction > 0.45f && hit.fraction < 0.55f,
+          "and one from above meets them");
+
+    m2Transform xf = m2Body_GetTransform(s.world, s.platform);
+    m2Capsule pill = {{-0.1f, 0.0f}, {0.1f, 0.0f}, 0.2f};
+    m2MoverPlane planes[4];
+    m2Transform under = {m2Body_GetWorldPoint(s.world, s.platform, (m2Vec2){-1.4f, -0.21f}), xf.q};
+    CHECK(m2World_CollideMover(s.world, &pill, under, all, planes, 4) == 0,
+          "a mover just under the platform touches nothing");
+    m2Transform over = {m2Body_GetWorldPoint(s.world, s.platform, (m2Vec2){-1.4f, 0.21f}), xf.q};
+    m2Vec2 normal = m2Body_GetWorldVector(s.world, s.platform, (m2Vec2){0.0f, 1.0f});
+    CHECK(m2World_CollideMover(s.world, &pill, over, all, planes, 4) == 1 &&
+              planes[0].normal.x * normal.x + planes[0].normal.y * normal.y > 0.99f,
+          "one just over it stands on a plane along the platform's up");
+
+    uint64_t hash = m2World_Hash(s.world);
+    CHECK(Restore(s.world, snap, size), "the mid-flight snapshot restores");
+    for (int32_t i = 40; i < 120; ++i)
+    {
+        Step(s.world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_Hash(s.world) == hash, "a rollback replays the platform to the same bits");
+    int32_t four = 4;
+    MovingShelf threaded = MakeMovingShelf(&four);
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        Step(threaded.world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_Hash(threaded.world) == hash, "and so do four workers");
+    m2DestroyWorld(threaded.world);
+    m2DestroyWorld(s.world);
+    free(snap);
+}
+
 // ROUND 7: the post-1.0 surface. Chain ids, the destroy-path wake
 // law, and the reaction getters each get attacked where they would
 // hurt most: precision, rollback, and slot reuse.
@@ -1995,6 +2118,7 @@ int main(void)
     TestBreakStorm();
     TestKinematicSensorHibernation();
     TestBulletThroughOneWayChain();
+    TestMovingOneWayPlatform();
     TestChainSurgicalWake();
     TestChainRollbackResurrection();
     TestReactionRollbackReading();
