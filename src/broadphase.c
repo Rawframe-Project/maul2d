@@ -54,6 +54,89 @@ static int CompareI32(const void* a, const void* b)
     return ia < ib ? -1 : (ia > ib ? 1 : 0);
 }
 
+// Below this many keys the library sort is cheaper than clearing the
+// radix sort's counters.
+#define M2_RADIX_MIN_KEYS 256
+
+// Sorts count keys ascending, with temp (as long) for the passes: a radix
+// sort, a byte at a time from the lowest, skipping a byte every key
+// shares. Keys are plain integers, so any sort gives the same array.
+static void SortKeys(uint64_t* keys, uint64_t* temp, int32_t count)
+{
+    if (count < M2_RADIX_MIN_KEYS)
+    {
+        qsort(keys, (size_t)count, sizeof(uint64_t), CompareU64);
+        return;
+    }
+    int32_t counts[8][256];
+    memset(counts, 0, sizeof(counts));
+    for (int32_t i = 0; i < count; ++i)
+    {
+        for (int32_t d = 0; d < 8; ++d)
+        {
+            counts[d][(keys[i] >> (8 * d)) & 0xFFu] += 1;
+        }
+    }
+    uint64_t* from = keys;
+    uint64_t* to = temp;
+    for (int32_t d = 0; d < 8; ++d)
+    {
+        if (counts[d][(keys[0] >> (8 * d)) & 0xFFu] == count)
+        {
+            continue; // every key has this byte
+        }
+        int32_t start = 0;
+        for (int32_t b = 0; b < 256; ++b)
+        {
+            int32_t n = counts[d][b];
+            counts[d][b] = start;
+            start += n;
+        }
+        for (int32_t i = 0; i < count; ++i)
+        {
+            uint32_t b = (uint32_t)((from[i] >> (8 * d)) & 0xFFu);
+            to[counts[d][b]] = from[i];
+            counts[d][b] += 1;
+        }
+        uint64_t* swap = from;
+        from = to;
+        to = swap;
+    }
+    if (from != keys)
+    {
+        memcpy(keys, from, (size_t)count * sizeof(uint64_t));
+    }
+}
+
+// Sorts the moved set ascending. When it covers much of the slots it
+// spans, one walk of the moved flags lists it in order: the set holds
+// each shape once, and exactly the flagged ones.
+static void SortMoved(m2World* world)
+{
+    int32_t* moved = world->broadphase.moved;
+    int32_t count = world->broadphase.movedCount;
+    int32_t highest = 0;
+    for (int32_t m = 0; m < count; ++m)
+    {
+        highest = moved[m] > highest ? moved[m] : highest;
+    }
+    if ((int64_t)count * 8 < (int64_t)highest + 1)
+    {
+        qsort(moved, (size_t)count, sizeof(int32_t), CompareI32);
+        return;
+    }
+    int32_t listed = 0;
+    for (int32_t s = 0; s <= highest; ++s)
+    {
+        if (world->broadphase.inMoved[s] != 0)
+        {
+            moved[listed] = s;
+            listed += 1;
+        }
+    }
+    M2_ASSERT(listed == count);
+}
+
 m2PairSide m2ShapePairSide(const m2World* world, int32_t shapeIndex)
 {
     m2PairSide side = {world->shapes.shapeCategory[shapeIndex],
@@ -115,8 +198,7 @@ void m2UpdatePairs(m2World* world)
         return;
     }
 
-    qsort(world->broadphase.moved, (size_t)world->broadphase.movedCount, sizeof(int32_t),
-          CompareI32);
+    SortMoved(world);
 
     int32_t collected = 0;
     int64_t dropped = 0; // every moved shape may meet every other: past 32 bits
@@ -187,11 +269,11 @@ void m2UpdatePairs(m2World* world)
     // m2Counters.pairsDropped rather than asserted away.
     m2CountDrops(&world->contacts.pairsDropped, dropped);
 
-    qsort(world->contacts.pairScratch, (size_t)collected, sizeof(uint64_t), CompareU64);
+    // The merge buffer is free until the merge below.
+    SortKeys(world->contacts.pairScratch, world->contacts.pairMergeScratch, collected);
 
-    // Old set stash for the end-event diff and the touching carry.
-    memcpy(world->contacts.oldPairScratch, world->contacts.pairKeys,
-           (size_t)world->contacts.pairCount * sizeof(uint64_t));
+    // Old set stash for the end-event diff and the touching carry; the
+    // keys are already in oldPairScratch (m2StashContacts).
     memcpy(world->solver.touchingScratch, world->contacts.pairTouching,
            (size_t)world->contacts.pairCount * sizeof(uint8_t));
     int32_t oldCount = world->contacts.pairCount;
