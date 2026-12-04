@@ -2881,8 +2881,9 @@ static void RationedFree(void* memory, size_t size, size_t alignment, void* cont
 
 static void TestReplayScratchRefusedIsCapacity(void)
 {
-    // A replay whose backup, chain record's or shatter record's scratch
-    // the allocator refuses is out of memory, not a malformed tape.
+    // A replay whose backup, chain record's points or link materials, or
+    // shatter record's scratch the allocator refuses is out of memory,
+    // not a malformed tape.
     Ration ration = {-1};
     m2WorldDef def = m2DefaultWorldDef();
     def.allocator.alloc = RationedAlloc;
@@ -2898,6 +2899,9 @@ static void TestReplayScratchRefusedIsCapacity(void)
     m2ChainDef cd = m2DefaultChainDef();
     cd.points = ledge;
     cd.count = 4;
+    m2SurfaceMaterial link = m2DefaultSurfaceMaterial();
+    cd.materials = &link;
+    cd.materialCount = 1;
     CHECK(NewChain(world, ground, &cd).index1 != 0, "the chain is recorded");
     m2BodyDef rd = m2DefaultBodyDef();
     rd.type = m2_dynamicBody;
@@ -2924,6 +2928,9 @@ static void TestReplayScratchRefusedIsCapacity(void)
     CHECK(m2World_ReplayJournal(fresh, tape, bytes) == m2_errorCapacity,
           "a refused chain scratch is m2_errorCapacity");
     ration.left = 2; // the backup and the chain's points
+    CHECK(m2World_ReplayJournal(fresh, tape, bytes) == m2_errorCapacity,
+          "a refused chain material scratch is m2_errorCapacity");
+    ration.left = 3; // the backup and the chain's points and materials
     CHECK(m2World_ReplayJournal(fresh, tape, bytes) == m2_errorCapacity,
           "a refused shatter scratch is m2_errorCapacity");
     ration.left = -1;

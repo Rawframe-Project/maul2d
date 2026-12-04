@@ -473,6 +473,55 @@ static void TestReplayIsAtomic(void)
     free(tape);
 }
 
+// A tape cut inside a chain's link materials, its last bytes, is refused
+// as any other truncation: the world keeps its bits and counts no misuse.
+static void TestTapeCutInChainMaterialsIsRefused(void)
+{
+    m2WorldDef def = TestDef();
+    m2World* recorder = NewWorld(&def);
+    m2BodyDef groundDef = m2DefaultBodyDef();
+    m2BodyId ground = NewBody(recorder, &groundDef);
+    int64_t capacity = m2World_GetJournalBaseSize(recorder) + 4096;
+    uint8_t* tape = (uint8_t*)malloc((size_t)capacity);
+    CHECK(tape != NULL && StartJournal(recorder, tape, capacity), "the journal starts");
+    m2Vec2 points[5] = {{-4.0f, 0.0f}, {-2.0f, 0.0f}, {0.0f, 0.0f}, {2.0f, 0.0f}, {4.0f, 0.0f}};
+    m2SurfaceMaterial links[2] = {m2DefaultSurfaceMaterial(), m2DefaultSurfaceMaterial()};
+    links[0].materialId = 3;
+    links[1].friction = 0.1f;
+    links[1].materialId = 4;
+    m2ChainDef chainDef = m2DefaultChainDef();
+    chainDef.points = points;
+    chainDef.count = 5;
+    chainDef.materials = links;
+    chainDef.materialCount = 2;
+    CHECK(m2Chain_IsValid(recorder, NewChain(recorder, ground, &chainDef)),
+          "a chain with a material per link records");
+    int64_t size = StopJournal(recorder);
+    uint64_t recordedHash = m2World_Hash(recorder);
+    m2DestroyWorld(recorder);
+
+    m2World* target = NewWorld(&def);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){1.0, 3.0};
+    NewBody(target, &bodyDef);
+    uint64_t before = m2World_Hash(target);
+    int64_t materialBytes = 2 * (int64_t)sizeof(m2SurfaceMaterial);
+    bool refused = true;
+    for (int64_t cut = 1; cut <= materialBytes; ++cut)
+    {
+        refused = refused && !ReplayJournal(target, tape, size - cut);
+    }
+    CHECK(refused, "a tape cut anywhere in the chain's materials is refused");
+    CHECK(m2World_Hash(target) == before, "and the world is untouched");
+    CHECK(m2World_GetCounters(target).misuseCount == 0, "untrusted bytes count no misuse");
+    CHECK(ReplayJournal(target, tape, size), "the whole tape replays");
+    CHECK(m2World_Hash(target) == recordedHash, "onto the recorded bits");
+
+    m2DestroyWorld(target);
+    free(tape);
+}
+
 static bool SameShape(m2ShapeId a, m2ShapeId b)
 {
     return a.index1 == b.index1 && a.generation == b.generation;
@@ -1412,6 +1461,7 @@ int main(void)
     TestTapeKindsAreRefused();
     TestDefPaddingStaysOffTheTape();
     TestReplayIsAtomic();
+    TestTapeCutInChainMaterialsIsRefused();
     TestRefusedReplayKeepsEvents();
     TestRefusedReplayKeepsCounters();
     TestRefusedVoidOpsFailTheTape();
