@@ -4413,6 +4413,29 @@ static void TestWind(void)
     CHECK(m2Body_GetPosition(world, calm).x == 3.0, "no wind, no drift");
     m2DestroyWorld(world);
 
+    // Wind pulls in proportion to area: a body with no shape, or with only
+    // a segment, has none and keeps still in a gale.
+    world = NewWorld(&def);
+    m2World_SetWind(world, (m2Vec2){10.0f, 0.0f}, 2.0f);
+    m2BodyDef bare = m2DefaultBodyDef();
+    bare.type = m2_dynamicBody;
+    bare.gravityScale = 0.0f;
+    bare.position = (m2Pos2){-3.0, 0.0};
+    m2BodyId shapeless = NewBody(world, &bare);
+    bare.position = (m2Pos2){3.0, 0.0};
+    m2BodyId stick = NewBody(world, &bare);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Segment line = {{-0.5f, 0.0f}, {0.5f, 0.0f}};
+    NewSegmentShape(world, stick, &sd, &line);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2Body_GetPosition(world, shapeless).x == -3.0 &&
+              m2Body_GetPosition(world, stick).x == 3.0,
+          "a body without area catches no wind");
+    m2DestroyWorld(world);
+
     // The snapshot round trip carries the wind; the worker-count twin is
     // bit-exact.
     uint64_t hashes[2];

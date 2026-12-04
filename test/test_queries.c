@@ -943,8 +943,9 @@ static void TestClosestTiesWhateverTheTreeOrder(void)
 }
 
 // What a query's tree walk reaches but must not report: a shape its filter
-// does not see, a shape whose box it crosses but whose body it misses, and
-// a chain link it touches from the ghost side. An all-hits sweep that
+// does not see, a shape whose box it crosses but whose body it misses, a
+// shape it slides along or moves away from, and a chain link it touches
+// from the ghost side. An all-hits sweep that
 // starts inside a shape reports it at fraction 0, with a zero normal, at
 // the sweep's start.
 static void TestQueriesPassOverWhatTheyMustNotSee(void)
@@ -984,6 +985,18 @@ static void TestQueriesPassOverWhatTheyMustNotSee(void)
               m2World_OverlapCircle(world, &chip, (m2Transform){{0.8, 0.8}, {1.0f, 0.0f}}, all,
                                     NULL, 0) == 0,
           "crossing the disc's box past its rim is a miss");
+    CHECK(!m2World_CastCircleClosest(world, &speck, corner, across, all, &hit),
+          "for the closest sweep too");
+
+    // A ceiling 5 cm above a sweep's path and a post just behind its start,
+    // both inside the sweep's box: the ball slides along the one and moves
+    // away from the other, so it hits neither.
+    AddStaticBox(world, 0.0, 10.35, 5.0f, 0.1f);
+    AddStaticCircle(world, -3.35, 10.0, 0.1f);
+    m2Transform under = {{-3.0, 10.0}, {1.0f, 0.0f}};
+    CHECK(!m2World_CastCircleClosest(world, &ball, under, east, all, &hit) &&
+              m2World_CastCircleAll(world, &ball, under, east, all, NULL, 0) == 0,
+          "a sweep that slides along a shape or leaves it is a miss");
 
     m2Transform inside = {{0.25, 0.0}, {1.0f, 0.0f}};
     CHECK(m2World_CastCircleAll(world, &ball, inside, east, all, hits, 2) == 1 &&
