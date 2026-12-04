@@ -26,10 +26,7 @@ M2_NODISCARD static bool CheckMoved(m2World* world, const uint8_t* in)
     const uint8_t* moved = M2_IN(broadphase.moved);
     const uint8_t* inMoved = M2_IN(broadphase.inMoved);
     int32_t count = InlineI32(world, in, &world->broadphase.movedCount);
-    if (count < 0 || count > world->shapes.shapeCapacity)
-    {
-        return false;
-    }
+    M2_ASSERT(count >= 0 && count <= world->shapes.shapeCapacity); // m2StateValidate checked it
     uint8_t* marks = world->restoreMarks;
     memset(marks, 0, (size_t)world->shapes.shapeCapacity);
     for (int32_t k = 0; k < count; ++k)
@@ -59,10 +56,7 @@ M2_NODISCARD static bool CheckPairs(const m2World* world, const uint8_t* in)
     const uint8_t* shapeBody = M2_IN(shapes.shapeBody);
     const uint8_t* proxyIds = M2_IN(broadphase.proxyIds);
     int32_t count = InlineI32(world, in, &world->contacts.pairCount);
-    if (count < 0 || count > world->contacts.pairCapacity)
-    {
-        return false;
-    }
+    M2_ASSERT(count >= 0 && count <= world->contacts.pairCapacity); // m2StateValidate checked it
     uint64_t previous = 0;
     for (int32_t i = 0; i < count; ++i)
     {
@@ -331,14 +325,12 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const uint8_
 
 // Whether `count` queued end events, laid out as m2ContactEndEvent and
 // m2SensorEndEvent both are, each carry the step count and name two shape
-// slots of this world.
+// slots of this world. m2StateValidate has checked count against the
+// pair capacity.
 M2_NODISCARD static bool QueuedEndsValid(const m2World* world, const uint8_t* events, int32_t count,
                                          uint64_t step)
 {
-    if (count < 0 || count > world->contacts.pairCapacity)
-    {
-        return false;
-    }
+    M2_ASSERT(count >= 0 && count <= world->contacts.pairCapacity);
     uint32_t capacity = (uint32_t)world->shapes.shapeCapacity;
     for (int32_t i = 0; i < count; ++i)
     {

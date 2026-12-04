@@ -131,15 +131,13 @@ static int32_t CheckPool(uint8_t* marks, const Pool* pool)
 }
 
 // Each end of `count` links, `ends` arrays of particle slots, is a live
-// particle.
+// particle. m2StateValidate has checked count against the links' capacity.
 M2_NODISCARD static bool LinksJoinLive(const m2World* world, const uint8_t* alive,
                                        const uint8_t* const* ends, int32_t endCount, int32_t count,
                                        int32_t capacity)
 {
-    if (count < 0 || count > capacity)
-    {
-        return false;
-    }
+    M2_ASSERT(count >= 0 && count <= capacity);
+    (void)capacity;
     for (int32_t k = 0; k < count; ++k)
     {
         for (int32_t e = 0; e < endCount; ++e)
