@@ -24,7 +24,7 @@
 
 m2QueryFilter m2DefaultQueryFilter(void)
 {
-    m2QueryFilter filter = {1u, UINT64_MAX};
+    m2QueryFilter filter = {1u, UINT64_MAX, false};
     return filter;
 }
 
@@ -117,7 +117,7 @@ static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray
         }
         int32_t shapeIndex = nodes[index].userData;
         if (world->shapes.shapeAlive[shapeIndex] == 0 ||
-            !m2QueryShouldSee(world, shapeIndex, ray->filter))
+            !m2QueryBlocks(world, shapeIndex, ray->filter))
         {
             continue;
         }
@@ -384,7 +384,7 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
         while (m2TreeNextQuery(&cursor, &shapeIndex))
         {
             if (world->shapes.shapeAlive[shapeIndex] == 0 ||
-                !m2QueryShouldSee(world, shapeIndex, filter))
+                !m2QueryBlocks(world, shapeIndex, filter))
             {
                 continue;
             }
@@ -741,6 +741,7 @@ M2_NODISCARD static bool RayHitOnShape(const m2World* world, int32_t shapeIndex,
     out->shapeId.index1 = shapeIndex + 1;
     out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
     out->materialId = world->shapes.shapeMaterialId[shapeIndex];
+    out->isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
     out->fraction = initialOverlap ? 0.0f : hit.fraction;
     out->normal = hit.normal;
     out->point = (m2Pos2){origin.x + (double)out->fraction * (double)translation.x,
@@ -849,6 +850,7 @@ M2_NODISCARD static bool ProxyHitOnShape(const m2World* world, int32_t shapeInde
     out->shapeId.index1 = shapeIndex + 1;
     out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
     out->materialId = world->shapes.shapeMaterialId[shapeIndex];
+    out->isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
     out->fraction = initialOverlap ? 0.0f : hit.fraction;
     if (initialOverlap)
     {
