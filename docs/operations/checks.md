@@ -33,7 +33,7 @@ Run `changed` before every push. On the shared development machine, run `pr` and
 | `differential` | At night only: the `linux-differential` preset, which runs the same scenes in Maul2D and in Box2D v3 at a pinned commit and fails on a measure past its tolerance that the harness's allowed list gives no reason for, or on a listed one that matches again. |
 | `prune-caches` | On `main` only, after every job that saves a cache: the organization's `cache-prune.yml` deletes each entry a newer save on `main` replaced (a key that ends in a commit or a run id, the same up to it), so the repository keeps one entry per build cell, per fuzz target and for CodeQL, and the fuzz corpus is never evicted to make room. On a pull request it is skipped. |
 
-`pr-title.yml` checks that the pull request title is a conventional commit with a scope from `AGENTS.md`, and `pr-gate.yml` closes a pull request from outside the organization unless it closes an issue labeled `accepted`. `codeql.yml` runs CodeQL on pull requests, on `main` and weekly. `scorecard.yml` grades the repository's security practices weekly, and Dependabot proposes updates of the pinned actions. `pages.yml` publishes the documentation site and the browser testbed from `main`.
+`pr-title.yml` checks that the pull request title is a conventional commit with a scope from `AGENTS.md`, and `pr-gate.yml`, every hour, closes an open pull request from outside the organization unless it closes an issue labeled `accepted`. `codeql.yml` runs CodeQL on pull requests, on `main` and weekly. `scorecard.yml` grades the repository's security practices weekly, and Dependabot proposes updates of the pinned actions. `pages.yml` publishes the documentation site and the browser testbed from `main`.
 
 ## Test hygiene
 
