@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Shape readback: type, sensor flag, filter, geometry and density.
-// Pure readers.
+// Shape readback: type, sensor flag, filter, geometry, density and the
+// surface material. Pure readers.
 
 #include "fpenv.h"
 #include "object_ids.h"
@@ -111,4 +111,93 @@ float m2Shape_GetDensity(const m2World* world, m2ShapeId shapeId)
     float result = ShapeGetDensityWorker(world, shapeId);
     m2FloatEnvLeave(env);
     return result;
+}
+
+static M2_NOINLINE float ShapeGetTangentSpeedWorker(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = (int32_t)shapeId.index1 - 1;
+    if (world == NULL || index < 0 || index >= world->shapes.shapeCapacity ||
+        world->shapes.shapeAlive[index] == 0 ||
+        world->shapes.shapeGenerations[index] != shapeId.generation)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return world->shapes.shapeTangentSpeed[index];
+}
+
+float m2Shape_GetTangentSpeed(const m2World* world, m2ShapeId shapeId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = ShapeGetTangentSpeedWorker(world, shapeId);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
+static M2_NOINLINE float ShapeGetRollingResistanceWorker(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = world != NULL ? m2ShapeSlot(world, shapeId) : -1;
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return world->shapes.shapeRollingResistance[index];
+}
+
+float m2Shape_GetRollingResistance(const m2World* world, m2ShapeId shapeId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = ShapeGetRollingResistanceWorker(world, shapeId);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
+static M2_NOINLINE float ShapeGetFrictionWorker(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = world != NULL ? m2ShapeSlot(world, shapeId) : -1;
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return world->shapes.shapeFriction[index];
+}
+
+float m2Shape_GetFriction(const m2World* world, m2ShapeId shapeId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = ShapeGetFrictionWorker(world, shapeId);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
+static M2_NOINLINE float ShapeGetRestitutionWorker(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = world != NULL ? m2ShapeSlot(world, shapeId) : -1;
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return world->shapes.shapeRestitution[index];
+}
+
+float m2Shape_GetRestitution(const m2World* world, m2ShapeId shapeId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = ShapeGetRestitutionWorker(world, shapeId);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
+uint64_t m2Shape_GetMaterialId(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = world != NULL ? m2ShapeSlot(world, shapeId) : -1;
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0;
+    }
+    return world->shapes.shapeMaterialId[index];
 }

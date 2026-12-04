@@ -152,21 +152,21 @@ static inline CastResult CastResultOf(bool hit, m2CastHit h)
 static inline CastResult RayClosest(const m2World* world, m2Pos2 origin, m2Vec2 translation,
                                     m2QueryFilter filter)
 {
-    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f};
+    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, 0};
     return CastResultOf(m2World_CastRayClosest(world, origin, translation, filter, &h), h);
 }
 
 static inline CastResult ShapeRay(const m2World* world, m2ShapeId shapeId, m2Pos2 origin,
                                   m2Vec2 translation)
 {
-    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f};
+    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, 0};
     return CastResultOf(m2Shape_CastRay(world, shapeId, origin, translation, &h), h);
 }
 
 static inline CastResult CircleClosest(const m2World* world, const m2Circle* circle,
                                        m2Transform origin, m2Vec2 translation, m2QueryFilter filter)
 {
-    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f};
+    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, 0};
     return CastResultOf(m2World_CastCircleClosest(world, circle, origin, translation, filter, &h),
                         h);
 }
@@ -175,7 +175,7 @@ static inline CastResult CapsuleClosest(const m2World* world, const m2Capsule* c
                                         m2Transform origin, m2Vec2 translation,
                                         m2QueryFilter filter)
 {
-    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f};
+    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, 0};
     return CastResultOf(m2World_CastCapsuleClosest(world, capsule, origin, translation, filter, &h),
                         h);
 }
@@ -184,7 +184,7 @@ static inline CastResult PolygonClosest(const m2World* world, const m2Polygon* p
                                         m2Transform origin, m2Vec2 translation,
                                         m2QueryFilter filter)
 {
-    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f};
+    m2CastHit h = {{0, 0}, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, 0};
     return CastResultOf(m2World_CastPolygonClosest(world, polygon, origin, translation, filter, &h),
                         h);
 }

@@ -152,6 +152,7 @@ static m2ShapeDef PieceShapeDef(const m2World* world, int32_t parent)
         def.restitution = world->shapes.shapeRestitution[first];
         def.tangentSpeed = world->shapes.shapeTangentSpeed[first];
         def.rollingResistance = world->shapes.shapeRollingResistance[first];
+        def.materialId = world->shapes.shapeMaterialId[first];
         def.categoryBits = world->shapes.shapeCategory[first];
         def.maskBits = world->shapes.shapeMask[first];
         def.groupIndex = world->shapes.shapeGroup[first];

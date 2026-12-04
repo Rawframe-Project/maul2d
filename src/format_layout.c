@@ -176,7 +176,7 @@ M2_PIN_AT(m2MassData, mass, 0);
 M2_PIN_AT(m2MassData, center, 4);
 M2_PIN_AT(m2MassData, centralInertia, 12);
 
-M2_PIN_SIZE(m2ShapeDef, 56);
+M2_PIN_SIZE(m2ShapeDef, 64);
 M2_PIN_AT(m2ShapeDef, density, 0);
 M2_PIN_AT(m2ShapeDef, friction, 4);
 M2_PIN_AT(m2ShapeDef, tangentSpeed, 8);
@@ -188,6 +188,7 @@ M2_PIN_AT(m2ShapeDef, isSensor, 36);
 M2_PIN_AT(m2ShapeDef, userData, 40);
 M2_PIN_AT(m2ShapeDef, internalValue, 48);
 M2_PIN_AT(m2ShapeDef, rollingResistance, 52);
+M2_PIN_AT(m2ShapeDef, materialId, 56);
 
 M2_PIN_SIZE(m2WaterVolumeDef, 80);
 M2_PIN_AT(m2WaterVolumeDef, bounds, 0);
@@ -391,11 +392,11 @@ M2_PIN_SIZE(m2OpSetMassData, 24);
 M2_PIN_AT(m2OpSetMassData, body, 0);
 M2_PIN_AT(m2OpSetMassData, data, 8);
 
-M2_PIN_SIZE(m2OpCreateShape, 216);
+M2_PIN_SIZE(m2OpCreateShape, 224);
 M2_PIN_AT(m2OpCreateShape, body, 0);
 M2_PIN_AT(m2OpCreateShape, def, 8);
-M2_PIN_AT(m2OpCreateShape, geometry, 64);
-M2_PIN_AT(m2OpCreateShape, expected, 204);
+M2_PIN_AT(m2OpCreateShape, geometry, 72);
+M2_PIN_AT(m2OpCreateShape, expected, 212);
 
 M2_PIN_SIZE(m2OpShapeParam, 16);
 M2_PIN_AT(m2OpShapeParam, shape, 0);
@@ -419,8 +420,11 @@ M2_PIN_AT(m2OpSetGeometry, geometry, 8);
 M2_PIN_SIZE(m2OpShapeUserData, 16);
 M2_PIN_AT(m2OpShapeUserData, shape, 0);
 M2_PIN_AT(m2OpShapeUserData, userData, 8);
+M2_PIN_SIZE(m2OpShapeMaterialId, 16);
+M2_PIN_AT(m2OpShapeMaterialId, shape, 0);
+M2_PIN_AT(m2OpShapeMaterialId, materialId, 8);
 
-M2_PIN_SIZE(m2OpChainHeader, 64);
+M2_PIN_SIZE(m2OpChainHeader, 80);
 M2_PIN_AT(m2OpChainHeader, body, 0);
 M2_PIN_AT(m2OpChainHeader, count, 8);
 M2_PIN_AT(m2OpChainHeader, createdCount, 12);
@@ -432,6 +436,14 @@ M2_PIN_AT(m2OpChainHeader, groupIndex, 40);
 M2_PIN_AT(m2OpChainHeader, userData, 48);
 M2_PIN_AT(m2OpChainHeader, isLoop, 56);
 M2_PIN_AT(m2OpChainHeader, rollingResistance, 60);
+M2_PIN_AT(m2OpChainHeader, materialId, 64);
+M2_PIN_AT(m2OpChainHeader, materialCount, 72);
+M2_PIN_SIZE(m2SurfaceMaterial, 24);
+M2_PIN_AT(m2SurfaceMaterial, friction, 0);
+M2_PIN_AT(m2SurfaceMaterial, restitution, 4);
+M2_PIN_AT(m2SurfaceMaterial, rollingResistance, 8);
+M2_PIN_AT(m2SurfaceMaterial, tangentSpeed, 12);
+M2_PIN_AT(m2SurfaceMaterial, materialId, 16);
 
 M2_PIN_SIZE(m2OpChainFloat, 12);
 M2_PIN_AT(m2OpChainFloat, chain, 0);

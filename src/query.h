@@ -55,12 +55,14 @@ M2_NODISCARD static inline bool m2ClearHit(const m2World* world, m2CastHit* hitO
     hitOut->point = (m2Pos2){0.0, 0.0};
     hitOut->normal = (m2Vec2){0.0f, 0.0f};
     hitOut->fraction = 0.0f;
+    hitOut->materialId = 0;
     return true;
 }
 
 // Writes a closest cast's hit, when it has one, over the zeros m2ClearHit
-// left.
-M2_NODISCARD static inline bool m2DeliverHit(m2QueryHit result, m2CastHit* hitOut)
+// left, with the struck shape's surface type.
+M2_NODISCARD static inline bool m2DeliverHit(const m2World* world, m2QueryHit result,
+                                             m2CastHit* hitOut)
 {
     if (result.hit)
     {
@@ -68,6 +70,7 @@ M2_NODISCARD static inline bool m2DeliverHit(m2QueryHit result, m2CastHit* hitOu
         hitOut->point = result.point;
         hitOut->normal = result.normal;
         hitOut->fraction = result.fraction;
+        hitOut->materialId = world->shapes.shapeMaterialId[(int32_t)result.shapeId.index1 - 1];
     }
     return result.hit;
 }

@@ -278,8 +278,8 @@ static void SceneStack(void)
 // CONTACTS: bullets at a thin wall, boxes sliding over a one-way chain
 // floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a
 // conveyor, and a ball that rolls to a stop on its rolling resistance;
-// the contact and sensor event streams go into the hash with the world
-// state.
+// the contact and sensor event streams, the belt's and the ball's surface
+// types among them, go into the hash with the world state.
 static void BuildContacts(m2World* world)
 {
     AddStatic(world, 0.0, -1.0, 30.0f, 1.0f);
@@ -372,6 +372,7 @@ static void BuildContacts(m2World* world)
     m2BodyId belt = NewBody(world, &beltDef);
     m2ShapeDef beltShape = m2DefaultShapeDef();
     beltShape.tangentSpeed = 2.0f;
+    beltShape.materialId = 3;
     m2Polygon strip = m2MakeBox(4.0f, 0.25f);
     NewPolygonShape(world, belt, &beltShape, &strip);
     AddBox(world, 18.0, 1.0, 0.3f);
@@ -384,6 +385,7 @@ static void BuildContacts(m2World* world)
     m2BodyId roller = NewBody(world, &rd);
     m2ShapeDef rs = m2DefaultShapeDef();
     rs.rollingResistance = 0.3f;
+    rs.materialId = 7;
     m2Circle wheel = {{0.0f, 0.0f}, 0.4f};
     NewCircleShape(world, roller, &rs, &wheel);
 }
@@ -410,6 +412,7 @@ static void SceneContacts(void)
             hash = HashShapeId(HashShapeId(hash, begin->shapeIdA), begin->shapeIdB);
             hash = m2Hash64(hash, &begin->approachSpeed, (int32_t)sizeof(float));
             hash = m2Hash64(hash, &begin->normal, (int32_t)sizeof(m2Vec2));
+            hash = Mix(Mix(hash, begin->materialIdA), begin->materialIdB);
         }
         for (int32_t e = 0; e < contacts.endCount; ++e)
         {

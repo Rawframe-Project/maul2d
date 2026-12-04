@@ -517,8 +517,8 @@ static void TestSensorEventRoles(void)
 static void TestBeginEventPayload(void)
 {
     // A ball dropped from a known height: the begin event must say
-    // where it hit, which way, and how hard - and the physics answer
-    // sqrt(2gh) is checkable to a few percent.
+    // where it hit, which way, how hard and on what - and the physics
+    // answer sqrt(2gh) is checkable to a few percent.
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = 8;
     def.shapeCapacity = 8;
@@ -528,6 +528,7 @@ static void TestBeginEventPayload(void)
     fd.position = (m2Pos2){50.0, -0.5};
     m2BodyId floor = NewBody(world, &fd);
     m2ShapeDef fs = m2DefaultShapeDef();
+    fs.materialId = 4;
     m2Polygon slab = m2MakeBox(10.0f, 0.5f);
     NewPolygonShape(world, floor, &fs, &slab);
 
@@ -536,6 +537,7 @@ static void TestBeginEventPayload(void)
     bd.position = (m2Pos2){50.0, 2.25}; // ball bottom 2m above the floor top
     m2BodyId ball = NewBody(world, &bd);
     m2ShapeDef bs = m2DefaultShapeDef();
+    bs.materialId = 9;
     m2Circle circle = {{0.0f, 0.0f}, 0.25f};
     NewCircleShape(world, ball, &bs, &circle);
 
@@ -562,6 +564,8 @@ static void TestBeginEventPayload(void)
     // early, so accept a small undershoot band.
     CHECK(hit.approachSpeed > 5.6f && hit.approachSpeed < 6.6f,
           "approach speed tells the impact story");
+    CHECK(hit.materialIdA == 4 && hit.materialIdB == 9,
+          "and each shape's surface type, the floor's first as its shape is");
 
     m2DestroyWorld(world);
 }

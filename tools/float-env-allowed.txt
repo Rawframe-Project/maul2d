@@ -23,6 +23,7 @@ defs filled with constants:
     m2DefaultRatchetJointDef
     m2DefaultRevoluteJointDef
     m2DefaultShapeDef
+    m2DefaultSurfaceMaterial
     m2DefaultWeldJointDef
     m2DefaultWheelJointDef
     m2DefaultWorldDefValues
@@ -68,10 +69,12 @@ validity, types, flags, ids and user data:
     m2Particle_SetUserData
     m2Shape_GetBody
     m2Shape_GetFilter
+    m2Shape_GetMaterialId
     m2Shape_GetType
     m2Shape_GetUserData
     m2Shape_IsSensor
     m2Shape_IsValid
+    m2Shape_SetMaterialId
     m2Shape_SetUserData
     m2World_GetChains
     m2World_GetCounters

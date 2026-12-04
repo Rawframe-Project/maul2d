@@ -105,8 +105,9 @@ void m2JournalRecordChain(m2World* world, m2BodyId bodyId, const m2ChainDef* def
                           int32_t createdCount)
 {
     int64_t pointBytes = (int64_t)def->count * (int64_t)sizeof(m2Vec2);
-    uint8_t* out =
-        ReserveRecord(world, m2_opCreateChain, (int64_t)sizeof(m2OpChainHeader) + pointBytes);
+    int64_t materialBytes = (int64_t)def->materialCount * (int64_t)sizeof(m2SurfaceMaterial);
+    uint8_t* out = ReserveRecord(world, m2_opCreateChain,
+                                 (int64_t)sizeof(m2OpChainHeader) + pointBytes + materialBytes);
     if (out == NULL)
     {
         return;
@@ -124,8 +125,23 @@ void m2JournalRecordChain(m2World* world, m2BodyId bodyId, const m2ChainDef* def
     header.userData = def->userData;
     header.isLoop = def->isLoop ? 1 : 0;
     header.rollingResistance = def->rollingResistance;
+    header.materialId = def->materialId;
+    header.materialCount = def->materialCount;
     memcpy(out, &header, sizeof(header));
     memcpy(out + sizeof(header), def->points, (size_t)pointBytes);
+    // Each material field by field, so the tape never carries the
+    // caller's padding.
+    for (int32_t i = 0; i < def->materialCount; ++i)
+    {
+        m2SurfaceMaterial m;
+        memset(&m, 0, sizeof(m));
+        m.friction = def->materials[i].friction;
+        m.restitution = def->materials[i].restitution;
+        m.rollingResistance = def->materials[i].rollingResistance;
+        m.tangentSpeed = def->materials[i].tangentSpeed;
+        m.materialId = def->materials[i].materialId;
+        memcpy(out + sizeof(header) + pointBytes + (size_t)i * sizeof(m), &m, sizeof(m));
+    }
 }
 
 static M2_NOINLINE int64_t WorldGetJournalBaseSizeWorker(const m2World* world)

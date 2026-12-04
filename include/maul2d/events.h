@@ -30,6 +30,9 @@ extern "C"
         float approachSpeed;     // closing speed along the normal, never negative
         int32_t pointCount;
         m2Pos2 points[2]; // world contact positions
+        /// Each shape's surface type as the contact began; see m2ShapeDef.
+        M2_ALIGN8 uint64_t materialIdA;
+        M2_ALIGN8 uint64_t materialIdB;
     } m2ContactBeginEvent;
 
     /// A contact that stopped touching during a step.
@@ -160,6 +163,8 @@ extern "C"
         float separations[2];
         float normalImpulses[2];
         float tangentImpulses[2];
+        M2_ALIGN8 uint64_t materialIdA; // each shape's surface type; see m2ShapeDef
+        M2_ALIGN8 uint64_t materialIdB;
     } m2ContactData;
 
     /// Lists the solid contacts touching now, in canonical pair order.

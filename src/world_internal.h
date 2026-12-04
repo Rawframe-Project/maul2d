@@ -95,6 +95,7 @@ typedef struct m2Shapes
     uint8_t* shapeSensor;          // overlap-only shapes (snapshot state)
     float* shapeTangentSpeed;      // conveyor surface speed (snapshot state)
     float* shapeRollingResistance; // (snapshot state)
+    uint64_t* shapeMaterialId;     // the game's surface type, never read (snapshot state)
     int32_t* shapeChain;           // owning chain slot, -1 = free-standing (snapshot state)
     uint32_t* shapeGenerations;
     int32_t* shapeFreeQueue;

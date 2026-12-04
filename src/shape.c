@@ -3,7 +3,7 @@
 //
 // Shapes: creation and destruction, materials, filters and geometry
 // changes, and the readers that share their checks; shape_read.c holds
-// the rest of the readback.
+// the rest of the readback, the surface material's included.
 
 #include "shape.h"
 
@@ -183,6 +183,7 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     sh->shapeTangentSpeed[index] = def->tangentSpeed;
     sh->shapeRollingResistance[index] = def->rollingResistance;
     sh->shapeUserData[index] = def->userData;
+    sh->shapeMaterialId[index] = def->materialId;
     sh->shapeCategory[index] = def->categoryBits;
     sh->shapeMask[index] = def->maskBits;
     sh->shapeGroup[index] = def->groupIndex;
@@ -224,6 +225,7 @@ static void RecordShapeDef(m2ShapeDef* out, const m2ShapeDef* def)
     out->userData = def->userData;
     out->internalValue = def->internalValue;
     out->rollingResistance = def->rollingResistance;
+    out->materialId = def->materialId;
 }
 
 m2Result m2CreateShape(m2World* world, m2BodyId bodyId, const m2ShapeDef* def,
@@ -466,27 +468,6 @@ void m2Shape_SetTangentSpeed(m2World* world, m2ShapeId shapeId, float speed)
     m2FloatEnvLeave(env);
 }
 
-static M2_NOINLINE float ShapeGetTangentSpeedWorker(const m2World* world, m2ShapeId shapeId)
-{
-    int32_t index = (int32_t)shapeId.index1 - 1;
-    if (world == NULL || index < 0 || index >= world->shapes.shapeCapacity ||
-        world->shapes.shapeAlive[index] == 0 ||
-        world->shapes.shapeGenerations[index] != shapeId.generation)
-    {
-        m2Refuse(world, m2_errorInvalid);
-        return 0.0f;
-    }
-    return world->shapes.shapeTangentSpeed[index];
-}
-
-float m2Shape_GetTangentSpeed(const m2World* world, m2ShapeId shapeId)
-{
-    uint64_t env = m2FloatEnvEnter();
-    float result = ShapeGetTangentSpeedWorker(world, shapeId);
-    m2FloatEnvLeave(env);
-    return result;
-}
-
 static M2_NOINLINE void ShapeSetFrictionWorker(m2World* world, m2ShapeId shapeId, float friction)
 {
     if (m2CheckWriter(world) != m2_success)
@@ -535,63 +516,6 @@ void m2Shape_SetRollingResistance(m2World* world, m2ShapeId shapeId, float resis
     uint64_t env = m2FloatEnvEnter();
     ShapeSetRollingResistanceWorker(world, shapeId, resistance);
     m2FloatEnvLeave(env);
-}
-
-static M2_NOINLINE float ShapeGetRollingResistanceWorker(const m2World* world, m2ShapeId shapeId)
-{
-    int32_t index = ShapeSlotChecked(world, shapeId);
-    if (index < 0)
-    {
-        m2Refuse(world, m2_errorInvalid);
-        return 0.0f;
-    }
-    return world->shapes.shapeRollingResistance[index];
-}
-
-float m2Shape_GetRollingResistance(const m2World* world, m2ShapeId shapeId)
-{
-    uint64_t env = m2FloatEnvEnter();
-    float result = ShapeGetRollingResistanceWorker(world, shapeId);
-    m2FloatEnvLeave(env);
-    return result;
-}
-
-static M2_NOINLINE float ShapeGetFrictionWorker(const m2World* world, m2ShapeId shapeId)
-{
-    int32_t index = ShapeSlotChecked(world, shapeId);
-    if (index < 0)
-    {
-        m2Refuse(world, m2_errorInvalid);
-        return 0.0f;
-    }
-    return world->shapes.shapeFriction[index];
-}
-
-float m2Shape_GetFriction(const m2World* world, m2ShapeId shapeId)
-{
-    uint64_t env = m2FloatEnvEnter();
-    float result = ShapeGetFrictionWorker(world, shapeId);
-    m2FloatEnvLeave(env);
-    return result;
-}
-
-static M2_NOINLINE float ShapeGetRestitutionWorker(const m2World* world, m2ShapeId shapeId)
-{
-    int32_t index = ShapeSlotChecked(world, shapeId);
-    if (index < 0)
-    {
-        m2Refuse(world, m2_errorInvalid);
-        return 0.0f;
-    }
-    return world->shapes.shapeRestitution[index];
-}
-
-float m2Shape_GetRestitution(const m2World* world, m2ShapeId shapeId)
-{
-    uint64_t env = m2FloatEnvEnter();
-    float result = ShapeGetRestitutionWorker(world, shapeId);
-    m2FloatEnvLeave(env);
-    return result;
 }
 
 static M2_NOINLINE void ShapeSetFilterWorker(m2World* world, m2ShapeId shapeId,
@@ -982,4 +906,27 @@ void m2Shape_SetUserData(m2World* world, m2ShapeId shapeId, uint64_t userData)
         m2JournalRecord(world, m2_opShapeUserData, &record, (int32_t)sizeof(record));
     }
     world->shapes.shapeUserData[index] = userData;
+}
+
+void m2Shape_SetMaterialId(m2World* world, m2ShapeId shapeId, uint64_t materialId)
+{
+    if (m2CheckWriter(world) != m2_success)
+    {
+        return;
+    }
+    int32_t index = ShapeSlotChecked(world, shapeId);
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return;
+    }
+    if (world->recorder.journalActive != 0)
+    {
+        m2OpShapeMaterialId record;
+        memset(&record, 0, sizeof(record));
+        record.shape = shapeId;
+        record.materialId = materialId;
+        m2JournalRecord(world, m2_opShapeMaterialId, &record, (int32_t)sizeof(record));
+    }
+    world->shapes.shapeMaterialId[index] = materialId;
 }

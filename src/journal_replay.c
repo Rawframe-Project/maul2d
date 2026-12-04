@@ -230,6 +230,12 @@ M2_NODISCARD static bool ApplySetGeometry(m2ReplayCursor* r, const m2OpPayload* 
     }
 }
 
+M2_NODISCARD static bool ApplyShapeMaterialId(m2ReplayCursor* r, const m2OpPayload* p)
+{
+    m2Shape_SetMaterialId(r->world, p->shapeMaterialId.shape, p->shapeMaterialId.materialId);
+    return true;
+}
+
 M2_NODISCARD static bool ApplyShapeUserData(m2ReplayCursor* r, const m2OpPayload* p)
 {
     m2Shape_SetUserData(r->world, p->shapeUserData.shape, p->shapeUserData.userData);
@@ -263,6 +269,26 @@ M2_NODISCARD static bool ApplyCreateChain(m2ReplayCursor* r, const m2OpPayload* 
     }
     memcpy(points, r->data + r->offset, (size_t)pointBytes);
     r->offset += pointBytes;
+    int64_t materialBytes = 0;
+    m2SurfaceMaterial* materials = NULL;
+    if (op->materialCount != 0)
+    {
+        if (!m2ReplayTailFits(r, op->materialCount, (int32_t)sizeof(m2SurfaceMaterial),
+                              &materialBytes))
+        {
+            m2WorldFree(r->world, points, (size_t)pointBytes);
+            return false;
+        }
+        materials = m2WorldAlloc(r->world, (size_t)materialBytes);
+        if (materials == NULL)
+        {
+            m2WorldFree(r->world, points, (size_t)pointBytes);
+            r->failure = m2_errorCapacity;
+            return false;
+        }
+        memcpy(materials, r->data + r->offset, (size_t)materialBytes);
+        r->offset += materialBytes;
+    }
     m2ChainDef def = m2DefaultChainDef();
     def.points = points;
     def.count = op->count;
@@ -274,9 +300,16 @@ M2_NODISCARD static bool ApplyCreateChain(m2ReplayCursor* r, const m2OpPayload* 
     def.groupIndex = op->groupIndex;
     def.userData = op->userData;
     def.rollingResistance = op->rollingResistance;
+    def.materialId = op->materialId;
+    def.materials = materials;
+    def.materialCount = op->materialCount;
     m2ChainId chain = m2_nullChainId;
     m2Result made = m2CreateChain(r->world, op->body, &def, &chain);
     m2WorldFree(r->world, points, (size_t)pointBytes);
+    if (materials != NULL)
+    {
+        m2WorldFree(r->world, materials, (size_t)materialBytes);
+    }
     return (made == m2_success || made == m2_errorCapacity) &&
            m2Chain_GetSegmentCount(r->world, chain) == op->createdCount;
 }
@@ -615,6 +648,7 @@ static const m2JournalCommand s_commands[m2_opCount] = {
     M2_COMMAND(m2_opSetWaterSurface, m2OpWaterSurface, ApplySetWaterSurface),
     M2_COMMAND(m2_opSetWind, m2OpSetWind, ApplySetWind),
     M2_COMMAND(m2_opWaterUserData, m2OpWaterUserData, ApplyWaterUserData),
+    M2_COMMAND(m2_opShapeMaterialId, m2OpShapeMaterialId, ApplyShapeMaterialId),
 };
 
 #undef M2_COMMAND
