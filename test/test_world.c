@@ -1441,6 +1441,7 @@ static void TestNullWorldReadsZero(void)
 {
     m2Profile profile = m2World_GetProfile(NULL);
     m2Counters counters = m2World_GetCounters(NULL);
+    m2WorldHashParts parts = m2World_GetHashParts(NULL);
     CHECK(profile.step == 0.0f && profile.broadphase == 0.0f && profile.narrowphase == 0.0f &&
               profile.solve == 0.0f && profile.sleep == 0.0f,
           "a null world's profile is zeroed");
@@ -1448,6 +1449,9 @@ static void TestNullWorldReadsZero(void)
     CHECK(counters.bodyCount == 0 && counters.shapeCount == 0 && counters.jointCount == 0 &&
               counters.misuseCount == 0,
           "a null world's counters are zeroed");
+    CHECK(parts.world == 0 && parts.bodies == 0 && parts.contacts == 0 && parts.joints == 0 &&
+              parts.particles == 0 && parts.volumes == 0,
+          "and so are its hash parts");
 }
 
 // Small-basket readers and mutators (parity sprint 4b): frame

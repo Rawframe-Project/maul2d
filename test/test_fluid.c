@@ -67,6 +67,7 @@ static void TestLifecycle(void)
     }
     CHECK(m2World_GetParticleCount(world) == 13, "destroys drop the count");
     CHECK(!m2Particle_IsValid(world, ids[0]), "a destroyed id goes stale");
+    CHECK(m2World_Validate(world), "a world with freed particle slots validates");
     // FIFO promise: freed slots return at the
     // END of the queue, never next; drain the 44 untouched slots and
     // the 45th emit lands on the first freed slot, fresh generation.
