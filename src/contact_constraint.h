@@ -33,7 +33,10 @@ typedef struct m2ContactConstraint
     m2Vec2 normal; // world frame, A toward B
     float friction;
     float restitution;
-    float beltSpeed; // tangent speed of both surfaces together
+    float beltSpeed;         // tangent speed of both surfaces together
+    float rollingResistance; // the pair's, times the larger radius
+    float rollingMass;
+    float rollingImpulse;
     m2Softness softness;
     int32_t pointCount;
     m2ContactPoint points[2];

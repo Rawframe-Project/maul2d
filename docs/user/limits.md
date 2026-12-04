@@ -10,7 +10,7 @@ Every number the step multiplies has a range, in meters, kilograms and seconds. 
 | `M2_ACCEL_LIMIT` | 1e6 m/s^2 | gravity per axis | Earth is 9.8; a game's gravity rarely passes a few thousand |
 | `M2_GRAVITY_SCALE_LIMIT` | 1e3 | a body's or the particles' gravity scale, either sign | 0 to a few |
 | `M2_RATE_LIMIT` | 1e6 1/s | linear and angular damping, wind and fluid drag, a spring's hertz | damping 0 to 10, springs up to a few hundred hertz |
-| `M2_COEFFICIENT_LIMIT` | 1e3 | friction, a damping ratio, a particle strength | friction 0 to 2, damping ratios 0 to 10 |
+| `M2_COEFFICIENT_LIMIT` | 1e3 | friction, rolling resistance, a damping ratio, a particle strength | friction 0 to 2, damping ratios 0 to 10 |
 | restitution | 0 to 1 | a shape's or a chain's bounce | 0 to 1 |
 | `M2_DENSITY_LIMIT` | 1e6 kg/m^2 | a shape's, a water volume's or the particles' density | foam about 30, water 1e3, lead about 1.1e4 |
 | `M2_MIN_RATIO`, `M2_RATIO_LIMIT` | 1e-3 to 1e3 | a gear's or pulley's ratio, by magnitude | 0.01 to 100 |

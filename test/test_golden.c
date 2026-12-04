@@ -276,9 +276,10 @@ static void SceneStack(void)
 }
 
 // CONTACTS: bullets at a thin wall, boxes sliding over a one-way chain
-// floor, a sensor zone, a filtered pair, a bouncy and a sliding body, and
-// a conveyor; the contact and sensor event streams go into the hash with
-// the world state.
+// floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a
+// conveyor, and a ball that rolls to a stop on its rolling resistance;
+// the contact and sensor event streams go into the hash with the world
+// state.
 static void BuildContacts(m2World* world)
 {
     AddStatic(world, 0.0, -1.0, 30.0f, 1.0f);
@@ -374,6 +375,17 @@ static void BuildContacts(m2World* world)
     m2Polygon strip = m2MakeBox(4.0f, 0.25f);
     NewPolygonShape(world, belt, &beltShape, &strip);
     AddBox(world, 18.0, 1.0, 0.3f);
+
+    m2BodyDef rd = m2DefaultBodyDef();
+    rd.type = m2_dynamicBody;
+    rd.position = (m2Pos2){25.0, 0.4};
+    rd.linearVelocity = (m2Vec2){3.0f, 0.0f};
+    rd.angularVelocity = -7.5f;
+    m2BodyId roller = NewBody(world, &rd);
+    m2ShapeDef rs = m2DefaultShapeDef();
+    rs.rollingResistance = 0.3f;
+    m2Circle wheel = {{0.0f, 0.0f}, 0.4f};
+    NewCircleShape(world, roller, &rs, &wheel);
 }
 
 static uint64_t HashShapeId(uint64_t hash, m2ShapeId id)

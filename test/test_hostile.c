@@ -1913,6 +1913,10 @@ static void TestChainRefusals(void)
     sd.tangentSpeed = NAN;
     CHECK(m2CreateCircleShape(world, ground, &sd, &ball, &shape) == m2_errorInvalid,
           "a NaN belt speed refuses as invalid input");
+    sd = m2DefaultShapeDef();
+    sd.rollingResistance = NAN;
+    CHECK(m2CreateCircleShape(world, ground, &sd, &ball, &shape) == m2_errorInvalid,
+          "a NaN rolling resistance refuses as invalid input");
     m2DestroyWorld(world);
 }
 

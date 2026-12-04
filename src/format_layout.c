@@ -120,7 +120,7 @@ M2_PIN_SIZE(m2Manifold, 80);
 M2_PIN_AT(m2Manifold, points, 0);
 M2_PIN_AT(m2Manifold, normal, 64);
 M2_PIN_AT(m2Manifold, pointCount, 72);
-M2_PIN_AT(m2Manifold, padding, 76);
+M2_PIN_AT(m2Manifold, rollingImpulse, 76);
 
 M2_PIN_SIZE(m2Aabb, 32);
 M2_PIN_AT(m2Aabb, lowerBound, 0);
@@ -187,6 +187,7 @@ M2_PIN_AT(m2ShapeDef, groupIndex, 32);
 M2_PIN_AT(m2ShapeDef, isSensor, 36);
 M2_PIN_AT(m2ShapeDef, userData, 40);
 M2_PIN_AT(m2ShapeDef, internalValue, 48);
+M2_PIN_AT(m2ShapeDef, rollingResistance, 52);
 
 M2_PIN_SIZE(m2WaterVolumeDef, 80);
 M2_PIN_AT(m2WaterVolumeDef, bounds, 0);
@@ -430,6 +431,7 @@ M2_PIN_AT(m2OpChainHeader, maskBits, 32);
 M2_PIN_AT(m2OpChainHeader, groupIndex, 40);
 M2_PIN_AT(m2OpChainHeader, userData, 48);
 M2_PIN_AT(m2OpChainHeader, isLoop, 56);
+M2_PIN_AT(m2OpChainHeader, rollingResistance, 60);
 
 M2_PIN_SIZE(m2OpChainFloat, 12);
 M2_PIN_AT(m2OpChainFloat, chain, 0);

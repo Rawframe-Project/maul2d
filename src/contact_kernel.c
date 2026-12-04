@@ -10,8 +10,9 @@
 // substep (speculative), an overlapping point is pushed apart through a
 // soft constraint while solving and held rigid while relaxing. The
 // friction row resists sliding, bounded by the friction cone on the
-// point's normal impulse. Impulses accumulate across substeps and warm
-// start the next step.
+// point's normal impulse. A pair with rolling resistance has one more
+// row, on the spin alone, bounded by the pair's total normal impulse.
+// Impulses accumulate across substeps and warm start the next step.
 
 #include "contact_kernel.h"
 
@@ -245,9 +246,39 @@ static void FrictionRows(Pair* p, m2ContactBlock* b, bool reversed)
     }
 }
 
+// Turns each body by an angular impulse in the lanes where active is
+// set; the other lanes keep their bits.
+static void ApplySpin(Pair* p, m2f8 active, m2f8 impulse)
+{
+    p->wA = m2F8Select(active, SaturateSpeed(m2F8NegMulAdd(p->iA, impulse, p->wA)), p->wA);
+    p->wB = m2F8Select(active, SaturateSpeed(m2F8MulAdd(p->iB, impulse, p->wB)), p->wB);
+}
+
+// The rolling row: an angular impulse against the bodies' relative spin,
+// within the pair's rolling resistance times its total normal impulse. A
+// lane without resistance is left as it is.
+static void RollingRow(Pair* p, m2ContactBlock* b)
+{
+    m2f8 resistance = m2F8Load(b->rollingResistance);
+    m2f8 active = m2F8GT(resistance, m2F8Zero());
+    m2f8 normal = m2F8Load(b->points[0].normalImpulse);
+    if (b->pointCount == 2)
+    {
+        normal = m2F8Add(normal, m2F8Load(b->points[1].normalImpulse));
+    }
+    m2f8 bound = m2F8Min(m2F8Mul(resistance, normal), m2F8Set1(M2_IMPULSE_LIMIT));
+    m2f8 old = m2F8Load(b->rollingImpulse);
+    m2f8 total = m2F8NegMulAdd(m2F8Load(b->rollingMass), m2F8Sub(p->wB, p->wA), old);
+    total = m2F8Select(active, m2F8Min(m2F8Max(total, m2F8Neg(bound)), bound), old);
+    m2F8Store(b->rollingImpulse, total);
+    ApplySpin(p, active, m2F8Sub(total, old));
+}
+
 // Re-applies last step's impulses.
 static void WarmStart(Pair* p, const m2ContactBlock* b)
 {
+    m2f8 roll = m2F8Load(b->rollingImpulse);
+    ApplySpin(p, m2F8GT(m2F8Load(b->rollingResistance), m2F8Zero()), roll);
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         const m2LanePoint* point = &b->points[k];
@@ -298,6 +329,7 @@ static void Store(m2World* world, const m2ContactBlock* b)
             manifold->points[k].normalImpulse = b->points[k].normalImpulse[lane];
             manifold->points[k].tangentImpulse = b->points[k].tangentImpulse[lane];
         }
+        manifold->rollingImpulse = b->rollingImpulse[lane];
     }
 }
 
@@ -323,6 +355,7 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
         Drift d = GatherDrift(world, block);
         NormalRows(&p, block, &d, stage == m2_stageSolve, invH, reversed);
         FrictionRows(&p, block, reversed);
+        RollingRow(&p, block);
     }
     ScatterPair(world, block, &p);
 }
@@ -341,6 +374,9 @@ void m2PackContactLane(m2ContactBlock* block, int32_t lane, const m2ContactConst
     block->friction[lane] = c->friction;
     block->restitution[lane] = c->restitution;
     block->beltSpeed[lane] = c->beltSpeed;
+    block->rollingResistance[lane] = c->rollingResistance;
+    block->rollingMass[lane] = c->rollingMass;
+    block->rollingImpulse[lane] = c->rollingImpulse;
     block->pushRate[lane] = c->softness.massScale * c->softness.biasRate;
     block->massScale[lane] = c->softness.massScale;
     block->impulseScale[lane] = c->softness.impulseScale;
@@ -376,6 +412,7 @@ void m2PadContactLane(m2ContactBlock* block, int32_t lane, int32_t dummyBody)
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
 {
+    c->rollingImpulse = block->rollingImpulse[lane];
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         c->points[k].normalImpulse = block->points[k].normalImpulse[lane];

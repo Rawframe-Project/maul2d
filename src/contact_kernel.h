@@ -50,6 +50,9 @@ typedef struct m2ContactBlock
     float friction[M2_LANES];
     float restitution[M2_LANES];
     float beltSpeed[M2_LANES];
+    float rollingResistance[M2_LANES];
+    float rollingMass[M2_LANES];
+    float rollingImpulse[M2_LANES];
     float pushRate[M2_LANES];
     float massScale[M2_LANES];
     float impulseScale[M2_LANES];

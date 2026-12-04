@@ -20,7 +20,7 @@
 #include <string.h>
 
 #define M2_JOURNAL_MAGIC   M2_STATE_MAGIC('M', '2', 'J', 'N')
-#define M2_JOURNAL_VERSION 11u
+#define M2_JOURNAL_VERSION 12u
 
 // The world's shape travels in the embedded snapshot's header, which
 // restore checks; the tape's header only says where the records start.
@@ -123,6 +123,7 @@ void m2JournalRecordChain(m2World* world, m2BodyId bodyId, const m2ChainDef* def
     header.groupIndex = def->groupIndex;
     header.userData = def->userData;
     header.isLoop = def->isLoop ? 1 : 0;
+    header.rollingResistance = def->rollingResistance;
     memcpy(out, &header, sizeof(header));
     memcpy(out + sizeof(header), def->points, (size_t)pointBytes);
 }

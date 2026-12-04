@@ -11,6 +11,7 @@
 #include "maul2d/base.h"
 #include "maul2d/maul2d.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -341,6 +342,109 @@ static void TestConveyor(void)
     m2DestroyWorld(world);
 }
 
+// Rolling resistance: a ball rolling at 5 m/s on flat ground keeps
+// rolling without it, slows to a stop with it, as a capsule does, and the
+// resistance reads back and refuses what is out of range.
+static m2BodyId RollOnGround(m2World* world, double x, const m2ShapeDef* sd, bool capsule)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){x, 0.5};
+    bd.linearVelocity = (m2Vec2){5.0f, 0.0f};
+    bd.angularVelocity = -10.0f; // rolling without slipping
+    m2BodyId body = NewBody(world, &bd);
+    if (capsule)
+    {
+        // A capsule with a short core rolls, bumping a little as it turns.
+        m2Capsule stub = {{0.0f, -0.05f}, {0.0f, 0.05f}, 0.45f};
+        NewCapsuleShape(world, body, sd, &stub);
+    }
+    else
+    {
+        m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+        NewCircleShape(world, body, sd, &ball);
+    }
+    return body;
+}
+
+static void TestRollingResistance(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    m2World* world = NewWorld(&def);
+    m2BodyDef groundBody = m2DefaultBodyDef();
+    groundBody.position = (m2Pos2){0.0, -0.5};
+    m2ShapeDef groundShape = m2DefaultShapeDef();
+    m2Polygon groundBox = m2MakeBox(200.0f, 0.5f);
+    NewPolygonShape(world, NewBody(world, &groundBody), &groundShape, &groundBox);
+
+    m2ShapeDef plain = m2DefaultShapeDef();
+    m2ShapeDef resisting = m2DefaultShapeDef();
+    resisting.rollingResistance = 0.2f;
+    CHECK(plain.rollingResistance == 0.0f, "rolling resistance is off by default");
+    m2BodyId free = RollOnGround(world, -100.0, &plain, false);
+    m2BodyId slowed = RollOnGround(world, -50.0, &resisting, false);
+    m2BodyId stub = RollOnGround(world, 0.0, &resisting, true);
+    for (int32_t i = 0; i < 360; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    float freeSpeed = m2Body_GetLinearVelocity(world, free).x;
+    float slowedSpeed = m2Body_GetLinearVelocity(world, slowed).x;
+    float stubSpeed = m2Body_GetLinearVelocity(world, stub).x;
+    if (!(freeSpeed > 4.9f && slowedSpeed < 0.05f && stubSpeed < 0.05f))
+    {
+        printf("  after 6 s: free %.4f, resisting %.4f, stub %.4f m/s\n", (double)freeSpeed,
+               (double)slowedSpeed, (double)stubSpeed);
+    }
+    CHECK(freeSpeed > 4.9f, "a ball rolls on without rolling resistance");
+    CHECK(slowedSpeed > -0.05f && slowedSpeed < 0.05f, "a resisting ball rolls to a stop");
+    CHECK(stubSpeed > -0.05f && stubSpeed < 0.05f, "so does a resisting capsule");
+
+    m2ShapeId shape;
+    CHECK(m2Body_GetShapes(world, free, &shape, 1) == 1, "the free ball has its shape");
+    CHECK(m2Shape_GetRollingResistance(world, shape) == 0.0f, "the def's resistance reads back");
+    m2Shape_SetRollingResistance(world, shape, 0.3f);
+    CHECK(m2Shape_GetRollingResistance(world, shape) == 0.3f, "the set resistance reads back");
+    uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    m2Shape_SetRollingResistance(world, shape, -1.0f);
+    m2Shape_SetRollingResistance(world, shape, M2_COEFFICIENT_LIMIT * 2.0f);
+    m2Shape_SetRollingResistance(world, shape, NAN);
+    CHECK(m2Shape_GetRollingResistance(world, shape) == 0.3f &&
+              m2World_GetCounters(world).misuseCount == misuse + 3,
+          "a resistance out of range changes nothing and counts one misuse each");
+    for (int32_t i = 0; i < 360; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2Body_GetLinearVelocity(world, free).x < 0.05f, "a live setter stops the free ball too");
+
+    m2ShapeDef bad = m2DefaultShapeDef();
+    bad.rollingResistance = -0.5f;
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    m2ShapeId refused = m2_nullShapeId;
+    CHECK(m2CreateCircleShape(world, free, &bad, &ball, &refused) == m2_errorInvalid &&
+              refused.index1 == 0,
+          "a def with a negative resistance is refused");
+
+    m2Vec2 points[4] = {{-3.0f, 2.0f}, {-1.0f, 2.0f}, {1.0f, 2.0f}, {3.0f, 2.0f}};
+    m2ChainDef cd = m2DefaultChainDef();
+    cd.points = points;
+    cd.count = 4;
+    cd.rollingResistance = 0.4f;
+    m2BodyDef chainBody = m2DefaultBodyDef();
+    chainBody.position = (m2Pos2){150.0, 0.0};
+    m2ChainId chain = m2_nullChainId;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) == m2_success,
+          "a chain with rolling resistance is made");
+    m2ShapeId link;
+    CHECK(m2Chain_GetShapes(world, chain, &link, 1) == 1 &&
+              m2Shape_GetRollingResistance(world, link) == 0.4f,
+          "every link takes the chain def's resistance");
+    m2DestroyWorld(world);
+}
+
 static void TestImpulses(void)
 {
     // Analytic: J at the COM moves without spin; J at an offset arm
@@ -382,6 +486,7 @@ int main(void)
 {
     TestImpulses();
     TestConveyor();
+    TestRollingResistance();
     TestSpinsAboutCenterOfMass();
     TestRestitution();
     TestFriction();

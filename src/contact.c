@@ -409,6 +409,7 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
 
         if (previous != NULL)
         {
+            fresh.rollingImpulse = fresh.pointCount > 0 ? previous->rollingImpulse : 0.0f;
             for (int32_t k = 0; k < fresh.pointCount; ++k)
             {
                 for (int32_t o = 0; o < previous->pointCount; ++o)

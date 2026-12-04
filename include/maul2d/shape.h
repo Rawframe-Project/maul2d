@@ -128,6 +128,14 @@ extern "C"
         bool isSensor;
         M2_ALIGN8 uint64_t userData;
         int32_t internalValue; // the cookie m2DefaultShapeDef sets
+        /// Resistance to rolling, 0 (the default, none) to
+        /// M2_COEFFICIENT_LIMIT. A pair takes the larger of its shapes'
+        /// values; times the larger of their radii and the contact's
+        /// normal impulse, it bounds a torque against the bodies' relative
+        /// spin, so a ball or a capsule rolling on the ground slows to a
+        /// stop. A circle, a capsule and a rounded polygon have a radius;
+        /// other shapes resist only through a round partner.
+        float rollingResistance;
     } m2ShapeDef;
 
     /// A chain of one-sided segments: a 1-based slot and a generation.
@@ -153,7 +161,8 @@ extern "C"
         M2_ALIGN8 uint64_t maskBits;
         int32_t groupIndex;
         M2_ALIGN8 uint64_t userData;
-        int32_t internalValue; // the cookie m2DefaultChainDef sets
+        int32_t internalValue;   // the cookie m2DefaultChainDef sets
+        float rollingResistance; // every link's; see m2ShapeDef
     } m2ChainDef;
 
     /// Returns a chain def with the default material and filter.
@@ -464,6 +473,27 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M2_API void m2Shape_SetRestitution(m2World* world, m2ShapeId shapeId, float restitution);
+
+    /// Sets a shape's rolling resistance; see m2ShapeDef. It applies the
+    /// next time its contacts are prepared. A stale id or an invalid value
+    /// changes nothing and counts one misuse. Journaled.
+    ///
+    /// @param world       The world.
+    /// @param shapeId     The shape.
+    /// @param resistance  The rolling resistance, 0 to M2_COEFFICIENT_LIMIT.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M2_API void m2Shape_SetRollingResistance(m2World* world, m2ShapeId shapeId, float resistance);
+
+    /// Reads a shape's rolling resistance.
+    ///
+    /// @param world    The world.
+    /// @param shapeId  The shape; a stale id counts one misuse.
+    /// @return The rolling resistance; 0 for a stale id.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M2_API float m2Shape_GetRollingResistance(const m2World* world, m2ShapeId shapeId);
 
     /// Sets a shape's conveyor speed along the contact tangent. A pair
     /// slides at the sum of both shapes' speeds; positive drives a rider

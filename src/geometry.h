@@ -96,7 +96,7 @@ typedef struct m2Manifold
     m2ManifoldPoint points[2];
     m2Vec2 normal; // in body A's frame, from A toward B
     int32_t pointCount;
-    int32_t padding; // keeps sizeof == sum-of-members
+    float rollingImpulse; // accumulated against the relative spin, warm-start payload
 } m2Manifold;
 
 _Static_assert(sizeof(m2ManifoldPoint) == 32, "manifold point must be padding-free");

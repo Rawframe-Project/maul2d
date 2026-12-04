@@ -166,6 +166,7 @@ static m2Result ShapeDefCheck(const m2ShapeDef* def)
     }
     m2Result result = m2BothChecks(m2CheckDensity(def->density), m2CheckCoefficient(def->friction));
     result = m2BothChecks(result, m2CheckRestitution(def->restitution));
+    result = m2BothChecks(result, m2CheckCoefficient(def->rollingResistance));
     return m2BothChecks(result, m2CheckSpeed(def->tangentSpeed));
 }
 
@@ -180,6 +181,7 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     sh->shapeFriction[index] = def->friction;
     sh->shapeRestitution[index] = def->restitution;
     sh->shapeTangentSpeed[index] = def->tangentSpeed;
+    sh->shapeRollingResistance[index] = def->rollingResistance;
     sh->shapeUserData[index] = def->userData;
     sh->shapeCategory[index] = def->categoryBits;
     sh->shapeMask[index] = def->maskBits;
@@ -221,6 +223,7 @@ static void RecordShapeDef(m2ShapeDef* out, const m2ShapeDef* def)
     out->isSensor = def->isSensor;
     out->userData = def->userData;
     out->internalValue = def->internalValue;
+    out->rollingResistance = def->rollingResistance;
 }
 
 m2Result m2CreateShape(m2World* world, m2BodyId bodyId, const m2ShapeDef* def,
@@ -376,6 +379,8 @@ M2_NODISCARD static bool ShapeParamValid(uint8_t param, float value)
         return m2ValidRestitution(value);
     case m2_shapeParamTangentSpeed:
         return m2ValidSpeed(value);
+    case m2_shapeParamRollingResistance:
+        return m2ValidCoefficient(value);
     default:
         return false;
     }
@@ -433,6 +438,10 @@ bool m2SetShapeParamInternal(m2World* world, m2ShapeId shapeId, uint8_t param, f
     else if (param == m2_shapeParamRestitution)
     {
         world->shapes.shapeRestitution[index] = value;
+    }
+    else if (param == m2_shapeParamRollingResistance)
+    {
+        world->shapes.shapeRollingResistance[index] = value;
     }
     else
     {
@@ -509,6 +518,42 @@ void m2Shape_SetRestitution(m2World* world, m2ShapeId shapeId, float restitution
     uint64_t env = m2FloatEnvEnter();
     ShapeSetRestitutionWorker(world, shapeId, restitution);
     m2FloatEnvLeave(env);
+}
+
+static M2_NOINLINE void ShapeSetRollingResistanceWorker(m2World* world, m2ShapeId shapeId,
+                                                        float resistance)
+{
+    if (m2CheckWriter(world) != m2_success)
+    {
+        return;
+    }
+    (void)m2SetShapeParamInternal(world, shapeId, m2_shapeParamRollingResistance, resistance);
+}
+
+void m2Shape_SetRollingResistance(m2World* world, m2ShapeId shapeId, float resistance)
+{
+    uint64_t env = m2FloatEnvEnter();
+    ShapeSetRollingResistanceWorker(world, shapeId, resistance);
+    m2FloatEnvLeave(env);
+}
+
+static M2_NOINLINE float ShapeGetRollingResistanceWorker(const m2World* world, m2ShapeId shapeId)
+{
+    int32_t index = ShapeSlotChecked(world, shapeId);
+    if (index < 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return world->shapes.shapeRollingResistance[index];
+}
+
+float m2Shape_GetRollingResistance(const m2World* world, m2ShapeId shapeId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = ShapeGetRollingResistanceWorker(world, shapeId);
+    m2FloatEnvLeave(env);
+    return result;
 }
 
 static M2_NOINLINE float ShapeGetFrictionWorker(const m2World* world, m2ShapeId shapeId)

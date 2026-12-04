@@ -75,7 +75,8 @@ M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
     {
         m2Manifold m;
         memcpy(&m, data + i * sizeof(m), sizeof(m));
-        if (!InRange(m.pointCount, 0, 2) || !m2FiniteVec2(m.normal))
+        if (!InRange(m.pointCount, 0, 2) || !m2FiniteVec2(m.normal) ||
+            !m2ValidImpulse(m.rollingImpulse))
         {
             return false;
         }
