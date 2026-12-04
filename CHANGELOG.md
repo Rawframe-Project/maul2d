@@ -11,23 +11,77 @@ across minor versions.
 
 ## [1.6.0](https://github.com/Rawframe-Project/maul2d/compare/v1.5.0...v1.6.0) (2026-12-04)
 
-
-### Added
-
-* **api:** give shapes a surface material id, and chain links their own ([#409](https://github.com/Rawframe-Project/maul2d/issues/409)) ([510bc53](https://github.com/Rawframe-Project/maul2d/commit/510bc536ab68260a977921e6c8783d49438ce097))
-* **joints:** soften a joint's limits with a spring that only pushes ([#410](https://github.com/Rawframe-Project/maul2d/issues/410)) ([00f4871](https://github.com/Rawframe-Project/maul2d/commit/00f48710bad8299e5770e9903f73df23c4105aeb))
-* **solver:** let a bullet slide along a shape it rests against ([#400](https://github.com/Rawframe-Project/maul2d/issues/400)) ([32a171f](https://github.com/Rawframe-Project/maul2d/commit/32a171f309d5bf795d10474a80d95c8592c978f7))
-* **solver:** let a bullet slide over the seams of a chain ([#403](https://github.com/Rawframe-Project/maul2d/issues/403)) ([245c678](https://github.com/Rawframe-Project/maul2d/commit/245c6781002b40c87640303e67a2fb4fc049a327))
-* **solver:** resist rolling with a shape's rolling resistance ([#408](https://github.com/Rawframe-Project/maul2d/issues/408)) ([27c9b0a](https://github.com/Rawframe-Project/maul2d/commit/27c9b0a16a652670244836852e3f9a03f400e621))
-* **solver:** run the solve in stages on one task, joints colored too ([#395](https://github.com/Rawframe-Project/maul2d/issues/395)) ([74117ea](https://github.com/Rawframe-Project/maul2d/commit/74117ea35c830d9cf9906f4a3af6a398a2db4261))
-* **solver:** sweep fast bodies against static shapes once a step ([#404](https://github.com/Rawframe-Project/maul2d/issues/404)) ([a190474](https://github.com/Rawframe-Project/maul2d/commit/a1904746bd516bd1a60bdc1875828174e87d9b46))
-
+This release adds rolling resistance and a surface material id to shapes, a material for each link of a chain, and soft limits for revolute, prismatic and wheel joints. A dynamic body that moves more than half its width in a step no longer passes through thin static walls, and bullets keep moving along the shapes they touch. Joints are now solved color by color, so worlds whose joints share bodies step to other results, as do worlds with fast bodies or bullets against static shapes. Every golden line moves, most of them only because the world hash now includes the new shape and joint values. `M2_SNAPSHOT_VERSION` goes from 9 to 10 and `M2_JOURNAL_VERSION` from 11 to 12. As in every minor release, snapshots and tapes written by 1.5 are refused with `m2_errorVersion`.
 
 ### Changed
 
-* **collision:** sort the pairs with a radix sort, not qsort ([#412](https://github.com/Rawframe-Project/maul2d/issues/412)) ([30df8d6](https://github.com/Rawframe-Project/maul2d/commit/30df8d6e717c4fc9be5609ded128f8792fb6624f))
-* **solver:** integrate only the moving bodies, their kicks once a step ([#411](https://github.com/Rawframe-Project/maul2d/issues/411)) ([9e0023e](https://github.com/Rawframe-Project/maul2d/commit/9e0023e5ac872f2ddd82290fd96333ee05ad9899))
-* **solver:** sweep the bullets as a stage of the solve ([#399](https://github.com/Rawframe-Project/maul2d/issues/399)) ([ece3cd3](https://github.com/Rawframe-Project/maul2d/commit/ece3cd30475025acc879c2141e72d8d8d1097628))
+- **Results:** three changes give existing worlds other results.
+  - Joints are solved color by color, as contacts already were, instead of in slot order ([#395](https://github.com/Rawframe-Project/maul2d/pull/395)). A world whose joints share a dynamic body steps to other results. Joints that share none, and worlds without joints, step as before.
+  - Fast dynamic bodies are swept against static shapes once a step ([#404](https://github.com/Rawframe-Project/maul2d/pull/404)); see Added.
+  - Bullets keep their motion against the shapes they touch ([#400](https://github.com/Rawframe-Project/maul2d/pull/400), [#403](https://github.com/Rawframe-Project/maul2d/pull/403)); see Fixed.
+
+  `m2World_Hash` also includes each shape's rolling resistance and each joint's limit spring, so every world's hash differs from 1.5's, including a world that steps to the same state. All thirteen golden lines move, the same in the scalar and AVX2 builds:
+  - `STACK`: its joints are solved by color, the last link of its falling capsule chain is stopped on the ground instead of being held still, and its elevator's prismatic limit is soft (6 Hz).
+  - `CONTACTS`:
+    - two unflagged balls at 300 m/s stop at the thin wall;
+    - a ball with rolling resistance 0.3 rolls to a stop;
+    - the belt and the roller carry material ids, which the begin events carry.
+  - `ROLLBACK` builds the `STACK` scene. `JOURNAL` hashes the seeded API walk's worlds, whose joints, bullets and fast bodies step differently and which set the new values.
+  - `ROLLBACK_SNAPSHOT` and `JOURNAL_TAPE` hash a snapshot's and a tape's bytes, which change with the formats.
+  - `BENCH_CHAIN30` and `BENCH_CHAIN2000` are revolute chains solved by color.
+  - `FLUID`, `BENCH_PYRAMID15`, `BENCH_PYRAMID30`, `BENCH_JOINTFARM` and `BENCH_WATER` step to the same state; only the hash moves them.
+
+  | Line | 1.5.0 | 1.6.0 |
+  |---|---|---|
+  | `STACK` | `b3238ceb722bb991` | `7aa9996eb2f3f670` |
+  | `CONTACTS` | `dd005657805e70ca` | `ad5d99827724a77a` |
+  | `FLUID` | `89566f4410d4b11c` | `129512e943baa02a` |
+  | `ROLLBACK` | `5c83e1c8a5f16470` | `c2bec947a59c174d` |
+  | `ROLLBACK_SNAPSHOT` | `9efe5ede9e675fd2` | `499e06513aed76a8` |
+  | `JOURNAL` | `74b56dc450dc10c1` | `d2994032cbc81bda` |
+  | `JOURNAL_TAPE` | `66aa6a5a5b5abeeb` | `543a226c7b15cb90` |
+  | `BENCH_PYRAMID15` | `d16323c55ce611c3` | `cb97ae0170bcf1b2` |
+  | `BENCH_PYRAMID30` | `03c4be656058313a` | `a9963bab1962d78e` |
+  | `BENCH_CHAIN30` | `068decfc106c5ea2` | `69375464fe49a7fe` |
+  | `BENCH_CHAIN2000` | `d4b1f43baa177ee7` | `6db27bad9afa35da` |
+  | `BENCH_JOINTFARM` | `4d97fda24df98301` | `856b3fb3515b4581` |
+  | `BENCH_WATER` | `49f8b8fd5d013281` | `e4336f30885f3431` |
+
+- **Formats:** `M2_SNAPSHOT_VERSION` goes from 9 to 10, and `M2_JOURNAL_VERSION` from 11 to 12 ([#408](https://github.com/Rawframe-Project/maul2d/pull/408), [#409](https://github.com/Rawframe-Project/maul2d/pull/409), [#410](https://github.com/Rawframe-Project/maul2d/pull/410)).
+  - A snapshot now holds each shape's rolling resistance and material id, each contact's rolling impulse, and each joint's limit spring.
+  - The shape and chain create records hold the rolling resistance and the material id. A chain record also holds its link materials, after its points.
+  - The revolute, prismatic and wheel records hold the limit spring.
+- **Speed:** the step is cheaper, and more of it runs on the task hooks, with the same results.
+  - The preparation, the joints, the integration and the bullet sweep run in stages on the task hooks, so a step with workers speeds up where it barely did ([#395](https://github.com/Rawframe-Project/maul2d/pull/395), [#399](https://github.com/Rawframe-Project/maul2d/pull/399)).
+  - The integrator walks only the bodies that move ([#411](https://github.com/Rawframe-Project/maul2d/pull/411)).
+  - The pair list is sorted with a radix sort ([#412](https://github.com/Rawframe-Project/maul2d/pull/412)).
+- **Counters:** `m2Counters.colorCount` counts the colors that joints or contacts use, and `overflowCount` counts both in the serial bucket; `constraintCount` still counts contacts ([#395](https://github.com/Rawframe-Project/maul2d/pull/395)).
+
+### Added
+
+- **Rolling resistance:** `m2ShapeDef.rollingResistance` and `m2ChainDef.rollingResistance`, with `m2Shape_SetRollingResistance` and `m2Shape_GetRollingResistance` ([#408](https://github.com/Rawframe-Project/maul2d/pull/408)).
+  - As in Box2D, a contact resists the pair's relative spin with the larger of the two coefficients times the larger radius, bounded by the contact's normal impulse. A ball rolling on a floor slows and stops.
+  - The default is 0, which steps as before to the bit.
+- **Surface material id:** `m2ShapeDef.materialId`, a `uint64_t`, 0 by default, with `m2Shape_SetMaterialId` and `m2Shape_GetMaterialId` ([#409](https://github.com/Rawframe-Project/maul2d/pull/409)).
+  - It is the game's surface type, kept apart from `userData`, and the engine never reads it.
+  - Ray and shape casts carry it as `m2CastHit.materialId` (0 on a miss), and `m2ContactBeginEvent` and `m2ContactData` carry `materialIdA` and `materialIdB`.
+  - `m2ShapeDef` grows from 56 to 64 bytes.
+- **A material per chain link:** `m2SurfaceMaterial` holds a link's friction, restitution, rolling resistance, tangent speed and material id, and `m2DefaultSurfaceMaterial` fills one ([#409](https://github.com/Rawframe-Project/maul2d/pull/409)).
+  - `m2ChainDef.materials` and `materialCount` are either NULL and 0, so every link takes the chain def's own values, or one material per link.
+  - Anything else is refused as invalid.
+- **Soft joint limits:** `limitHertz` and `limitDampingRatio` on `m2RevoluteJointDef`, `m2PrismaticJointDef` and `m2WheelJointDef`, with `m2Joint_SetLimitHertz`, `m2Joint_SetLimitDampingRatio` and their readers ([#410](https://github.com/Rawframe-Project/maul2d/pull/410)).
+  - Past its limit, the joint is pushed back by a spring of that frequency on the joint's own mass, so a ragdoll's elbow or a bump stop gives a little.
+  - The spring only pushes.
+  - 0 Hz, the default, keeps the limit rigid.
+- **Fast bodies stop at thin walls:** a dynamic body that is not a bullet and moves more than half its thinnest width in a step, its turn included, is swept against the static shapes once a step, as Box2D v3 does ([#404](https://github.com/Rawframe-Project/maul2d/pull/404)).
+  - The body stops at the first shape it would pass through. An unflagged ball at 300 m/s no longer passes a thin wall.
+  - A body sliding along a shape it already touches keeps sliding.
+
+### Fixed
+
+- **Bullets against walls:** a bullet that rested or slid against a shape barely moved: every substep's sweep clamped it where it began, and in the Box2D differential's bullets scene it lost 56% of its motion ([#400](https://github.com/Rawframe-Project/maul2d/pull/400)). It now keeps its motion along the shape.
+- **Thin bullets:** a bullet that is not a circle, such as a 1.1 m capsule, was swept only when it moved more than half its bounding radius in a substep, so it could pass into a wall and out the other side ([#400](https://github.com/Rawframe-Project/maul2d/pull/400)). It is now swept whenever it moves a quarter of its thinnest width in a substep, as Box2D compares the move with the shape's least extent.
+- **Bullets on chains:** a bullet sliding along a chain stopped at the first seam between links and never moved again ([#403](https://github.com/Rawframe-Project/maul2d/pull/403)).
 
 ## [1.5.0](https://github.com/Rawframe-Project/maul2d/compare/v1.4.0...v1.5.0) (2026-11-29)
 
