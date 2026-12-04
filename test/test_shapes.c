@@ -710,9 +710,9 @@ static void TestOutlineThatNearlyTouchesIsRefused(void)
 // A box at least 0.01 m thick is valid at any length, as in Box2D, and
 // the solver holds it: boxes rest and slide on a 1000:1 floor, a 1000:1
 // plank lands flat on the ground, and a bullet stops at a 1000:1 wall.
-// (A body falling more than its own thickness and the 0.02 m speculative
-// margin in a step can pass a floor as thin, whatever its length, unless
-// it is a bullet: only bullets sweep.)
+// (A body falling more than half its own thickness in a step sweeps
+// against static shapes, so it cannot pass a floor as thin; against a
+// moving one only a bullet sweeps.)
 static void TestThinBoxesHold(void)
 {
     const float ratios[3] = {250.0f, 1000.0f, 3000.0f};

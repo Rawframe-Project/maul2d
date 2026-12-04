@@ -41,11 +41,10 @@ typedef struct Allowed
     const char* reason;
 } Allowed;
 
+// Ends with an entry whose scene is NULL; every measure matches Box2D
+// today.
 static const Allowed s_allowed[] = {
-    {"fast_body", "passed the wall",
-     "Maul2D sweeps only bullets; Box2D sweeps every fast dynamic body against statics (#380)"},
-    {"fast_body", "x at 1 s", "the same: the ball Box2D stops flies on in Maul2D (#380)"},
-    {"fast_body", "speed at 1 s", "the same: the ball Box2D stops flies on in Maul2D (#380)"},
+    {NULL, NULL, NULL},
 };
 
 static const DiffMaterial kMaterial = {0.6f, 0.0f, false};
@@ -371,7 +370,7 @@ static const Scene s_scenes[] = {
 
 static const Allowed* FindAllowed(const char* scene, const char* measure)
 {
-    for (size_t i = 0; i < sizeof s_allowed / sizeof s_allowed[0]; ++i)
+    for (size_t i = 0; s_allowed[i].scene != NULL; ++i)
     {
         const Allowed* a = &s_allowed[i];
         if (strcmp(a->scene, scene) == 0 && strcmp(a->measure, measure) == 0)
@@ -442,7 +441,7 @@ static int CompareScene(const Scene* scene)
 static int CountStrayAllowed(void)
 {
     int stray = 0;
-    for (size_t i = 0; i < sizeof s_allowed / sizeof s_allowed[0]; ++i)
+    for (size_t i = 0; s_allowed[i].scene != NULL; ++i)
     {
         bool found = false;
         for (size_t k = 0; k < sizeof s_scenes / sizeof s_scenes[0]; ++k)

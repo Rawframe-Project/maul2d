@@ -73,7 +73,8 @@ static void TestThinWall(void)
     {
         Step(world, 1.0f / 60.0f, 4);
     }
-    CHECK(m2Body_GetPosition(world, tunneler).x > 1.0, "unflagged ball tunnels the thin wall");
+    CHECK(m2Body_GetPosition(world, tunneler).x < 0.0,
+          "an unflagged fast ball is stopped by the static wall too, swept once per step");
     CHECK(m2Body_GetPosition(world, bullet).x < 0.0, "bullet is stopped by the thin wall");
     m2Vec2 v = m2Body_GetLinearVelocity(world, bullet);
     CHECK(v.x < 10.0f, "bullet velocity resolved by the contact after impact");
@@ -554,6 +555,91 @@ static void TestBulletStruckIntoTheWallItRestsOn(void)
     }
 }
 
+// Fast bodies that are not bullets sweep once per step, against static
+// shapes only: a kinematic wall does not stop them, as in Box2D.
+static void TestFastBodySweepsOnlyStatics(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyDef kd = m2DefaultBodyDef();
+    kd.type = m2_kinematicBody;
+    m2BodyId moving = NewBody(world, &kd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(0.1f, 4.0f);
+    NewPolygonShape(world, moving, &sd, &slab);
+    m2BodyId ball = FireBall(world, -12.0, 150.0f, false);
+    m2BodyId bullet = FireBall(world, -12.0, 150.0f, true);
+    m2Body_SetTransform(world, bullet, (m2Pos2){-12.0, 2.0}, (m2Rot){1.0f, 0.0f});
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2Body_GetPosition(world, ball).x > 1.0, "a fast ball passes a thin kinematic wall");
+    CHECK(m2Body_GetPosition(world, bullet).x < 0.0, "a bullet does not");
+    m2DestroyWorld(world);
+}
+
+// A fast body that is not a bullet, resting on a frictionless floor and
+// sent along it at 60 m/s, 1 m a step, sweeps every step from where it
+// touches the floor: its contact lets it slide, so it keeps its motion.
+static void TestFastBodySlidesAlongFloor(void)
+{
+    for (int32_t kind = 0; kind < BULLET_KINDS; ++kind)
+    {
+        m2BodyId body;
+        m2World* world = FloorWorld(0.5f, (BulletKind)kind, &body, 60.0f);
+        m2Body_EnableBullet(world, body, false);
+        double start = m2Body_GetPosition(world, body).x;
+        for (int32_t i = 0; i < 60; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        m2Pos2 p = m2Body_GetPosition(world, body);
+        double rest = RestHeight((BulletKind)kind);
+        if (!(p.x - start > 59.0 && p.x - start < 61.0 && p.y > rest - 0.02 && p.y < rest + 0.02))
+        {
+            printf("  fast %s: moved %.4f m, at height %.4f\n", s_bulletKindNames[kind],
+                   p.x - start, p.y);
+        }
+        CHECK(p.x - start > 59.0 && p.x - start < 61.0,
+              "a fast body of every shape slides 60 m along a frictionless floor in 1 s");
+        CHECK(p.y > rest - 0.02 && p.y < rest + 0.02, "and stays on the floor");
+        m2DestroyWorld(world);
+    }
+}
+
+// A capsule lying on a frictionless floor, sent along it at 30 m/s while
+// it turns at 3 rad/s, rocks on along the floor: its contact points move
+// along the floor, or lower a raised end through the gap it had, never
+// into the floor, so the sweep never holds it back.
+static void TestFastTumblingCapsuleKeepsSliding(void)
+{
+    m2BodyId body;
+    m2World* world = FloorWorld(0.5f, BULLET_CAPSULE, &body, 30.0f);
+    m2Body_EnableBullet(world, body, false);
+    m2Body_SetMotionLocks(world, body, (m2MotionLocks){0});
+    m2Body_SetAngularVelocity(world, body, 3.0f);
+    double start = m2Body_GetPosition(world, body).x;
+    double lowest = 1.0e9;
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        lowest =
+            m2Body_GetPosition(world, body).y < lowest ? m2Body_GetPosition(world, body).y : lowest;
+    }
+    double moved = m2Body_GetPosition(world, body).x - start;
+    if (!(moved > 25.0 && lowest > 0.0))
+    {
+        printf("  tumbling capsule moved %.4f m, lowest at %.4f\n", moved, lowest);
+    }
+    CHECK(moved > 25.0, "a fast capsule tumbling along a frictionless floor keeps its motion");
+    CHECK(lowest > 0.0, "and stays above the floor");
+    m2DestroyWorld(world);
+}
+
 // A bullet of each kind fired at a one-sided chain at 400 m/s, 1.67 m a
 // substep: from above it stops on the chain, from below it passes. The
 // last kind is a ball held 0.3 m below the origin, fired at 60 m/s: in a
@@ -681,6 +767,85 @@ static void TestSlidesOverChainSeams(void)
     }
 }
 
+// An unflagged ball of 0.3 m flies at 300 m/s, 5 m a step, past the top
+// of a thin static wall, its lower 0.1 m in the wall's way. The sweep
+// meets the wall through the ball's radius: the ball stops at the wall's
+// corner, and may then roll over it, but never passes through it.
+static void TestFastBallGrazesWallTop(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyDef wd = m2DefaultBodyDef();
+    wd.position = (m2Pos2){0.0, 0.5};
+    m2BodyId wall = NewBody(world, &wd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(0.01f, 0.5f);
+    NewPolygonShape(world, wall, &sd, &slab);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-12.0, 1.2};
+    bd.linearVelocity = (m2Vec2){300.0f, 0.0f};
+    m2BodyId ball = NewBody(world, &bd);
+    m2Circle round = {{0.0f, 0.0f}, 0.3f};
+    NewCircleShape(world, ball, &sd, &round);
+    m2Pos2 prev = m2Body_GetPosition(world, ball);
+    bool through = false;
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        m2Pos2 p = m2Body_GetPosition(world, ball);
+        if (prev.x < 0.0 && p.x >= 0.0 && p.y < 1.25)
+        {
+            printf("  the ball crossed the wall at height %.4f\n", p.y);
+            through = true;
+        }
+        prev = p;
+    }
+    CHECK(!through, "a fast ball grazing a thin wall's top crosses only over it");
+    m2DestroyWorld(world);
+}
+
+// A thin plank spinning fast as it flies sweeps with its rotation: it
+// stops at a thin static wall whatever angle it reaches it at.
+static void TestSpinningPlankStopsAtWall(void)
+{
+    for (int32_t k = 0; k < 8; ++k)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.bodyCapacity = 4;
+        def.shapeCapacity = 4;
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        AddWall(world, 0.0, 0.05f, 6.0f);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){-12.0, 0.0};
+        bd.linearVelocity = (m2Vec2){120.0f, 0.0f};
+        bd.angularVelocity = 10.0f + 7.0f * (float)k;
+        m2BodyId plank = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon board = m2MakeBox(1.0f, 0.01f);
+        NewPolygonShape(world, plank, &sd, &board);
+        double highest = -1.0e9;
+        for (int32_t i = 0; i < 30; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+            double x = m2Body_GetPosition(world, plank).x;
+            highest = x > highest ? x : highest;
+        }
+        if (highest >= 0.0)
+        {
+            printf("  plank spinning at %.0f rad/s reached x %.3f\n", 10.0 + 7.0 * (double)k,
+                   highest);
+        }
+        CHECK(highest < 0.0, "a fast spinning plank never crosses a thin static wall");
+        m2DestroyWorld(world);
+    }
+}
+
 // Bullets of every kind, spinning freely, bounce around a closed square
 // of 0.5 m walls at 100 m/s, 1.7 m a step. They keep meeting the walls
 // they already touch, at every angle: none may leave the square.
@@ -802,7 +967,12 @@ int main(void)
     TestSpinningBulletsStayInTheArena();
     TestBulletSlidesAlongWall();
     TestBulletStruckIntoTheWallItRestsOn();
+    TestFastBodySweepsOnlyStatics();
+    TestFastBodySlidesAlongFloor();
+    TestFastTumblingCapsuleKeepsSliding();
     TestSlidesOverChainSeams();
+    TestFastBallGrazesWallTop();
+    TestSpinningPlankStopsAtWall();
     TestBulletMeetsChainFromEitherSide();
     TestSegmentBulletStops();
     TestCapsuleBulletStops();
