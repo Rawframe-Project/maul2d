@@ -9,6 +9,13 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.7.0](https://github.com/Rawframe-Project/maul2d/compare/v1.6.0...v1.7.0) (2026-12-04)
+
+
+### Added
+
+* **query:** closest casts and the character mover pass sensors ([#422](https://github.com/Rawframe-Project/maul2d/issues/422)) ([2b5d3b6](https://github.com/Rawframe-Project/maul2d/commit/2b5d3b6f77ccc6dd7b6685758a2deea9086a8361))
+
 ## [1.6.0](https://github.com/Rawframe-Project/maul2d/compare/v1.5.0...v1.6.0) (2026-12-04)
 
 This release adds rolling resistance and a surface material id to shapes, a material for each link of a chain, and soft limits for revolute, prismatic and wheel joints. A dynamic body that moves more than a quarter of its thinnest width in a step no longer passes through thin static walls, and bullets keep moving along the shapes they touch. Joints are now solved color by color, so worlds whose joints share bodies step to other results, as do worlds with fast bodies or bullets against static shapes. Every golden line moves; five of the thirteen move only because the world hash now includes the new shape and joint values. `M2_SNAPSHOT_VERSION` goes from 9 to 10 and `M2_JOURNAL_VERSION` from 11 to 12. As in every minor release, snapshots and tapes written by 1.5 are refused with `m2_errorVersion`.
