@@ -975,13 +975,13 @@ static void TestFarParticlesStep(void)
 // Gives a world one of four tree histories. Every body is teleported in
 // place, which marks it moved; with history 1 to 3 it first goes far away
 // and back, in reverse, forward or interleaved order, so its leaf is
-// reinserted and the tree takes another shape while every pose and fat
-// box comes back the same. The worlds then hash the same and differ only
-// in their trees.
+// reinserted and the tree takes another shape and yields its leaves in
+// another order while every pose and fat box comes back the same. The
+// worlds then hash the same and differ only in their trees.
 static void Reshuffle(m2World* world, const m2BodyId* ids, int32_t count, int32_t history)
 {
     Step(world, 1.0f / 60.0f, 4); // the creation's moved flags clear
-    m2Transform homes[64];
+    m2Transform homes[256];
     for (int32_t i = 0; i < count; ++i)
     {
         homes[i] = m2Body_GetTransform(world, ids[i]);
@@ -992,8 +992,9 @@ static void Reshuffle(m2World* world, const m2BodyId* ids, int32_t count, int32_
         m2Pos2 away = {homes[i].p.x + 1000.0, homes[i].p.y};
         m2Body_SetTransform(world, ids[i], away, homes[i].q);
     }
-    for (int32_t i = 0; i < count; ++i)
+    for (int32_t k = 0; k < count; ++k)
     {
+        int32_t i = history == 1 ? count - 1 - k : history == 3 ? (k * 7) % count : k;
         m2Body_SetTransform(world, ids[i], homes[i].p, homes[i].q);
     }
 }
@@ -1001,79 +1002,85 @@ static void Reshuffle(m2World* world, const m2BodyId* ids, int32_t count, int32_
 static m2World* FieldWorld(void)
 {
     m2WorldDef def = m2DefaultWorldDef();
-    def.bodyCapacity = 64;
-    def.shapeCapacity = 64;
+    def.bodyCapacity = 256;
+    def.shapeCapacity = 256;
     def.particleCapacity = 64;
     def.gravity = (m2Vec2){0.0f, 0.0f};
     return NewWorld(&def);
 }
 
-// 64 thin overlapping walls 2 mm apart, created in a scrambled, mirrored
-// order so slots do not follow position: a particle among them has more
-// candidate shapes than the cap.
-static m2World* WallField(int32_t history)
+// 104 thin overlapping walls 1 mm apart, created in a scrambled, mirrored
+// order so slots do not follow position: a particle among them has every
+// wall's fat box around it, more candidate shapes than the cap of 96, and
+// the tree yields them in an order that is not the slots'.
+static m2World* WallField(int32_t history, m2ParticleId* particle)
 {
     m2World* world = FieldWorld();
-    m2BodyId ids[64];
+    m2BodyId ids[104];
     m2ShapeDef sd = m2DefaultShapeDef();
     m2Polygon slab = m2MakeBox(0.01f, 2.0f);
-    for (int32_t i = 0; i < 64; ++i)
+    for (int32_t i = 0; i < 104; ++i)
     {
         m2BodyDef wd = m2DefaultBodyDef();
-        wd.position = (m2Pos2){0.002 * (double)(63 - (i * 37) % 64), 0.0};
+        wd.position = (m2Pos2){0.001 * (double)(103 - (i * 37) % 104), 0.0};
         ids[i] = NewBody(world, &wd);
         NewPolygonShape(world, ids[i], &sd, &slab);
     }
-    Reshuffle(world, ids, 64, history);
+    Reshuffle(world, ids, 104, history);
     for (int32_t k = 0; k < 8; ++k)
     {
         double y = -1.0 + 0.25 * (double)k;
-        EmitParticle(world, (m2Pos2){-0.2, y}, (m2Vec2){20.0f, 0.0f}, 0);
+        *particle = EmitParticle(world, (m2Pos2){-0.2, y}, (m2Vec2){20.0f, 0.0f}, 0);
         EmitParticle(world, (m2Pos2){0.06, y}, (m2Vec2){0.0f, 0.0f}, 0);
     }
     return world;
 }
 
-// A wall across the diagonal at (0.25, 0.25), created after 40 small
+// A wall across the diagonal at (0.25, 0.25), created before 200 small
 // circles 9 cm off the diagonal beside it, whose fat boxes reach into a
 // diagonal sweep's box near the wall: a particle swept along the diagonal
-// has more candidate shapes than the cap, and only the wall stops it.
-static m2World* CrossingField(int32_t history)
+// has more candidate shapes than the cap of 96, and only the wall stops it.
+// The wall is the lowest slot, so the cap keeps it whatever order the
+// tree yields the shapes in.
+static m2World* CrossingField(int32_t history, m2ParticleId* particle)
 {
     m2World* world = FieldWorld();
-    m2BodyId ids[41];
+    m2BodyId ids[201];
     m2ShapeDef sd = m2DefaultShapeDef();
+    m2BodyDef wd = m2DefaultBodyDef();
+    wd.position = (m2Pos2){0.25, 0.25};
+    wd.rotation = m2MakeRot(0.25f * M2_PI); // its long side across the diagonal
+    ids[0] = NewBody(world, &wd);
+    m2Polygon slab = m2MakeBox(0.01f, 0.3f);
+    NewPolygonShape(world, ids[0], &sd, &slab);
     m2Circle dot = {{0.0f, 0.0f}, 0.008f};
-    for (int32_t i = 0; i < 40; ++i)
+    for (int32_t i = 1; i < 201; ++i)
     {
         m2BodyDef cd = m2DefaultBodyDef();
         cd.position = (m2Pos2){0.30, 0.17}; // 9 cm off the diagonal, by the wall
         ids[i] = NewBody(world, &cd);
         NewCircleShape(world, ids[i], &sd, &dot);
     }
-    m2BodyDef wd = m2DefaultBodyDef();
-    wd.position = (m2Pos2){0.25, 0.25};
-    wd.rotation = m2MakeRot(0.25f * M2_PI); // its long side across the diagonal
-    ids[40] = NewBody(world, &wd);
-    m2Polygon slab = m2MakeBox(0.01f, 0.3f);
-    NewPolygonShape(world, ids[40], &sd, &slab);
-    Reshuffle(world, ids, 41, history);
-    EmitParticle(world, (m2Pos2){0.0, 0.0}, (m2Vec2){30.0f, 30.0f}, 0);
+    Reshuffle(world, ids, 201, history);
+    *particle = EmitParticle(world, (m2Pos2){0.0, 0.0}, (m2Vec2){30.0f, 30.0f}, 0);
     return world;
 }
 
 // Particles with more candidate shapes than the cap, resting among them
-// or sweeping past them, keep the same candidates whatever the tree's
-// history: the two fields of each kind hash the same and step on alike.
+// or sweeping past them, keep the lowest slots whatever the tree's
+// history: the two fields of each kind hash the same and step on alike,
+// and the particle swept to the wall stops there.
 static void TestCappedCandidatesIgnoreTreeHistory(void)
 {
-    m2World* (*const fields[2])(int32_t) = {WallField, CrossingField};
+    m2World* (*const fields[2])(int32_t, m2ParticleId*) = {WallField, CrossingField};
     for (int32_t k = 0; k < 2; ++k)
     {
         for (int32_t history = 1; history < 4; ++history)
         {
-            m2World* plain = fields[k](0);
-            m2World* reshuffled = fields[k](history);
+            m2ParticleId plainParticle;
+            m2ParticleId reshuffledParticle;
+            m2World* plain = fields[k](0, &plainParticle);
+            m2World* reshuffled = fields[k](history, &reshuffledParticle);
             CHECK(m2World_Hash(plain) == m2World_Hash(reshuffled), "the fields hash the same");
             bool same = true;
             for (int32_t i = 0; i < 30 && same; ++i)
@@ -1087,6 +1094,11 @@ static void TestCappedCandidatesIgnoreTreeHistory(void)
                 printf("field %d, history %d diverged\n", (int)k, (int)history);
             }
             CHECK(same, "and step on to the same bits");
+            if (k == 1)
+            {
+                m2Pos2 at = m2Particle_GetPosition(reshuffled, reshuffledParticle);
+                CHECK(at.x + at.y < 0.5, "the particle stops at the wall");
+            }
             m2DestroyWorld(plain);
             m2DestroyWorld(reshuffled);
         }
