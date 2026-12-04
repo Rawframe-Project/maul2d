@@ -651,6 +651,141 @@ static void TestContactData(void)
     m2DestroyWorld(world);
 }
 
+// Surface types: a shape's material id reads back from its def and its
+// setter, every cast's hit carries the struck shape's, a miss carries 0,
+// the contact data carries both shapes', and a chain gives every link
+// one or each link its own.
+static void TestMaterialIds(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 16;
+    m2World* world = NewWorld(&def);
+    m2BodyDef gd = m2DefaultBodyDef();
+    gd.position = (m2Pos2){0.0, -0.5};
+    m2BodyId ground = NewBody(world, &gd);
+    m2ShapeDef grass = m2DefaultShapeDef();
+    CHECK(grass.materialId == 0, "a shape has no surface type by default");
+    grass.materialId = 11;
+    grass.userData = 99;
+    m2Polygon slab = m2MakeBox(5.0f, 0.5f);
+    m2ShapeId floor = NewPolygonShape(world, ground, &grass, &slab);
+    CHECK(m2Shape_GetMaterialId(world, floor) == 11 && m2Shape_GetUserData(world, floor) == 99,
+          "the def's surface type reads back, apart from its user data");
+
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 0.45};
+    m2BodyId box = NewBody(world, &bd);
+    m2ShapeDef metal = m2DefaultShapeDef();
+    metal.materialId = 0xFFFFFFFF00000001ull;
+    m2Polygon unit = m2MakeBox(0.4f, 0.4f);
+    m2ShapeId crate = NewPolygonShape(world, box, &metal, &unit);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    m2ContactData data;
+    CHECK(m2World_GetContactData(world, &data, 1) == 1, "the crate rests on the floor");
+    bool floorIsA = SameShape(data.shapeIdA, floor);
+    CHECK((floorIsA ? data.materialIdA : data.materialIdB) == 11 &&
+              (floorIsA ? data.materialIdB : data.materialIdA) == 0xFFFFFFFF00000001ull,
+          "the contact data carries both shapes' surface types");
+
+    m2QueryFilter all = m2DefaultQueryFilter();
+    m2CastHit hit;
+    CHECK(m2World_CastRayClosest(world, (m2Pos2){3.0, 2.0}, (m2Vec2){0.0f, -4.0f}, all, &hit) &&
+              SameShape(hit.shapeId, floor) && hit.materialId == 11,
+          "a ray's hit carries the floor's surface type");
+    m2Shape_SetMaterialId(world, floor, 12);
+    CHECK(m2Shape_GetMaterialId(world, floor) == 12, "the set surface type reads back");
+    CHECK(m2World_CastRayClosest(world, (m2Pos2){3.0, 2.0}, (m2Vec2){0.0f, -4.0f}, all, &hit) &&
+              hit.materialId == 12,
+          "and the next cast carries it");
+    CHECK(m2Shape_CastRay(world, crate, (m2Pos2){0.0, 3.0}, (m2Vec2){0.0f, -4.0f}, &hit) &&
+              hit.materialId == 0xFFFFFFFF00000001ull,
+          "so does a ray at one shape");
+    m2Circle probe = {{0.0f, 0.0f}, 0.1f};
+    m2Transform from = {{-3.0, 2.0}, {1.0f, 0.0f}};
+    CHECK(m2World_CastCircleClosest(world, &probe, from, (m2Vec2){0.0f, -4.0f}, all, &hit) &&
+              hit.materialId == 12,
+          "so does a sweep");
+    m2CastHit hits[4];
+    int32_t count =
+        m2World_CastRayAll(world, (m2Pos2){0.0, 3.0}, (m2Vec2){0.0f, -4.0f}, all, hits, 4);
+    CHECK(count == 2 && hits[0].materialId == 0xFFFFFFFF00000001ull && hits[1].materialId == 12,
+          "every hit of a list carries its own shape's");
+    hit.materialId = 5;
+    CHECK(!m2World_CastRayClosest(world, (m2Pos2){0.0, 9.0}, (m2Vec2){0.0f, 1.0f}, all, &hit) &&
+              hit.materialId == 0,
+          "a miss carries 0");
+
+    uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    m2ShapeId stale = {floor.index1, floor.generation + 1};
+    m2Shape_SetMaterialId(world, stale, 3);
+    CHECK(m2Shape_GetMaterialId(world, stale) == 0 &&
+              m2World_GetCounters(world).misuseCount == misuse + 2 &&
+              m2Shape_GetMaterialId(world, floor) == 12,
+          "a stale id changes nothing, reads 0 and counts one misuse each way");
+
+    m2Vec2 points[6] = {{-6.0f, 3.0f}, {-4.0f, 3.0f}, {-2.0f, 3.0f},
+                        {0.0f, 3.0f},  {2.0f, 3.0f},  {4.0f, 3.0f}};
+    m2SurfaceMaterial kinds[3];
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        kinds[i] = m2DefaultSurfaceMaterial();
+        kinds[i].friction = 0.1f * (float)(i + 1);
+        kinds[i].restitution = 0.2f * (float)i;
+        kinds[i].rollingResistance = 0.05f * (float)i;
+        kinds[i].tangentSpeed = (float)i - 1.0f;
+        kinds[i].materialId = 21u + (uint64_t)i;
+    }
+    m2SurfaceMaterial plain = m2DefaultSurfaceMaterial();
+    CHECK(plain.friction == 0.6f && plain.restitution == 0.0f && plain.rollingResistance == 0.0f &&
+              plain.tangentSpeed == 0.0f && plain.materialId == 0,
+          "the default material is the default shape def's");
+    m2ChainDef cd = m2DefaultChainDef();
+    cd.points = points;
+    cd.count = 6;
+    cd.materialId = 20;
+    m2BodyDef chainBody = m2DefaultBodyDef();
+    m2ChainId chain = m2_nullChainId;
+    cd.materials = kinds;
+    cd.materialCount = 2;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) == m2_errorInvalid,
+          "a chain with one material too few is refused");
+    cd.materialCount = 0;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) == m2_errorInvalid,
+          "and so is a list without its count");
+    cd.materialCount = 3;
+    kinds[1].friction = NAN;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) != m2_success &&
+              chain.index1 == 0,
+          "and a list with a bad friction");
+    kinds[1].friction = 0.2f;
+    kinds[2].tangentSpeed = M2_SPEED_LIMIT * 2.0f;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) != m2_success &&
+              chain.index1 == 0,
+          "or a bad tangent speed");
+    kinds[2].tangentSpeed = 1.0f;
+    CHECK(m2CreateChain(world, NewBody(world, &chainBody), &cd, &chain) == m2_success,
+          "a chain with one material per link is made");
+    m2ShapeId links[3];
+    CHECK(m2Chain_GetShapes(world, chain, links, 3) == 3, "it has three links");
+    bool each = true;
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        // The links list in slot order, which is link order here.
+        each = each && m2Shape_GetMaterialId(world, links[i]) == kinds[i].materialId &&
+               m2Shape_GetFriction(world, links[i]) == kinds[i].friction &&
+               m2Shape_GetRestitution(world, links[i]) == kinds[i].restitution &&
+               m2Shape_GetRollingResistance(world, links[i]) == kinds[i].rollingResistance &&
+               m2Shape_GetTangentSpeed(world, links[i]) == kinds[i].tangentSpeed;
+    }
+    CHECK(each, "each link takes its own material");
+    m2DestroyWorld(world);
+}
+
 static void TestAllHitsBeyondSixtyFour(void)
 {
     // A ray through 100 thin posts: every hit fits a 128-entry array,
@@ -1445,6 +1580,7 @@ int main(void)
     TestQueriesPassOverWhatTheyMustNotSee();
     TestQueryFilters();
     TestContactData();
+    TestMaterialIds();
     TestRayClosest();
     TestShapeCastsAndOverlaps();
     TestAllHits();

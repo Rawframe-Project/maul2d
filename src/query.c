@@ -191,7 +191,7 @@ M2_NODISCARD static M2_NOINLINE bool WorldCastRayClosestWorker(const m2World* wo
                                                                m2CastHit* hitOut)
 {
     return m2ClearHit(world, hitOut) &&
-           m2DeliverHit(CastRayClosest(world, origin, translation, filter), hitOut);
+           m2DeliverHit(world, CastRayClosest(world, origin, translation, filter), hitOut);
 }
 
 bool m2World_CastRayClosest(const m2World* world, m2Pos2 origin, m2Vec2 translation,
@@ -504,7 +504,8 @@ WorldCastCircleClosestWorker(const m2World* world, const m2Circle* circle, m2Tra
                              m2Vec2 translation, m2QueryFilter filter, m2CastHit* hitOut)
 {
     return m2ClearHit(world, hitOut) &&
-           m2DeliverHit(CastCircleClosest(world, circle, origin, translation, filter), hitOut);
+           m2DeliverHit(world, CastCircleClosest(world, circle, origin, translation, filter),
+                        hitOut);
 }
 
 bool m2World_CastCircleClosest(const m2World* world, const m2Circle* circle, m2Transform origin,
@@ -528,7 +529,8 @@ WorldCastCapsuleClosestWorker(const m2World* world, const m2Capsule* capsule, m2
                               m2Vec2 translation, m2QueryFilter filter, m2CastHit* hitOut)
 {
     return m2ClearHit(world, hitOut) &&
-           m2DeliverHit(CastCapsuleClosest(world, capsule, origin, translation, filter), hitOut);
+           m2DeliverHit(world, CastCapsuleClosest(world, capsule, origin, translation, filter),
+                        hitOut);
 }
 
 bool m2World_CastCapsuleClosest(const m2World* world, const m2Capsule* capsule, m2Transform origin,
@@ -553,7 +555,8 @@ WorldCastPolygonClosestWorker(const m2World* world, const m2Polygon* polygon, m2
                               m2Vec2 translation, m2QueryFilter filter, m2CastHit* hitOut)
 {
     return m2ClearHit(world, hitOut) &&
-           m2DeliverHit(CastPolygonClosest(world, polygon, origin, translation, filter), hitOut);
+           m2DeliverHit(world, CastPolygonClosest(world, polygon, origin, translation, filter),
+                        hitOut);
 }
 
 bool m2World_CastPolygonClosest(const m2World* world, const m2Polygon* polygon, m2Transform origin,
@@ -676,7 +679,7 @@ M2_NODISCARD static M2_NOINLINE bool ShapeCastRayWorker(const m2World* world, m2
                                                         m2CastHit* hitOut)
 {
     return m2ClearHit(world, hitOut) &&
-           m2DeliverHit(ShapeCastRay(world, shapeId, origin, translation), hitOut);
+           m2DeliverHit(world, ShapeCastRay(world, shapeId, origin, translation), hitOut);
 }
 
 bool m2Shape_CastRay(const m2World* world, m2ShapeId shapeId, m2Pos2 origin, m2Vec2 translation,
@@ -737,6 +740,7 @@ M2_NODISCARD static bool RayHitOnShape(const m2World* world, int32_t shapeIndex,
     bool initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
     out->shapeId.index1 = shapeIndex + 1;
     out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
+    out->materialId = world->shapes.shapeMaterialId[shapeIndex];
     out->fraction = initialOverlap ? 0.0f : hit.fraction;
     out->normal = hit.normal;
     out->point = (m2Pos2){origin.x + (double)out->fraction * (double)translation.x,
@@ -844,6 +848,7 @@ M2_NODISCARD static bool ProxyHitOnShape(const m2World* world, int32_t shapeInde
     bool initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
     out->shapeId.index1 = shapeIndex + 1;
     out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
+    out->materialId = world->shapes.shapeMaterialId[shapeIndex];
     out->fraction = initialOverlap ? 0.0f : hit.fraction;
     if (initialOverlap)
     {

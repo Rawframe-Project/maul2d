@@ -703,6 +703,7 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             sd.restitution = m2Shape_GetRestitution(source, shapes[s]);
             sd.tangentSpeed = m2Shape_GetTangentSpeed(source, shapes[s]);
             sd.rollingResistance = m2Shape_GetRollingResistance(source, shapes[s]);
+            sd.materialId = m2Shape_GetMaterialId(source, shapes[s]);
             sd.isSensor = m2Shape_IsSensor(source, shapes[s]);
             m2Shape_GetFilter(source, shapes[s], &sd.categoryBits, &sd.maskBits, &sd.groupIndex);
             sd.userData = m2Shape_GetUserData(source, shapes[s]);
@@ -754,11 +755,20 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             }
             pts[linkCount + 1] = lastLink.segment.point2;
             pts[linkCount + 2] = lastLink.ghost2;
+            m2SurfaceMaterial materials[8];
+            for (int32_t k = 0; k < linkCount; ++k)
+            {
+                materials[k].friction = m2Shape_GetFriction(source, links[k]);
+                materials[k].restitution = m2Shape_GetRestitution(source, links[k]);
+                materials[k].rollingResistance = m2Shape_GetRollingResistance(source, links[k]);
+                materials[k].tangentSpeed = m2Shape_GetTangentSpeed(source, links[k]);
+                materials[k].materialId = m2Shape_GetMaterialId(source, links[k]);
+            }
             m2ChainDef cd = m2DefaultChainDef();
             cd.points = pts;
             cd.count = linkCount + 3;
-            cd.friction = m2Shape_GetFriction(source, links[0]);
-            cd.restitution = m2Shape_GetRestitution(source, links[0]);
+            cd.materials = materials;
+            cd.materialCount = linkCount;
             m2Shape_GetFilter(source, links[0], &cd.categoryBits, &cd.maskBits, &cd.groupIndex);
             cd.userData = m2Shape_GetUserData(source, links[0]);
             NewChain(mirror, mirrored[i], &cd);
@@ -2484,6 +2494,7 @@ static void SweepShapeWriters(Sweep* sw)
     M2_SWEEP_VOID(m2Shape_SetRestitution(w, s, 0.5f));
     M2_SWEEP_VOID(m2Shape_SetTangentSpeed(w, s, 1.0f));
     M2_SWEEP_VOID(m2Shape_SetRollingResistance(w, s, 0.1f));
+    M2_SWEEP_VOID(m2Shape_SetMaterialId(w, s, 5));
     M2_SWEEP_VOID(m2Shape_SetFilter(w, s, 2, 2, -1));
     M2_SWEEP_VOID(m2Shape_SetCircle(w, s, &circle));
     M2_SWEEP_VOID(m2Shape_SetCapsule(w, s, &capsule));
@@ -2659,7 +2670,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     twin.control = true;
     uint64_t twinMisuse = m2World_GetCounters(twin.world).misuseCount;
     SweepWriters(&twin);
-    CHECK(twin.voidCalls == 70 && twin.statusCalls == 0,
+    CHECK(twin.voidCalls == 71 && twin.statusCalls == 0,
           "the control made every void call but the destroy");
     CHECK(m2World_GetCounters(twin.world).misuseCount == twinMisuse,
           "and the world accepted each one, counting no misuse");
@@ -2682,7 +2693,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     draw.drawAabbs = true;
     draw.context = &sw;
     m2World_Draw(sw.world, &draw);
-    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 71,
+    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 72,
           "the draw swept every writer");
     CHECK(sw.busy == sw.statusCalls, "every status writer said m2_errorBusy");
     CHECK(m2World_GetCounters(sw.world).misuseCount ==
@@ -3141,6 +3152,7 @@ static void TestStaleIdsCountInEveryCall(void)
     CHECK(m2Shape_GetFriction(world, sensor) == 0.0f, "for friction");
     CHECK(m2Shape_GetRestitution(world, sensor) == 0.0f, "and restitution");
     CHECK(m2Shape_GetRollingResistance(world, sensor) == 0.0f, "and rolling resistance");
+    CHECK(m2Shape_GetMaterialId(world, sensor) == 0, "and its surface type");
     CHECK(m2Joint_GetReactionForce(world, joint) == 0.0f, "a stale joint carries no force");
     CHECK(m2Joint_GetReactionTorque(world, joint) == 0.0f, "nor torque");
     CHECK(m2WaterVolume_GetSurface(world, volume) == 0.0, "a stale volume has no surface");
@@ -3152,8 +3164,8 @@ static void TestStaleIdsCountInEveryCall(void)
     m2Vec2 global = m2Body_GetWorldPointVelocity(world, body, (m2Pos2){1.0, 0.0});
     CHECK(local.x == 0.0f && local.y == 0.0f && global.x == 0.0f && global.y == 0.0f,
           "a stale body's points do not move");
-    CHECK(m2World_GetCounters(world).misuseCount == misuse + 24,
-          "each of the 24 calls counts once");
+    CHECK(m2World_GetCounters(world).misuseCount == misuse + 25,
+          "each of the 25 calls counts once");
     m2DestroyWorld(world);
 }
 

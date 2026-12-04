@@ -86,6 +86,8 @@ void m2EmitBegin(m2World* world, int32_t shapeA, int32_t shapeB, int32_t pairInd
     e->shapeIdA = m2MakeShapeId(world, shapeA);
     e->shapeIdB = m2MakeShapeId(world, shapeB);
     e->step = world->stepCount;
+    e->materialIdA = world->shapes.shapeMaterialId[shapeA];
+    e->materialIdB = world->shapes.shapeMaterialId[shapeB];
     FillBeginGeometry(world, e, pairIndex, shapeA, shapeB);
 }
 
@@ -555,6 +557,8 @@ static void FillContactData(const m2World* world, int32_t i, m2ContactData* out)
     const m2Manifold* manifold = &world->contacts.manifolds[i];
     out->shapeIdA = m2MakeShapeId(world, shapeA);
     out->shapeIdB = m2MakeShapeId(world, shapeB);
+    out->materialIdA = world->shapes.shapeMaterialId[shapeA];
+    out->materialIdB = world->shapes.shapeMaterialId[shapeB];
     m2Rot qA = world->bodies.transforms[world->shapes.shapeBody[shapeA]].q;
     out->normal = (m2Vec2){qA.c * manifold->normal.x - qA.s * manifold->normal.y,
                            qA.s * manifold->normal.x + qA.c * manifold->normal.y};

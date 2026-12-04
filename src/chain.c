@@ -32,6 +32,14 @@ void m2RetireChainSlot(m2World* world, int32_t chainIndex)
     world->chains.chainFreeCount += 1;
 }
 
+m2SurfaceMaterial m2DefaultSurfaceMaterial(void)
+{
+    m2SurfaceMaterial material;
+    memset(&material, 0, sizeof(material));
+    material.friction = 0.6f;
+    return material;
+}
+
 m2ChainDef m2DefaultChainDef(void)
 {
     m2ChainDef def;
@@ -73,6 +81,19 @@ static m2Result ChainDefCheck(const m2ChainDef* def)
     m2Result result =
         m2BothChecks(m2CheckCoefficient(def->friction), m2CheckRestitution(def->restitution));
     result = m2BothChecks(result, m2CheckCoefficient(def->rollingResistance));
+    if ((def->materials == NULL) != (def->materialCount == 0) ||
+        (def->materialCount != 0 && def->materialCount != ChainSegmentCount(def)))
+    {
+        return m2_errorInvalid;
+    }
+    for (int32_t i = 0; i < def->materialCount; ++i)
+    {
+        const m2SurfaceMaterial* m = &def->materials[i];
+        result = m2BothChecks(result, m2BothChecks(m2CheckCoefficient(m->friction),
+                                                   m2CheckRestitution(m->restitution)));
+        result = m2BothChecks(result, m2BothChecks(m2CheckCoefficient(m->rollingResistance),
+                                                   m2CheckSpeed(m->tangentSpeed)));
+    }
     for (int32_t i = 0; i < def->count; ++i)
     {
         result = m2BothChecks(result, m2CheckLocalVec2(def->points[i]));
@@ -99,6 +120,7 @@ static int32_t CreateSegments(m2World* world, m2BodyId bodyId, const m2ChainDef*
     shapeDef.friction = def->friction;
     shapeDef.restitution = def->restitution;
     shapeDef.rollingResistance = def->rollingResistance;
+    shapeDef.materialId = def->materialId;
     shapeDef.categoryBits = def->categoryBits;
     shapeDef.maskBits = def->maskBits;
     shapeDef.groupIndex = def->groupIndex;
@@ -111,6 +133,15 @@ static int32_t CreateSegments(m2World* world, m2BodyId bodyId, const m2ChainDef*
         memset(&geometry, 0, sizeof(geometry));
         geometry.type = m2_chainSegmentShape;
         geometry.chainSegment = ChainSegmentAt(def, i);
+        if (def->materialCount != 0)
+        {
+            const m2SurfaceMaterial* m = &def->materials[i];
+            shapeDef.friction = m->friction;
+            shapeDef.restitution = m->restitution;
+            shapeDef.rollingResistance = m->rollingResistance;
+            shapeDef.tangentSpeed = m->tangentSpeed;
+            shapeDef.materialId = m->materialId;
+        }
         m2ShapeId shape = m2_nullShapeId;
         if (m2CreateShape(world, bodyId, &shapeDef, &geometry, &shape) != m2_success)
         {

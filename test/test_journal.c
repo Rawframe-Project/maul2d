@@ -898,6 +898,7 @@ static void FilledShapeDef(m2ShapeDef* to, const m2ShapeDef* from, uint8_t fill)
     to->userData = from->userData;
     to->internalValue = from->internalValue;
     to->rollingResistance = from->rollingResistance;
+    to->materialId = from->materialId;
 }
 
 static void FilledChainDef(m2ChainDef* to, const m2ChainDef* from, uint8_t fill)
@@ -914,6 +915,9 @@ static void FilledChainDef(m2ChainDef* to, const m2ChainDef* from, uint8_t fill)
     to->userData = from->userData;
     to->internalValue = from->internalValue;
     to->rollingResistance = from->rollingResistance;
+    to->materialId = from->materialId;
+    to->materials = from->materials;
+    to->materialCount = from->materialCount;
 }
 
 static void FilledWaterVolumeDef(m2WaterVolumeDef* to, const m2WaterVolumeDef* from, uint8_t fill)
@@ -1202,6 +1206,11 @@ static uint8_t* TapeOfFilledDefs(uint8_t fill, int64_t* bytesOut, uint64_t* hash
     m2ChainDef chainValues = m2DefaultChainDef();
     chainValues.points = points;
     chainValues.count = 4;
+    m2SurfaceMaterial link = m2DefaultSurfaceMaterial();
+    link.tangentSpeed = 0.5f;
+    link.materialId = 9;
+    chainValues.materials = &link;
+    chainValues.materialCount = 1;
     m2ChainDef chainDef;
     FilledChainDef(&chainDef, &chainValues, fill);
     CHECK(m2Chain_IsValid(world, NewChain(world, ground, &chainDef)), "a chain creates");

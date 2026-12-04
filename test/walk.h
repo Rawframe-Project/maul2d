@@ -630,8 +630,15 @@ static void DoRandomOp(m2World* world)
         else
         {
             m2Vec2 open[5] = {{x + 4.0f, y}, {x + 2.0f, y}, {x, y}, {x - 2.0f, y}, {x - 4.0f, y}};
+            m2SurfaceMaterial links[2] = {m2DefaultSurfaceMaterial(), m2DefaultSurfaceMaterial()};
+            links[0].friction = cd.friction;
+            links[1].friction = 1.2f - cd.friction;
+            links[1].tangentSpeed = 0.5f;
+            links[1].materialId = 4;
             cd.points = open;
             cd.count = 5;
+            cd.materials = links;
+            cd.materialCount = 2;
             NewChain(world, body, &cd);
         }
         return;
@@ -814,6 +821,7 @@ static void DoRandomOp(m2World* world)
             float restitution = PickUnit() * 0.8f;
             m2Shape_SetRestitution(world, shape, restitution);
             m2Shape_SetRollingResistance(world, shape, restitution * 0.25f);
+            m2Shape_SetMaterialId(world, shape, (uint64_t)(restitution * 10.0f));
         }
         else if (which == 3)
         {
