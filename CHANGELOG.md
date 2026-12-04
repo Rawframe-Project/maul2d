@@ -11,7 +11,7 @@ across minor versions.
 
 ## [1.6.0](https://github.com/Rawframe-Project/maul2d/compare/v1.5.0...v1.6.0) (2026-12-04)
 
-This release adds rolling resistance and a surface material id to shapes, a material for each link of a chain, and soft limits for revolute, prismatic and wheel joints. A dynamic body that moves more than half its width in a step no longer passes through thin static walls, and bullets keep moving along the shapes they touch. Joints are now solved color by color, so worlds whose joints share bodies step to other results, as do worlds with fast bodies or bullets against static shapes. Every golden line moves, most of them only because the world hash now includes the new shape and joint values. `M2_SNAPSHOT_VERSION` goes from 9 to 10 and `M2_JOURNAL_VERSION` from 11 to 12. As in every minor release, snapshots and tapes written by 1.5 are refused with `m2_errorVersion`.
+This release adds rolling resistance and a surface material id to shapes, a material for each link of a chain, and soft limits for revolute, prismatic and wheel joints. A dynamic body that moves more than a quarter of its thinnest width in a step no longer passes through thin static walls, and bullets keep moving along the shapes they touch. Joints are now solved color by color, so worlds whose joints share bodies step to other results, as do worlds with fast bodies or bullets against static shapes. Every golden line moves; five of the thirteen move only because the world hash now includes the new shape and joint values. `M2_SNAPSHOT_VERSION` goes from 9 to 10 and `M2_JOURNAL_VERSION` from 11 to 12. As in every minor release, snapshots and tapes written by 1.5 are refused with `m2_errorVersion`.
 
 ### Changed
 
@@ -73,7 +73,7 @@ This release adds rolling resistance and a surface material id to shapes, a mate
   - Past its limit, the joint is pushed back by a spring of that frequency on the joint's own mass, so a ragdoll's elbow or a bump stop gives a little.
   - The spring only pushes.
   - 0 Hz, the default, keeps the limit rigid.
-- **Fast bodies stop at thin walls:** a dynamic body that is not a bullet and moves more than half its thinnest width in a step, its turn included, is swept against the static shapes once a step, as Box2D v3 does ([#404](https://github.com/Rawframe-Project/maul2d/pull/404)).
+- **Fast bodies stop at thin walls:** a dynamic body that is not a bullet and moves more than a quarter of its thinnest width in a step, its turn included, is swept against the static shapes once a step, as Box2D v3 does ([#404](https://github.com/Rawframe-Project/maul2d/pull/404)).
   - The body stops at the first shape it would pass through. An unflagged ball at 300 m/s no longer passes a thin wall.
   - A body sliding along a shape it already touches keeps sliding.
 
