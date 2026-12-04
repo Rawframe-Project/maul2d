@@ -9,6 +9,26 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.6.0](https://github.com/Rawframe-Project/maul2d/compare/v1.5.0...v1.6.0) (2026-12-04)
+
+
+### Added
+
+* **api:** give shapes a surface material id, and chain links their own ([#409](https://github.com/Rawframe-Project/maul2d/issues/409)) ([510bc53](https://github.com/Rawframe-Project/maul2d/commit/510bc536ab68260a977921e6c8783d49438ce097))
+* **joints:** soften a joint's limits with a spring that only pushes ([#410](https://github.com/Rawframe-Project/maul2d/issues/410)) ([00f4871](https://github.com/Rawframe-Project/maul2d/commit/00f48710bad8299e5770e9903f73df23c4105aeb))
+* **solver:** let a bullet slide along a shape it rests against ([#400](https://github.com/Rawframe-Project/maul2d/issues/400)) ([32a171f](https://github.com/Rawframe-Project/maul2d/commit/32a171f309d5bf795d10474a80d95c8592c978f7))
+* **solver:** let a bullet slide over the seams of a chain ([#403](https://github.com/Rawframe-Project/maul2d/issues/403)) ([245c678](https://github.com/Rawframe-Project/maul2d/commit/245c6781002b40c87640303e67a2fb4fc049a327))
+* **solver:** resist rolling with a shape's rolling resistance ([#408](https://github.com/Rawframe-Project/maul2d/issues/408)) ([27c9b0a](https://github.com/Rawframe-Project/maul2d/commit/27c9b0a16a652670244836852e3f9a03f400e621))
+* **solver:** run the solve in stages on one task, joints colored too ([#395](https://github.com/Rawframe-Project/maul2d/issues/395)) ([74117ea](https://github.com/Rawframe-Project/maul2d/commit/74117ea35c830d9cf9906f4a3af6a398a2db4261))
+* **solver:** sweep fast bodies against static shapes once a step ([#404](https://github.com/Rawframe-Project/maul2d/issues/404)) ([a190474](https://github.com/Rawframe-Project/maul2d/commit/a1904746bd516bd1a60bdc1875828174e87d9b46))
+
+
+### Changed
+
+* **collision:** sort the pairs with a radix sort, not qsort ([#412](https://github.com/Rawframe-Project/maul2d/issues/412)) ([30df8d6](https://github.com/Rawframe-Project/maul2d/commit/30df8d6e717c4fc9be5609ded128f8792fb6624f))
+* **solver:** integrate only the moving bodies, their kicks once a step ([#411](https://github.com/Rawframe-Project/maul2d/issues/411)) ([9e0023e](https://github.com/Rawframe-Project/maul2d/commit/9e0023e5ac872f2ddd82290fd96333ee05ad9899))
+* **solver:** sweep the bullets as a stage of the solve ([#399](https://github.com/Rawframe-Project/maul2d/issues/399)) ([ece3cd3](https://github.com/Rawframe-Project/maul2d/commit/ece3cd30475025acc879c2141e72d8d8d1097628))
+
 ## [1.5.0](https://github.com/Rawframe-Project/maul2d/compare/v1.4.0...v1.5.0) (2026-11-29)
 
 This release makes a sensor report only real overlap, measured where the step leaves the bodies, as Box2D v3.1 does, and validates polygons by their thickness and convexity instead of by length to width: a box 0.01 m thick is valid at any length, and a ring that winds more than once is refused. Worlds with sensors step to other events: one golden line moves. `M2_JOURNAL_VERSION` stays 11 and `M2_SNAPSHOT_VERSION` stays 9. As in every minor release, snapshots and tapes written by 1.4 are refused with `m2_errorVersion`.
