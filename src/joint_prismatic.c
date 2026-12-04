@@ -43,6 +43,8 @@ static m2Result DefCheck(const m2PrismaticJointDef* def)
     result = m2BothChecks(result, m2CheckMaxForce(def->maxMotorEffort));
     result = m2BothChecks(result, m2CheckReach(def->lowerTranslation));
     result = m2BothChecks(result, m2CheckReach(def->upperTranslation));
+    result = m2BothChecks(result, m2CheckRate(def->limitHertz));
+    result = m2BothChecks(result, m2CheckCoefficient(def->limitDampingRatio));
     return m2BothChecks(result, m2CheckValid(!(def->lowerTranslation > def->upperTranslation)));
 }
 
@@ -67,6 +69,8 @@ static void RecordPrismaticJointDef(m2PrismaticJointDef* out, const m2PrismaticJ
     out->userData = def->userData;
     out->enableConnectedCollision = def->enableConnectedCollision;
     out->internalValue = def->internalValue;
+    out->limitHertz = def->limitHertz;
+    out->limitDampingRatio = def->limitDampingRatio;
     out->enableSpring = def->enableSpring;
     out->springHertz = def->springHertz;
     out->springDampingRatio = def->springDampingRatio;
@@ -134,6 +138,8 @@ static M2_NOINLINE m2Result CreatePrismaticJointWorker(m2World* world,
     world->joints.jointMaxMotor[index] = def->maxMotorEffort;
     world->joints.jointLower[index] = def->lowerTranslation;
     world->joints.jointUpper[index] = def->upperTranslation;
+    world->joints.jointLimitHertz[index] = def->limitHertz;
+    world->joints.jointLimitDamping[index] = def->limitDampingRatio;
     world->joints.jointLocalAxisA[index] =
         (m2Vec2){def->localAxisA.x / axisLength, def->localAxisA.y / axisLength};
     world->joints.jointRefAngle[index] =

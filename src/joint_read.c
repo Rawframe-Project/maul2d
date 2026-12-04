@@ -156,6 +156,35 @@ float m2Joint_GetSpringDampingRatio(const m2World* world, m2JointId jointId)
     return result;
 }
 
+// Reads a revolute, prismatic or wheel joint's limit spring.
+static M2_NOINLINE float JointGetLimitSpringWorker(const m2World* world, m2JointId jointId,
+                                                   bool damping)
+{
+    int32_t index = world != NULL ? m2JointSlotChecked(world, jointId) : -1;
+    if (index < 0 || (M2_MOTOR_LIMIT_KINDS & (1u << world->joints.jointType[index])) == 0)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return 0.0f;
+    }
+    return damping ? world->joints.jointLimitDamping[index] : world->joints.jointLimitHertz[index];
+}
+
+float m2Joint_GetLimitHertz(const m2World* world, m2JointId jointId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = JointGetLimitSpringWorker(world, jointId, false);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
+float m2Joint_GetLimitDampingRatio(const m2World* world, m2JointId jointId)
+{
+    uint64_t env = m2FloatEnvEnter();
+    float result = JointGetLimitSpringWorker(world, jointId, true);
+    m2FloatEnvLeave(env);
+    return result;
+}
+
 float m2WeldJoint_GetLinearSpringHertz(const m2World* world, m2JointId jointId)
 {
     uint64_t env = m2FloatEnvEnter();

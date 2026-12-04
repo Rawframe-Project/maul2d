@@ -105,6 +105,12 @@ extern "C"
         M2_ALIGN8 uint64_t userData;
         bool enableConnectedCollision;
         int32_t internalValue; // the cookie m2DefaultRevoluteJointDef sets
+        /// The limits' spring: 0 hertz, the default, keeps them rigid.
+        /// Above 0, a joint past a limit is pushed back by a spring of this
+        /// frequency and damping ratio, which never pulls, so a ragdoll's
+        /// elbow or a bump stop gives a little and springs back.
+        float limitHertz;
+        float limitDampingRatio;
     } m2RevoluteJointDef;
 
     /// A slider: body B moves along an axis fixed in body A's frame, and
@@ -133,6 +139,12 @@ extern "C"
         bool enableSpring;     // off by default; springHertz 0 is no spring force
         float springHertz;     // the spring along the axis, toward the creation separation
         float springDampingRatio;
+        /// The limits' spring: 0 hertz, the default, keeps them rigid.
+        /// Above 0, a joint past a limit is pushed back by a spring of this
+        /// frequency and damping ratio, which never pulls, so a ragdoll's
+        /// elbow or a bump stop gives a little and springs back.
+        float limitHertz;
+        float limitDampingRatio;
     } m2PrismaticJointDef;
 
     /// Welds two bodies into one rigid piece: relative position and
@@ -175,6 +187,12 @@ extern "C"
         M2_ALIGN8 uint64_t userData;
         bool enableConnectedCollision;
         int32_t internalValue; // the cookie m2DefaultWheelJointDef sets
+        /// The limits' spring: 0 hertz, the default, keeps them rigid.
+        /// Above 0, a joint past a limit is pushed back by a spring of this
+        /// frequency and damping ratio, which never pulls, so a ragdoll's
+        /// elbow or a bump stop gives a little and springs back.
+        float limitHertz;
+        float limitDampingRatio;
     } m2WheelJointDef;
 
     /// Drives body B's pose toward an offset from body A within a force
@@ -843,6 +861,51 @@ extern "C"
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
     M2_API float m2Joint_GetSpringDampingRatio(const m2World* world, m2JointId jointId);
+
+    /// Sets the frequency of a revolute, prismatic or wheel joint's limit
+    /// spring; see m2RevoluteJointDef. 0 makes the limits rigid. Another
+    /// joint type, or a value out of its range, counts one misuse.
+    /// Journaled.
+    ///
+    /// @param world    The world.
+    /// @param jointId  A revolute, prismatic or wheel joint.
+    /// @param hertz    The frequency, 0 to M2_RATE_LIMIT; 0 is rigid.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M2_API void m2Joint_SetLimitHertz(m2World* world, m2JointId jointId, float hertz);
+
+    /// Sets the damping ratio of the spring m2Joint_SetLimitHertz tunes.
+    /// Another joint type, or a value out of its range, counts one misuse.
+    /// Journaled.
+    ///
+    /// @param world         The world.
+    /// @param jointId       A revolute, prismatic or wheel joint.
+    /// @param dampingRatio  The ratio, 0 to M2_COEFFICIENT_LIMIT.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M2_API void m2Joint_SetLimitDampingRatio(m2World* world, m2JointId jointId, float dampingRatio);
+
+    /// Reads the frequency m2Joint_SetLimitHertz sets.
+    ///
+    /// @param world    The world.
+    /// @param jointId  A revolute, prismatic or wheel joint.
+    /// @return  The frequency; 0 for another joint type or a stale id, which
+    ///         count one misuse.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M2_API float m2Joint_GetLimitHertz(const m2World* world, m2JointId jointId);
+
+    /// Reads the damping ratio m2Joint_SetLimitDampingRatio sets.
+    ///
+    /// @param world    The world.
+    /// @param jointId  A revolute, prismatic or wheel joint.
+    /// @return  The ratio; 0 for another joint type or a stale id, which
+    ///         count one misuse.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M2_API float m2Joint_GetLimitDampingRatio(const m2World* world, m2JointId jointId);
 
     /// Reads a weld joint's linear spring frequency.
     ///

@@ -40,7 +40,9 @@ typedef struct m2JointConstraint
     float compliance;      // mouse: the pull's compliance per inverse mass, 0 for none
     m2Softness soft;       // the constraint rows
     m2Softness spring;     // the kind's spring (see each kind)
-    bool linearSpring;     // a real spring: pulls in the relax pass too
+    m2Softness limitSoft;  // the limits' spring, when softLimit
+    bool softLimit;
+    bool linearSpring; // a real spring: pulls in the relax pass too
     bool angularSpring;
     m2Vec2 impulse;
     float motorImpulse;
@@ -123,7 +125,9 @@ m2Vec2 m2PoseGap(const m2JointConstraint* c, const m2JointPose* pose);
 m2JointRow m2AxisRow(const m2JointPose* pose, m2Vec2 gap, m2Vec2 axis);
 
 // Both limits of a row whose value is held in [lower, upper]. The upper
-// limit runs the row backward, so both impulses are never negative.
+// limit runs the row backward, so both impulses are never negative. A
+// joint with a limit spring pushes back through it instead, past a limit
+// only.
 void m2SolveLimits(m2JointConstraint* c, const m2JointRow* row, float value, m2Softness soft,
                    m2JointBodies* b, const m2JointPass* pass);
 void m2WarmStartLimits(const m2JointConstraint* c, const m2JointRow* row, m2JointBodies* b);

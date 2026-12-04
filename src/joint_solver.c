@@ -86,6 +86,10 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
                   ? m2MakeSoft(joints->jointHertz[j], joints->jointDamping[j], h)
                   : m2StiffJointSoftness(h);
     c->spring = c->soft;
+    c->softLimit = joints->jointLimitHertz[j] > 0.0f;
+    c->limitSoft = c->softLimit
+                       ? m2MakeSoft(joints->jointLimitHertz[j], joints->jointLimitDamping[j], h)
+                       : c->soft;
     c->linearSpring = false;
     c->angularSpring = false;
     c->motorSpeed = joints->jointMotorSpeed[j];
@@ -243,10 +247,14 @@ float m2PoseAngle(const m2JointConstraint* c, const m2JointPose* pose)
 void m2SolveLimits(m2JointConstraint* c, const m2JointRow* row, float value, m2Softness soft,
                    m2JointBodies* b, const m2JointPass* pass)
 {
-    m2RowDrive lower = m2LimitDrive(soft, value - c->lower, pass->invH, pass->biased);
+    m2RowDrive lower = c->softLimit
+                           ? m2SoftLimitDrive(c->limitSoft, value - c->lower)
+                           : m2LimitDrive(soft, value - c->lower, pass->invH, pass->biased);
     m2SolveRow(row, b, lower, &c->lowerImpulse, 0.0f, M2_ROW_FREE);
     m2JointRow back = m2ScaleRow(*row, -1.0f);
-    m2RowDrive upper = m2LimitDrive(soft, c->upper - value, pass->invH, pass->biased);
+    m2RowDrive upper = c->softLimit
+                           ? m2SoftLimitDrive(c->limitSoft, c->upper - value)
+                           : m2LimitDrive(soft, c->upper - value, pass->invH, pass->biased);
     m2SolveRow(&back, b, upper, &c->upperImpulse, 0.0f, M2_ROW_FREE);
 }
 

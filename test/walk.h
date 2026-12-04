@@ -546,6 +546,8 @@ static void DoRandomOp(m2World* world)
             jd.enableLimit = Pick(2) == 0;
             jd.lowerAngle = -0.1f - (float)Pick(10) * 0.05f;
             jd.upperAngle = 0.1f + (float)Pick(10) * 0.05f;
+            jd.limitHertz = jd.lowerAngle < -0.3f ? 3.0f : 0.0f; // no draw of its own
+            jd.limitDampingRatio = 0.4f;
             made = NewRevoluteJoint(world, &jd);
         }
         else if (type == 2)
@@ -563,6 +565,8 @@ static void DoRandomOp(m2World* world)
             jd.enableSpring = Pick(2) == 0;
             jd.springHertz = (float)Pick(8);
             jd.springDampingRatio = (float)Pick(3) * 0.5f;
+            jd.limitHertz = jd.upperTranslation > 1.0f ? 4.0f : 0.0f; // no draw of its own
+            jd.limitDampingRatio = jd.springDampingRatio;
             made = NewPrismaticJoint(world, &jd);
         }
         else if (type == 3)

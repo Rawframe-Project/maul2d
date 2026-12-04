@@ -215,7 +215,7 @@ M2_PIN_AT(m2DistanceJointDef, userData, 56);
 M2_PIN_AT(m2DistanceJointDef, enableConnectedCollision, 64);
 M2_PIN_AT(m2DistanceJointDef, internalValue, 68);
 
-M2_PIN_SIZE(m2RevoluteJointDef, 88);
+M2_PIN_SIZE(m2RevoluteJointDef, 96);
 M2_PIN_AT(m2RevoluteJointDef, bodyIdA, 0);
 M2_PIN_AT(m2RevoluteJointDef, bodyIdB, 8);
 M2_PIN_AT(m2RevoluteJointDef, localAnchorA, 16);
@@ -234,8 +234,10 @@ M2_PIN_AT(m2RevoluteJointDef, upperAngle, 68);
 M2_PIN_AT(m2RevoluteJointDef, userData, 72);
 M2_PIN_AT(m2RevoluteJointDef, enableConnectedCollision, 80);
 M2_PIN_AT(m2RevoluteJointDef, internalValue, 84);
+M2_PIN_AT(m2RevoluteJointDef, limitHertz, 88);
+M2_PIN_AT(m2RevoluteJointDef, limitDampingRatio, 92);
 
-M2_PIN_SIZE(m2PrismaticJointDef, 104);
+M2_PIN_SIZE(m2PrismaticJointDef, 112);
 M2_PIN_AT(m2PrismaticJointDef, bodyIdA, 0);
 M2_PIN_AT(m2PrismaticJointDef, bodyIdB, 8);
 M2_PIN_AT(m2PrismaticJointDef, localAnchorA, 16);
@@ -255,6 +257,8 @@ M2_PIN_AT(m2PrismaticJointDef, internalValue, 84);
 M2_PIN_AT(m2PrismaticJointDef, enableSpring, 88);
 M2_PIN_AT(m2PrismaticJointDef, springHertz, 92);
 M2_PIN_AT(m2PrismaticJointDef, springDampingRatio, 96);
+M2_PIN_AT(m2PrismaticJointDef, limitHertz, 100);
+M2_PIN_AT(m2PrismaticJointDef, limitDampingRatio, 104);
 
 M2_PIN_SIZE(m2WeldJointDef, 64);
 M2_PIN_AT(m2WeldJointDef, bodyIdA, 0);
@@ -269,7 +273,7 @@ M2_PIN_AT(m2WeldJointDef, userData, 48);
 M2_PIN_AT(m2WeldJointDef, enableConnectedCollision, 56);
 M2_PIN_AT(m2WeldJointDef, internalValue, 60);
 
-M2_PIN_SIZE(m2WheelJointDef, 96);
+M2_PIN_SIZE(m2WheelJointDef, 104);
 M2_PIN_AT(m2WheelJointDef, bodyIdA, 0);
 M2_PIN_AT(m2WheelJointDef, bodyIdB, 8);
 M2_PIN_AT(m2WheelJointDef, localAnchorA, 16);
@@ -287,6 +291,8 @@ M2_PIN_AT(m2WheelJointDef, upperTranslation, 72);
 M2_PIN_AT(m2WheelJointDef, userData, 80);
 M2_PIN_AT(m2WheelJointDef, enableConnectedCollision, 88);
 M2_PIN_AT(m2WheelJointDef, internalValue, 92);
+M2_PIN_AT(m2WheelJointDef, limitHertz, 96);
+M2_PIN_AT(m2WheelJointDef, limitDampingRatio, 100);
 
 M2_PIN_SIZE(m2FilterJointDef, 32);
 M2_PIN_AT(m2FilterJointDef, bodyIdA, 0);
@@ -523,21 +529,21 @@ M2_PIN_SIZE(m2OpCreateDistanceJoint, 80);
 M2_PIN_AT(m2OpCreateDistanceJoint, def, 0);
 M2_PIN_AT(m2OpCreateDistanceJoint, expected, 72);
 
-M2_PIN_SIZE(m2OpCreateRevoluteJoint, 96);
+M2_PIN_SIZE(m2OpCreateRevoluteJoint, 104);
 M2_PIN_AT(m2OpCreateRevoluteJoint, def, 0);
-M2_PIN_AT(m2OpCreateRevoluteJoint, expected, 88);
+M2_PIN_AT(m2OpCreateRevoluteJoint, expected, 96);
 
-M2_PIN_SIZE(m2OpCreatePrismaticJoint, 112);
+M2_PIN_SIZE(m2OpCreatePrismaticJoint, 120);
 M2_PIN_AT(m2OpCreatePrismaticJoint, def, 0);
-M2_PIN_AT(m2OpCreatePrismaticJoint, expected, 104);
+M2_PIN_AT(m2OpCreatePrismaticJoint, expected, 112);
 
 M2_PIN_SIZE(m2OpCreateWeldJoint, 72);
 M2_PIN_AT(m2OpCreateWeldJoint, def, 0);
 M2_PIN_AT(m2OpCreateWeldJoint, expected, 64);
 
-M2_PIN_SIZE(m2OpCreateWheelJoint, 104);
+M2_PIN_SIZE(m2OpCreateWheelJoint, 112);
 M2_PIN_AT(m2OpCreateWheelJoint, def, 0);
-M2_PIN_AT(m2OpCreateWheelJoint, expected, 96);
+M2_PIN_AT(m2OpCreateWheelJoint, expected, 104);
 
 M2_PIN_SIZE(m2OpCreateFilterJoint, 40);
 M2_PIN_AT(m2OpCreateFilterJoint, def, 0);

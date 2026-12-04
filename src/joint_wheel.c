@@ -44,6 +44,8 @@ static m2Result DefCheck(const m2WheelJointDef* def)
     result = m2BothChecks(result, m2CheckMaxForce(def->maxMotorEffort));
     result = m2BothChecks(result, m2CheckReach(def->lowerTranslation));
     result = m2BothChecks(result, m2CheckReach(def->upperTranslation));
+    result = m2BothChecks(result, m2CheckRate(def->limitHertz));
+    result = m2BothChecks(result, m2CheckCoefficient(def->limitDampingRatio));
     return m2BothChecks(result, m2CheckValid(!(def->lowerTranslation > def->upperTranslation)));
 }
 
@@ -69,6 +71,8 @@ static void RecordWheelJointDef(m2WheelJointDef* out, const m2WheelJointDef* def
     out->userData = def->userData;
     out->enableConnectedCollision = def->enableConnectedCollision;
     out->internalValue = def->internalValue;
+    out->limitHertz = def->limitHertz;
+    out->limitDampingRatio = def->limitDampingRatio;
 }
 
 static M2_NOINLINE m2Result CreateWheelJointWorker(m2World* world, const m2WheelJointDef* def,
@@ -130,6 +134,8 @@ static M2_NOINLINE m2Result CreateWheelJointWorker(m2World* world, const m2Wheel
     world->joints.jointMaxMotor[index] = def->maxMotorEffort;
     world->joints.jointLower[index] = def->lowerTranslation;
     world->joints.jointUpper[index] = def->upperTranslation;
+    world->joints.jointLimitHertz[index] = def->limitHertz;
+    world->joints.jointLimitDamping[index] = def->limitDampingRatio;
     world->joints.jointLocalAxisA[index] =
         (m2Vec2){def->localAxisA.x / axisLength, def->localAxisA.y / axisLength};
     if (world->recorder.journalActive != 0)

@@ -44,7 +44,7 @@ Five scenes pin simulation results. maul3d uses the same names for the scenes th
 
 | Name | What it runs | Extra check |
 |---|---|---|
-| `STACK` | A settling pyramid, a revolute chain, a sprung two-wheeler on wheel joints, a prismatic elevator and a welded beam, far from the origin. | A four-worker twin must match the serial run. |
+| `STACK` | A settling pyramid, a revolute chain, a sprung two-wheeler on wheel joints, a prismatic elevator that rides into its soft upper limit, and a welded beam, far from the origin. | A four-worker twin must match the serial run. |
 | `CONTACTS` | Bullets against a thin wall, a one-way chain floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a conveyor, and a ball with rolling resistance. | The contact and sensor event streams are hashed with the world state. |
 | `FLUID` | Water in a basin, a tensile droplet, a spring-and-triad jelly, a buoyancy volume with a floating and a sinking crate, and wind. | A four-worker twin must match the serial run. |
 | `ROLLBACK` | The stack and the fluid in one world: snapshot, a divergent future, restore. | The hash sequence must repeat, and a re-snapshot must be byte-equal. |

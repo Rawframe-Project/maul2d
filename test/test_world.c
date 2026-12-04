@@ -880,6 +880,8 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             jd.maxMotorEffort = m2Joint_GetMaxMotorEffort(source, id);
             jd.enableLimit = m2Joint_IsLimitEnabled(source, id);
             m2Joint_GetLimits(source, id, &jd.lowerAngle, &jd.upperAngle);
+            jd.limitHertz = m2Joint_GetLimitHertz(source, id);
+            jd.limitDampingRatio = m2Joint_GetLimitDampingRatio(source, id);
             jd.enableConnectedCollision = m2Joint_IsConnectedCollisionEnabled(source, id);
             made = NewRevoluteJoint(mirror, &jd);
         }
@@ -898,6 +900,8 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             jd.maxMotorEffort = m2Joint_GetMaxMotorEffort(source, id);
             jd.enableLimit = m2Joint_IsLimitEnabled(source, id);
             m2Joint_GetLimits(source, id, &jd.lowerTranslation, &jd.upperTranslation);
+            jd.limitHertz = m2Joint_GetLimitHertz(source, id);
+            jd.limitDampingRatio = m2Joint_GetLimitDampingRatio(source, id);
             jd.enableConnectedCollision = m2Joint_IsConnectedCollisionEnabled(source, id);
             made = NewPrismaticJoint(mirror, &jd);
         }
@@ -931,6 +935,8 @@ static m2World* MirrorWorld(m2World* source, const m2WorldDef* def)
             jd.maxMotorEffort = m2Joint_GetMaxMotorEffort(source, id);
             jd.enableLimit = m2Joint_IsLimitEnabled(source, id);
             m2Joint_GetLimits(source, id, &jd.lowerTranslation, &jd.upperTranslation);
+            jd.limitHertz = m2Joint_GetLimitHertz(source, id);
+            jd.limitDampingRatio = m2Joint_GetLimitDampingRatio(source, id);
             jd.enableConnectedCollision = m2Joint_IsConnectedCollisionEnabled(source, id);
             made = NewWheelJoint(mirror, &jd);
         }
@@ -1115,6 +1121,8 @@ static void TestMirrorRebuild(void)
     whj.enableLimit = true;
     whj.lowerTranslation = -0.3f;
     whj.upperTranslation = 0.3f;
+    whj.limitHertz = 8.0f;
+    whj.limitDampingRatio = 0.6f;
     whj.enableConnectedCollision = true;
     NewWheelJoint(world, &whj);
 
@@ -2453,6 +2461,8 @@ static void SweepJointWriters(Sweep* sw)
     M2_SWEEP_VOID(m2Joint_EnableMotor(w, hinge, true));
     M2_SWEEP_VOID(m2Joint_EnableLimit(w, hinge, true));
     M2_SWEEP_VOID(m2Joint_SetLimits(w, hinge, -1.0f, 1.0f));
+    M2_SWEEP_VOID(m2Joint_SetLimitHertz(w, hinge, 2.0f));
+    M2_SWEEP_VOID(m2Joint_SetLimitDampingRatio(w, hinge, 0.5f));
     M2_SWEEP_VOID(m2Joint_SetBreakLimits(w, weld, 10.0f, 10.0f));
     M2_SWEEP_VOID(m2Joint_SetConstraintHertz(w, hinge, 30.0f));
     M2_SWEEP_VOID(m2Joint_SetConstraintDampingRatio(w, hinge, 1.0f));
@@ -2670,7 +2680,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     twin.control = true;
     uint64_t twinMisuse = m2World_GetCounters(twin.world).misuseCount;
     SweepWriters(&twin);
-    CHECK(twin.voidCalls == 71 && twin.statusCalls == 0,
+    CHECK(twin.voidCalls == 73 && twin.statusCalls == 0,
           "the control made every void call but the destroy");
     CHECK(m2World_GetCounters(twin.world).misuseCount == twinMisuse,
           "and the world accepted each one, counting no misuse");
@@ -2693,7 +2703,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     draw.drawAabbs = true;
     draw.context = &sw;
     m2World_Draw(sw.world, &draw);
-    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 72,
+    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 74,
           "the draw swept every writer");
     CHECK(sw.busy == sw.statusCalls, "every status writer said m2_errorBusy");
     CHECK(m2World_GetCounters(sw.world).misuseCount ==

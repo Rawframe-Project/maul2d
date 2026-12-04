@@ -160,7 +160,8 @@ static m2BodyId AddBox(m2World* world, double x, double y, float halfSize)
 }
 
 // STACK: a pyramid that settles and sleeps, a revolute chain, a sprung
-// two-wheeler on wheel joints, a prismatic elevator, a welded beam and a
+// two-wheeler on wheel joints, a prismatic elevator that rides into its
+// soft upper limit, a welded beam and a
 // crate swinging from the mouse that grips its corner, far from the
 // origin, where positions need their 64 bits.
 static void BuildStack(m2World* world)
@@ -230,6 +231,8 @@ static void BuildStack(m2World* world)
     pd.enableLimit = true;
     pd.lowerTranslation = 0.0f;
     pd.upperTranslation = 4.0f;
+    pd.limitHertz = 6.0f;
+    pd.limitDampingRatio = 0.5f;
     NewPrismaticJoint(world, &pd);
 
     m2BodyId post = AddStatic(world, ox + 30.0, 3.0, 0.2f, 0.2f);

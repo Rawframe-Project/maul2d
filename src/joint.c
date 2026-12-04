@@ -179,6 +179,8 @@ m2JointId m2FinishJoint(m2World* world, int32_t index, uint8_t type, int32_t bod
     world->joints.jointDamping[index] = damping;
     world->joints.jointHertz2[index] = 0.0f;
     world->joints.jointDamping2[index] = 0.0f;
+    world->joints.jointLimitHertz[index] = 0.0f;
+    world->joints.jointLimitDamping[index] = 0.0f;
     world->joints.jointImpulse[index] = (m2Vec2){0.0f, 0.0f};
     world->joints.jointFlags[index] = 0;
     world->joints.jointMotorSpeed[index] = 0.0f;
@@ -266,6 +268,10 @@ M2_NODISCARD static bool JointParamValid(uint8_t type, uint8_t param, float valu
         return motorAndLimits && (value == 0.0f || value == 1.0f);
     case m2_jointParamMotorSpeed:
         return motorAndLimits && m2ValidSpeed(value);
+    case m2_jointParamLimitHertz:
+        return motorAndLimits && m2ValidRate(value);
+    case m2_jointParamLimitDamping:
+        return motorAndLimits && m2ValidCoefficient(value);
     case m2_jointParamLower:
     case m2_jointParamUpper:
         // An angle on a revolute joint, a translation on the others.
@@ -340,33 +346,57 @@ static void DropDistanceImpulses(m2Joints* j, int32_t index)
     j->jointUpperImpulse[index] = 0.0f;
 }
 
+// Writes one validated motor or limit parameter; false for any other.
+M2_NODISCARD static bool ApplyMotorOrLimitParam(m2Joints* j, int32_t index, uint8_t param,
+                                                float value)
+{
+    switch (param)
+    {
+    case m2_jointParamMotorSpeed:
+        j->jointMotorSpeed[index] = value;
+        return true;
+    case m2_jointParamMaxMotor:
+        j->jointMaxMotor[index] = value;
+        return true;
+    case m2_jointParamMotorMaxForce:
+        j->jointLength[index] = value; // the motor joint's force budget
+        return true;
+    case m2_jointParamEnableMotor:
+        j->jointFlags[index] = value != 0.0f ? (j->jointFlags[index] | M2_JOINT_MOTOR)
+                                             : (j->jointFlags[index] & ~M2_JOINT_MOTOR);
+        return true;
+    case m2_jointParamEnableLimit:
+        j->jointFlags[index] = value != 0.0f ? (j->jointFlags[index] | M2_JOINT_LIMIT)
+                                             : (j->jointFlags[index] & ~M2_JOINT_LIMIT);
+        return true;
+    case m2_jointParamLower:
+        j->jointLower[index] = value;
+        return true;
+    case m2_jointParamUpper:
+        j->jointUpper[index] = value;
+        return true;
+    case m2_jointParamLimitHertz:
+        j->jointLimitHertz[index] = value;
+        return true;
+    case m2_jointParamLimitDamping:
+        j->jointLimitDamping[index] = value;
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Writes one validated parameter; distance and pulley retargets drop
 // the joint's accumulated impulses.
 static void ApplyJointParam(m2World* world, int32_t index, uint8_t param, float value)
 {
     m2Joints* j = &world->joints;
+    if (ApplyMotorOrLimitParam(j, index, param, value))
+    {
+        return;
+    }
     switch (param)
     {
-    case m2_jointParamMotorSpeed:
-        j->jointMotorSpeed[index] = value;
-        break;
-    case m2_jointParamMaxMotor:
-        j->jointMaxMotor[index] = value;
-        break;
-    case m2_jointParamMotorMaxForce:
-        j->jointLength[index] = value; // the motor joint's force budget
-        break;
-    case m2_jointParamEnableMotor:
-        j->jointFlags[index] = value != 0.0f ? (j->jointFlags[index] | M2_JOINT_MOTOR)
-                                             : (j->jointFlags[index] & ~M2_JOINT_MOTOR);
-        break;
-    case m2_jointParamEnableLimit:
-        j->jointFlags[index] = value != 0.0f ? (j->jointFlags[index] | M2_JOINT_LIMIT)
-                                             : (j->jointFlags[index] & ~M2_JOINT_LIMIT);
-        break;
-    case m2_jointParamLower:
-        j->jointLower[index] = value;
-        break;
     case m2_jointParamBreakForce:
         j->jointBreakForce[index] = value;
         break;
@@ -411,9 +441,6 @@ static void ApplyJointParam(m2World* world, int32_t index, uint8_t param, float 
             m2PulleyLiveLength(world, index, 0) + value * m2PulleyLiveLength(world, index, 1);
         j->jointLength[index] = value;
         j->jointImpulse[index] = (m2Vec2){0.0f, 0.0f};
-        break;
-    case m2_jointParamUpper:
-        j->jointUpper[index] = value;
         break;
     case m2_jointParamEnableSpring:
     case m2_jointParamConnectedCollision:
@@ -626,6 +653,30 @@ void m2Joint_SetSpringDampingRatio(m2World* world, m2JointId jointId, float damp
 {
     uint64_t env = m2FloatEnvEnter();
     JointSetTuningWorker(world, jointId, m2_tuneSpring, true, dampingRatio);
+    m2FloatEnvLeave(env);
+}
+
+static M2_NOINLINE void JointSetLimitSpringWorker(m2World* world, m2JointId jointId, uint8_t param,
+                                                  float value)
+{
+    if (m2CheckWriter(world) != m2_success)
+    {
+        return;
+    }
+    (void)m2SetJointParamInternal(world, jointId, param, value);
+}
+
+void m2Joint_SetLimitHertz(m2World* world, m2JointId jointId, float hertz)
+{
+    uint64_t env = m2FloatEnvEnter();
+    JointSetLimitSpringWorker(world, jointId, m2_jointParamLimitHertz, hertz);
+    m2FloatEnvLeave(env);
+}
+
+void m2Joint_SetLimitDampingRatio(m2World* world, m2JointId jointId, float dampingRatio)
+{
+    uint64_t env = m2FloatEnvEnter();
+    JointSetLimitSpringWorker(world, jointId, m2_jointParamLimitDamping, dampingRatio);
     m2FloatEnvLeave(env);
 }
 

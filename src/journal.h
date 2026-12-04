@@ -139,6 +139,8 @@ enum
     m2_jointParamEnableSpring = 17,       // distance and wheel; resets the spring's impulses
     m2_jointParamConnectedCollision = 18, // every kind but the filter joint
     m2_jointParamMotorMaxForce = 19,      // motor only
+    m2_jointParamLimitHertz = 20,         // revolute, prismatic, wheel
+    m2_jointParamLimitDamping = 21,
     m2_jointParamCount
 };
 
