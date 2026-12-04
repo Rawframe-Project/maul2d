@@ -193,6 +193,18 @@ static inline m2RowDrive m2LimitDrive(m2Softness soft, float C, float invH, bool
     return C > 0.0f ? m2RigidDrive(C * invH) : m2HeldDrive(soft, C, biased);
 }
 
+// A soft limit: a spring that only pushes, in every pass, while the
+// limit is passed (C <= 0); while open it lets go of what it holds.
+static inline m2RowDrive m2SoftLimitDrive(m2Softness soft, float C)
+{
+    if (C > 0.0f)
+    {
+        m2RowDrive open = {0.0f, 0.0f, 1.0f};
+        return open;
+    }
+    return m2SpringDrive(soft, m2MaxF(C, -M2_LIMIT_GAP_MAX));
+}
+
 // Relative angle of B against A from their rotations, through the
 // engine's own deterministic atan2.
 float m2RelativeJointAngle(m2Rot qA, m2Rot qB);

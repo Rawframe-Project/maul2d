@@ -124,6 +124,8 @@ typedef struct m2Joints
     float* jointDamping;
     float* jointHertz2; // weld: angular row (linear rides jointHertz)
     float* jointDamping2;
+    float* jointLimitHertz; // revolute, prismatic, wheel: 0 = rigid limits
+    float* jointLimitDamping;
     m2Vec2* jointImpulse; // distance uses .x only
     uint8_t* jointFlags;  // bit0 enableMotor, bit1 enableLimit, bit2 enableSpring
     float* jointMotorSpeed;

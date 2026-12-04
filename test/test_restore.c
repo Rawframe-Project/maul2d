@@ -906,6 +906,10 @@ static void TestImpulseAndChannelBounds(const Scene* scene)
     ExpectUpper(scene, (Bound){"damping ratio", &w->joints.jointDamping, 0, M2_COEFFICIENT_LIMIT});
     ExpectUpper(scene, (Bound){"spring hertz", &w->joints.jointHertz2, 0, M2_RATE_LIMIT});
     ExpectLower(scene, (Bound){"spring damping", &w->joints.jointDamping2, 0, 0.0f});
+    ExpectUpper(scene, (Bound){"limit hertz", &w->joints.jointLimitHertz, 0, M2_RATE_LIMIT});
+    ExpectLower(scene, (Bound){"limit hertz", &w->joints.jointLimitHertz, 0, 0.0f});
+    ExpectUpper(scene,
+                (Bound){"limit damping", &w->joints.jointLimitDamping, 0, M2_COEFFICIENT_LIMIT});
     ExpectLower(scene, (Bound){"motor speed", &w->joints.jointMotorSpeed, 0, -M2_SPEED_LIMIT});
     ExpectUpper(scene, (Bound){"max motor", &w->joints.jointMaxMotor, 0, M2_FORCE_LIMIT});
     ExpectLower(scene, (Bound){"max motor", &w->joints.jointMaxMotor, 0, 0.0f});

@@ -41,6 +41,8 @@ static m2Result DefCheck(const m2RevoluteJointDef* def)
     result = m2BothChecks(result, m2CheckMaxForce(def->maxMotorEffort));
     result = m2BothChecks(result, m2CheckAngle(def->lowerAngle));
     result = m2BothChecks(result, m2CheckAngle(def->upperAngle));
+    result = m2BothChecks(result, m2CheckRate(def->limitHertz));
+    result = m2BothChecks(result, m2CheckCoefficient(def->limitDampingRatio));
     return m2BothChecks(result, m2CheckValid(!(def->lowerAngle > def->upperAngle)));
 }
 
@@ -67,6 +69,8 @@ static void RecordRevoluteJointDef(m2RevoluteJointDef* out, const m2RevoluteJoin
     out->userData = def->userData;
     out->enableConnectedCollision = def->enableConnectedCollision;
     out->internalValue = def->internalValue;
+    out->limitHertz = def->limitHertz;
+    out->limitDampingRatio = def->limitDampingRatio;
 }
 
 static M2_NOINLINE m2Result CreateRevoluteJointWorker(m2World* world, const m2RevoluteJointDef* def,
@@ -122,6 +126,8 @@ static M2_NOINLINE m2Result CreateRevoluteJointWorker(m2World* world, const m2Re
     world->joints.jointMaxMotor[index] = def->maxMotorEffort;
     world->joints.jointLower[index] = def->lowerAngle;
     world->joints.jointUpper[index] = def->upperAngle;
+    world->joints.jointLimitHertz[index] = def->limitHertz;
+    world->joints.jointLimitDamping[index] = def->limitDampingRatio;
     world->joints.jointRefAngle[index] =
         m2RelativeJointAngle(world->bodies.transforms[bodyA].q, world->bodies.transforms[bodyB].q);
     world->joints.jointHertz2[index] = def->springHertz;

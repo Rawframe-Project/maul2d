@@ -187,6 +187,22 @@ static float GetSpringDampingRatio(const Channel* c)
 {
     return m2Joint_GetSpringDampingRatio(c->world, c->joint);
 }
+static void SetLimitHertz(const Channel* c, float v)
+{
+    m2Joint_SetLimitHertz(c->world, c->joint, v);
+}
+static float GetLimitHertz(const Channel* c)
+{
+    return m2Joint_GetLimitHertz(c->world, c->joint);
+}
+static void SetLimitDampingRatio(const Channel* c, float v)
+{
+    m2Joint_SetLimitDampingRatio(c->world, c->joint, v);
+}
+static float GetLimitDampingRatio(const Channel* c)
+{
+    return m2Joint_GetLimitDampingRatio(c->world, c->joint);
+}
 static void SetUpperLimit(const Channel* c, float v)
 {
     m2Joint_SetLimits(c->world, c->joint, 0.0f, v);
@@ -368,6 +384,12 @@ static void TestJointEdges(void)
     c.set = SetSpringDampingRatio;
     c.get = GetSpringDampingRatio;
     ExpectEdge(&c, M2_COEFFICIENT_LIMIT, "spring damping ratio");
+    c.set = SetLimitHertz;
+    c.get = GetLimitHertz;
+    ExpectEdge(&c, M2_RATE_LIMIT, "limit hertz");
+    c.set = SetLimitDampingRatio;
+    c.get = GetLimitDampingRatio;
+    ExpectEdge(&c, M2_COEFFICIENT_LIMIT, "limit damping ratio");
     c.set = SetUpperLimit;
     c.get = GetUpperLimit;
     ExpectEdge(&c, M2_ANGLE_LIMIT, "revolute upper angle");

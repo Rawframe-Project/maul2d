@@ -985,6 +985,8 @@ static void FilledRevoluteJointDef(m2RevoluteJointDef* to, const m2RevoluteJoint
     to->userData = from->userData;
     to->enableConnectedCollision = from->enableConnectedCollision;
     to->internalValue = from->internalValue;
+    to->limitHertz = from->limitHertz;
+    to->limitDampingRatio = from->limitDampingRatio;
 }
 
 static void FilledPrismaticJointDef(m2PrismaticJointDef* to, const m2PrismaticJointDef* from,
@@ -1010,6 +1012,8 @@ static void FilledPrismaticJointDef(m2PrismaticJointDef* to, const m2PrismaticJo
     to->enableSpring = from->enableSpring;
     to->springHertz = from->springHertz;
     to->springDampingRatio = from->springDampingRatio;
+    to->limitHertz = from->limitHertz;
+    to->limitDampingRatio = from->limitDampingRatio;
 }
 
 static void FilledWeldJointDef(m2WeldJointDef* to, const m2WeldJointDef* from, uint8_t fill)
@@ -1048,6 +1052,8 @@ static void FilledWheelJointDef(m2WheelJointDef* to, const m2WheelJointDef* from
     to->userData = from->userData;
     to->enableConnectedCollision = from->enableConnectedCollision;
     to->internalValue = from->internalValue;
+    to->limitHertz = from->limitHertz;
+    to->limitDampingRatio = from->limitDampingRatio;
 }
 
 static void FilledFilterJointDef(m2FilterJointDef* to, const m2FilterJointDef* from, uint8_t fill)

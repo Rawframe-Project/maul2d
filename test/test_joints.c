@@ -494,6 +494,146 @@ static void TestRevoluteLimit(void)
     m2DestroyWorld(world);
 }
 
+// A soft limit: the rod of TestRevoluteLimit on a hinge whose limits
+// spring at 2 Hz swings past its lower limit, as the rigid one never
+// does, and the spring pushes it back to rest a little past the end,
+// where it carries the rod's weight; set rigid again, the limit lifts it
+// to the end. The spring reads back, and refuses another joint kind and
+// a value out of range.
+static float SwingOnLimit(m2World* world, m2BodyId rod, float* deepest)
+{
+    *deepest = 0.0f;
+    for (int32_t i = 0; i < 400; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        float angle = BodyAngle(world, rod);
+        *deepest = angle < *deepest ? angle : *deepest;
+    }
+    return BodyAngle(world, rod);
+}
+
+static void TestSoftRevoluteLimit(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    def.jointCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef ad = m2DefaultBodyDef();
+    ad.position = (m2Pos2){0.0, 5.0};
+    m2BodyId pivot = NewBody(world, &ad);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.6, 5.0};
+    m2BodyId rod = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon bar = m2MakeBox(0.6f, 0.05f);
+    NewPolygonShape(world, rod, &sd, &bar);
+
+    m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+    CHECK(jd.limitHertz == 0.0f && jd.limitDampingRatio == 0.0f, "limits are rigid by default");
+    jd.bodyIdA = pivot;
+    jd.bodyIdB = rod;
+    jd.localAnchorB = (m2Vec2){-0.6f, 0.0f};
+    jd.enableLimit = true;
+    jd.lowerAngle = -0.5f;
+    jd.upperAngle = 0.5f;
+    jd.limitHertz = 2.0f;
+    jd.limitDampingRatio = 0.2f;
+    m2JointId hinge = NewRevoluteJoint(world, &jd);
+    CHECK(m2Joint_GetLimitHertz(world, hinge) == 2.0f &&
+              m2Joint_GetLimitDampingRatio(world, hinge) == 0.2f,
+          "the def's limit spring reads back");
+
+    // The spring's frequency is of the joint's own angular mass, the rod's
+    // inertia about its center, 0.0144 kg m^2: 2 Hz is a stiffness of
+    // 2.27 N m per radian. The rod's weight, 0.706 N m times the cosine of
+    // its angle, then rests it near -0.73, 0.23 rad past the end.
+    float deepest = 0.0f;
+    float rest = SwingOnLimit(world, rod, &deepest);
+    if (!(deepest < -0.8f && rest > deepest + 0.1f && rest > -0.78f && rest < -0.68f))
+    {
+        printf("  soft limit: deepest %.4f, rest %.4f\n", (double)deepest, (double)rest);
+    }
+    CHECK(deepest < -0.8f, "a soft limit lets the rod swing past its end");
+    CHECK(rest > deepest + 0.1f, "and springs it back");
+    CHECK(rest > -0.78f && rest < -0.68f, "to rest where the spring holds the rod's weight");
+
+    m2Joint_SetLimitHertz(world, hinge, 0.0f);
+    rest = SwingOnLimit(world, rod, &deepest);
+    CHECK(rest > -0.55f && rest < -0.45f, "set rigid again, the limit holds the rod at its end");
+
+    m2WeldJointDef wd = m2DefaultWeldJointDef();
+    wd.bodyIdA = pivot;
+    wd.bodyIdB = rod;
+    wd.localAnchorB = (m2Vec2){-0.6f, 0.0f};
+    m2JointId weld = NewWeldJoint(world, &wd);
+    uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    m2Joint_SetLimitHertz(world, weld, 1.0f);
+    m2Joint_SetLimitHertz(world, hinge, -1.0f);
+    m2Joint_SetLimitDampingRatio(world, hinge, NAN);
+    CHECK(m2Joint_GetLimitHertz(world, weld) == 0.0f &&
+              m2World_GetCounters(world).misuseCount == misuse + 4 &&
+              m2Joint_GetLimitHertz(world, hinge) == 0.0f &&
+              m2Joint_GetLimitDampingRatio(world, hinge) == 0.2f,
+          "another kind or a value out of range changes nothing and counts one misuse each");
+    m2Joint_SetLimitDampingRatio(world, hinge, 0.7f);
+    CHECK(m2Joint_GetLimitDampingRatio(world, hinge) == 0.7f, "the set damping reads back");
+
+    jd.limitHertz = -2.0f;
+    m2JointId refused = m2_nullJointId;
+    CHECK(m2CreateRevoluteJoint(world, &jd, &refused) == m2_errorInvalid && refused.index1 == 0,
+          "a def with a negative limit spring is refused");
+    m2DestroyWorld(world);
+}
+
+// The soft limit of a slider: a block dropped on a vertical prismatic
+// joint whose lower limit springs falls past it and comes back.
+static void TestSoftPrismaticLimit(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    def.jointCapacity = 2;
+    m2World* world = NewWorld(&def);
+    m2BodyDef ad = m2DefaultBodyDef();
+    m2BodyId ground = NewBody(world, &ad);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 2.0};
+    bd.linearVelocity = (m2Vec2){0.0f, -4.0f};
+    m2BodyId block = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.25f, 0.25f);
+    NewPolygonShape(world, block, &sd, &box);
+    m2PrismaticJointDef pd = m2DefaultPrismaticJointDef();
+    pd.bodyIdA = ground;
+    pd.bodyIdB = block;
+    pd.localAnchorA = (m2Vec2){0.0f, 2.0f};
+    pd.localAxisA = (m2Vec2){0.0f, 1.0f};
+    pd.enableLimit = true;
+    pd.lowerTranslation = -1.0f;
+    pd.upperTranslation = 1.0f;
+    pd.limitHertz = 3.0f;
+    pd.limitDampingRatio = 0.3f;
+    NewPrismaticJoint(world, &pd);
+    double lowest = 2.0;
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        double y = m2Body_GetPosition(world, block).y;
+        lowest = y < lowest ? y : lowest;
+    }
+    double rest = m2Body_GetPosition(world, block).y;
+    if (!(lowest < 0.95 && rest > lowest + 0.02 && rest > 0.9))
+    {
+        printf("  soft slider: lowest %.4f, rest %.4f\n", lowest, rest);
+    }
+    CHECK(lowest < 0.95, "a soft slider limit lets the block fall past it");
+    CHECK(rest > lowest + 0.02 && rest > 0.9, "and pushes it back to rest near the end");
+    m2DestroyWorld(world);
+}
+
 static void TestPrismaticSlider(void)
 {
     // Gravity elevator: the axis lock kills sideways drift and spin,
@@ -3563,6 +3703,8 @@ static void TestJointReadersCheckTheKind(void)
 
 int main(void)
 {
+    TestSoftRevoluteLimit();
+    TestSoftPrismaticLimit();
     TestJointReadersCheckTheKind();
     TestJointCreatesAtCapacity();
     TestJointArgumentRefusals();
