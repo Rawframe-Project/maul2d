@@ -215,8 +215,8 @@ extern "C"
     /// the bullet's center of mass from its solid side to more than 5 mm
     /// behind it, so a bullet slides over a chain's seams. A dynamic body
     /// that is not a bullet sweeps too, once a step, against static shapes
-    /// only, when the step moves it more than half its thinnest width, and
-    /// by the same rules. A stale id counts one misuse. Journaled.
+    /// only, when the step moves it more than a quarter of its thinnest
+    /// width, and by the same rules. A stale id counts one misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

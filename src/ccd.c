@@ -458,15 +458,16 @@ void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
 }
 
 // Fast bodies: once per step, after the solve, every dynamic body that is
-// not a bullet and moved more than half its thinnest extent sweeps from
-// where the step began against the static shapes, as in Box2D v3, and
-// stops where it would pass into one. Shapes and their rotation sweep as
-// they are, by conservative advancement over the pose at each fraction.
-// A shape the body already touches where the step began is decided as a
-// bullet's is: with a contact, the body slides along it unless the step
-// takes it deeper than the target; without one, the body stays where the
-// step began. A body writes only its own pose and the static shapes do
-// not move, so bodies sweep in any order, on any thread.
+// not a bullet and moved more than a quarter of its thinnest width (half
+// its thinnest extent) sweeps from where the step began against the
+// static shapes, as in Box2D v3, and stops where it would pass into one.
+// Shapes and their rotation sweep as they are, by conservative
+// advancement over the pose at each fraction. A shape the body already
+// touches where the step began is decided as a bullet's is: with a
+// contact, the body slides along it unless the step takes it deeper than
+// the target; without one, the body stays where the step began. A body
+// writes only its own pose and the static shapes do not move, so bodies
+// sweep in any order, on any thread.
 
 #define M2_FAST_FRACTION 0.5f // of the thinnest extent, the move that sweeps
 
