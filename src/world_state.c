@@ -407,6 +407,8 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(contacts.manifoldScratch, m2Manifold, pair, 0, 0),
     M2_STATE_ARRAY(solver.deltaPositions, m2Vec2, body, 1, 0),
     M2_STATE_ARRAY(solver.deltaRotations, m2Rot, body, 1, 0),
+    M2_STATE_ARRAY(solver.movingBodies, int32_t, body, 0, 0),
+    M2_STATE_ARRAY(solver.bodyKicks, m2BodyKick, body, 0, 0),
     M2_STATE_BYTES(particles.particleProxies, 16, particle, M2_STATE_PARTICLES),
     M2_STATE_BYTES(particles.particleProxiesTmp, 16, particle, M2_STATE_PARTICLES),
     M2_STATE_BYTES(solver.constraintScratch, 1, constraintBytes, 0),
