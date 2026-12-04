@@ -165,10 +165,12 @@ int32_t m2SelectContacts(m2World* world, m2ContactConstraint* constraints)
         c->bodyA = world->shapes.shapeBody[shapeA];
         c->bodyB = world->shapes.shapeBody[shapeB];
         PairMasses(world, c);
-        if (c->invMassA + c->invMassB == 0.0f && c->invIA + c->invIB == 0.0f)
-        {
-            continue; // dominance left nothing to move
-        }
+        // A solving pair has a dynamic body. Its int8 dominance ranks below
+        // the 128 of a static or kinematic body, and the lower side keeps
+        // its mass, so a dynamic body always does, and a dynamic body's
+        // inverse mass is positive: the contact always has something to
+        // move.
+        M2_ASSERT(c->invMassA + c->invMassB > 0.0f);
         c->pointCount = manifold->pointCount;
         count += 1;
     }
