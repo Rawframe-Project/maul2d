@@ -305,12 +305,24 @@ typedef struct m2Contacts
     m2Manifold* manifoldScratch; // step-transient
 } m2Contacts;
 
+// A dynamic body's velocity change for each substep, the same in every
+// substep of a step: forces and gravity, and the damping factors.
+typedef struct m2BodyKick
+{
+    m2Vec2 linear;        // h (F / m + s g)
+    float angular;        // h T / I
+    float linearDamping;  // 1 / (1 + h d)
+    float angularDamping; // 1 / (1 + h d)
+} m2BodyKick;
+
 // Solver scratch: step-transient, zeroed at prepare, plus the last
 // step's coloring diagnostics.
 typedef struct m2SolverScratch
 {
     m2Vec2* deltaPositions; // f32 position deltas within the step
     m2Rot* deltaRotations;
+    int32_t* movingBodies;     // the bodies the integrator moves, ascending (step-transient)
+    m2BodyKick* bodyKicks;     // per moving body, by its place in movingBodies (step-transient)
     void* constraintScratch;   // m2ContactConstraint[pairCapacity]
     void* contactBlocks;       // wide SoA blocks (step-transient)
     int32_t* islandParent;     // union-find scratch (step-transient)

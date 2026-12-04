@@ -56,35 +56,43 @@ static void HoldLockedAxes(m2World* world, int32_t i)
 // Forces, gravity and damping for one substep. Damping is implicit,
 // v' = v / (1 + h d), so it can never reverse a velocity however large
 // h d grows; the forces add on top: v' = h (F / m + s g) + v / (1 + h d),
-// held within M2_SPEED_LIMIT. The first substep also starts the deltas,
-// which measure motion since the step began.
+// held within M2_SPEED_LIMIT. Neither part changes within a step, so the
+// first substep works them out for the rest. The bodies are the moving
+// ones, in places [begin, end) of the list.
+static m2BodyKick BodyKick(const m2World* world, int32_t i, float h)
+{
+    m2BodyKick k;
+    k.linearDamping = 1.0f / (1.0f + h * world->bodies.linearDampings[i]);
+    k.angularDamping = 1.0f / (1.0f + h * world->bodies.angularDampings[i]);
+    k.linear.x = h * world->bodies.invMass[i] * world->bodies.forces[i].x +
+                 h * world->bodies.gravityScales[i] * world->gravity.x;
+    k.linear.y = h * world->bodies.invMass[i] * world->bodies.forces[i].y +
+                 h * world->bodies.gravityScales[i] * world->gravity.y;
+    k.angular = h * world->bodies.invInertia[i] * world->bodies.torques[i];
+    return k;
+}
+
 static void IntegrateVelocities(m2World* world, int32_t begin, int32_t end, float h, bool first)
 {
-    for (int32_t i = begin; i < end; ++i)
+    const int32_t* moving = world->solver.movingBodies;
+    for (int32_t place = begin; place < end; ++place)
     {
-        if (first)
-        {
-            world->solver.deltaPositions[i] = (m2Vec2){0.0f, 0.0f};
-            world->solver.deltaRotations[i] = (m2Rot){1.0f, 0.0f};
-        }
-        if (!Moving(world, i) || world->bodies.types[i] != (uint8_t)m2_dynamicBody)
+        int32_t i = moving[place];
+        if (world->bodies.types[i] != (uint8_t)m2_dynamicBody)
         {
             continue;
         }
-        float linDamp = 1.0f / (1.0f + h * world->bodies.linearDampings[i]);
-        float angDamp = 1.0f / (1.0f + h * world->bodies.angularDampings[i]);
-        float lvdx = h * world->bodies.invMass[i] * world->bodies.forces[i].x +
-                     h * world->bodies.gravityScales[i] * world->gravity.x;
-        float lvdy = h * world->bodies.invMass[i] * world->bodies.forces[i].y +
-                     h * world->bodies.gravityScales[i] * world->gravity.y;
-        world->bodies.linearVelocities[i].x =
-            m2SaturateF(lvdx + linDamp * world->bodies.linearVelocities[i].x, M2_SPEED_LIMIT);
-        world->bodies.linearVelocities[i].y =
-            m2SaturateF(lvdy + linDamp * world->bodies.linearVelocities[i].y, M2_SPEED_LIMIT);
-        world->bodies.angularVelocities[i] =
-            m2SaturateF(h * world->bodies.invInertia[i] * world->bodies.torques[i] +
-                            angDamp * world->bodies.angularVelocities[i],
-                        M2_SPEED_LIMIT);
+        if (first)
+        {
+            world->solver.bodyKicks[place] = BodyKick(world, i, h);
+        }
+        m2BodyKick k = world->solver.bodyKicks[place];
+        world->bodies.linearVelocities[i].x = m2SaturateF(
+            k.linear.x + k.linearDamping * world->bodies.linearVelocities[i].x, M2_SPEED_LIMIT);
+        world->bodies.linearVelocities[i].y = m2SaturateF(
+            k.linear.y + k.linearDamping * world->bodies.linearVelocities[i].y, M2_SPEED_LIMIT);
+        world->bodies.angularVelocities[i] = m2SaturateF(
+            k.angular + k.angularDamping * world->bodies.angularVelocities[i], M2_SPEED_LIMIT);
         HoldLockedAxes(world, i);
     }
 }
@@ -133,19 +141,17 @@ static void AdvancePose(m2World* world, int32_t i, float h)
     world->bodies.transforms[i].p.y += (double)(centerBefore.y - centerAfter.y);
 }
 
-// Moves the bodies; a bullet's substep origin is captured first, for
-// continuous collision.
+// Moves the bodies in places [begin, end) of the moving list; a
+// bullet's substep origin is captured first, for continuous collision.
 static void IntegratePositions(m2World* world, int32_t begin, int32_t end, float h, float invH)
 {
-    for (int32_t i = begin; i < end; ++i)
+    const int32_t* moving = world->solver.movingBodies;
+    for (int32_t place = begin; place < end; ++place)
     {
-        if (world->bodies.bullets[i] != 0 && world->bodies.disabled[i] == 0)
+        int32_t i = moving[place];
+        if (world->bodies.bullets[i] != 0)
         {
             world->solver.ccdPrevPositions[i] = world->bodies.transforms[i].p;
-        }
-        if (!Moving(world, i))
-        {
-            continue;
         }
         if (world->bodies.types[i] == (uint8_t)m2_dynamicBody)
         {
@@ -154,6 +160,25 @@ static void IntegratePositions(m2World* world, int32_t begin, int32_t end, float
         HoldLockedAxes(world, i);
         AdvancePose(world, i, h);
     }
+}
+
+// Lists the bodies the integrator moves, in slot order, and starts every
+// body's motion since the step began at none: the contacts read a still
+// body's too.
+static int32_t ListMovingBodies(m2World* world)
+{
+    int32_t count = 0;
+    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    {
+        world->solver.deltaPositions[i] = (m2Vec2){0.0f, 0.0f};
+        world->solver.deltaRotations[i] = (m2Rot){1.0f, 0.0f};
+        if (Moving(world, i))
+        {
+            world->solver.movingBodies[count] = i;
+            count += 1;
+        }
+    }
+    return count;
 }
 
 // Breaks overloaded joints. Reaction magnitudes come straight from the
@@ -235,7 +260,8 @@ typedef struct StepWork
     float h;
     float invH;
     bool firstSubstep;
-    m2ContactStage op; // what the color stages run
+    int32_t movingCount; // bodies the integrator moves
+    m2ContactStage op;   // what the color stages run
 } StepWork;
 
 static int32_t Groups(int32_t count)
@@ -294,6 +320,7 @@ static void PlanStep(m2World* world, StepWork* w, float h, float invH)
     w->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
     w->plan.invH = invH;
     w->plan.reversed = false;
+    w->movingCount = ListMovingBodies(world);
     w->joints =
         (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
                              (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
@@ -415,10 +442,10 @@ static void Substep(StepWork* w, int32_t index)
     int32_t bodies = w->world->bodies.maxBodyIndex;
     w->firstSubstep = index == 0;
     w->plan.reversed = (index & 1) != 0;
-    m2StagesRun(&w->runner, STAGE_INTEGRATE_VELOCITIES, bodies, BODY_BLOCK);
+    m2StagesRun(&w->runner, STAGE_INTEGRATE_VELOCITIES, w->movingCount, BODY_BLOCK);
     RunColors(w, m2_stageWarmStart);
     RunColors(w, m2_stageSolve);
-    m2StagesRun(&w->runner, STAGE_INTEGRATE_POSITIONS, bodies, BODY_BLOCK);
+    m2StagesRun(&w->runner, STAGE_INTEGRATE_POSITIONS, w->movingCount, BODY_BLOCK);
     m2StagesRun(&w->runner, STAGE_CONTINUOUS, bodies, BULLET_BLOCK); // the last to move bodies
     RunColors(w, m2_stageRelax);
 }
