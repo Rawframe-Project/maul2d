@@ -934,15 +934,21 @@ extern "C"
     static const m2ShapeId m2_nullShapeId = {0, 0};
 
     /// The filter of a query. A shape answers a query when each side's
-    /// category intersects the other's mask, as contacts do.
+    /// category intersects the other's mask, as contacts do. A sensor never
+    /// blocks anything in the step, so closest casts and
+    /// m2World_CollideMover pass over sensors unless sensorsBlock asks
+    /// them to stop there too; casts that list every hit and overlaps
+    /// report sensors either way.
     typedef struct m2QueryFilter
     {
         M2_ALIGN8 uint64_t categoryBits;
         M2_ALIGN8 uint64_t maskBits;
+        bool sensorsBlock; // closest casts and the mover stop at sensors too
     } m2QueryFilter;
 
     /// Returns the default query filter, category 1 and mask all, which
-    /// sees every shape whose mask includes category 1.
+    /// sees every shape whose mask includes category 1, with sensors
+    /// passed by closest casts and the mover.
     ///
     /// @return The default filter.
     /// @par Thread safety
@@ -959,10 +965,12 @@ extern "C"
         m2Vec2 normal;                 // the world surface normal; (0, 0) on initial overlap
         float fraction;                // the hit is origin + fraction * translation
         M2_ALIGN8 uint64_t materialId; // the struck shape's surface type
+        bool isSensor;                 // the struck shape is a sensor
     } m2CastHit;
 
     /// Casts a ray and returns its closest hit. A chain link is hit only
-    /// from its solid side.
+    /// from its solid side, and a sensor not at all unless the filter's
+    /// sensorsBlock is set.
     ///
     /// @param world        The world.
     /// @param origin       The start, in world space.
@@ -997,8 +1005,9 @@ extern "C"
                                 m2Vec2 translation, m2CastHit* hitOut);
 
     /// Casts a ray and lists every hit in ascending fraction, ties to the
-    /// lower shape index. When there are more hits than capacity, the
-    /// closest are kept.
+    /// lower shape index, sensors included and marked by isSensor, so a
+    /// game can name the triggers a ray passes before what blocks it. When
+    /// there are more hits than capacity, the closest are kept.
     ///
     /// @param world        The world.
     /// @param origin       The start, in world space.
@@ -1098,7 +1107,10 @@ extern "C"
     /// in ascending shape order; an array too short for them all holds the
     /// planes of the lowest shape slots. A collar of four linear slops lets a
     /// controller see a wall before it reaches it. A chain link counts only
-    /// from its solid side. Use m2World_CastCapsuleClosest for the sweep.
+    /// from its solid side, and a sensor gives no plane unless the
+    /// filter's sensorsBlock is set, so a character walks into a trigger
+    /// zone instead of stopping at it. Use m2World_CastCapsuleClosest for
+    /// the sweep.
     ///
     /// @param world      The world.
     /// @param mover      The capsule, in its own frame.
@@ -1144,8 +1156,8 @@ extern "C"
 
     /// Sweeps a circle and returns its closest hit, ties to the lower shape
     /// index. A sweep that starts on a chain link's ghost side passes
-    /// through it. An initial overlap reports fraction 0 and a zero normal,
-    /// as rays do.
+    /// through it, and it passes sensors as a closest ray does. An initial
+    /// overlap reports fraction 0 and a zero normal, as rays do.
     ///
     /// @param world        The world.
     /// @param circle       The circle, in its own frame.
@@ -1203,7 +1215,8 @@ extern "C"
 
     /// Lists the live shapes touching a posed circle, in ascending slot
     /// order. Touching within the engine's slop skin counts. A chain link
-    /// counts only from its solid side.
+    /// counts only from its solid side. Sensors are listed too;
+    /// m2Shape_IsSensor tells them apart.
     ///
     /// @param world     The world.
     /// @param circle    The circle, in its own frame.
@@ -1260,7 +1273,7 @@ extern "C"
                                           m2ShapeId* idsOut, int32_t capacity);
 
     /// Lists the live shapes whose tight box overlaps a world box, in
-    /// ascending slot order.
+    /// ascending slot order, sensors included.
     ///
     /// @param world     The world.
     /// @param box       The box, in world space.

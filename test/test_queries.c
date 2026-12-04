@@ -590,7 +590,7 @@ static void TestQueryFilters(void)
     NewCircleShape(world, ghostBody, &ghostShape, &ghost);
 
     // Walls-only ray passes through the ghost and hits the wall.
-    m2QueryFilter wallsOnly = {1u, 0x2u};
+    m2QueryFilter wallsOnly = {1u, 0x2u, false};
     CastResult hit = RayClosest(world, (m2Pos2){0.0, 0.0}, (m2Vec2){10.0f, 0.0f}, wallsOnly);
     CHECK(hit.hit && hit.shapeId.index1 == wallId.index1, "filtered ray skips the ghost");
 
@@ -1025,6 +1025,72 @@ static void TestQueriesPassOverWhatTheyMustNotSee(void)
     m2DestroyWorld(world);
 }
 
+// A sensor blocks nothing in the step, so closest casts and the mover
+// pass over it unless the filter asks it to block, while casts that list
+// every hit and overlaps report it, marked as a sensor.
+static void TestSensorsDoNotBlock(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2ShapeId wall = AddStaticBox(world, 6.0, 0.0, 0.5f, 2.0f);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position = (m2Pos2){3.0, 0.0};
+    m2BodyId zoneBody = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.isSensor = true;
+    m2Polygon zoneBox = m2MakeBox(1.0f, 2.0f);
+    m2ShapeId zone = NewPolygonShape(world, zoneBody, &sd, &zoneBox);
+    m2QueryFilter passing = m2DefaultQueryFilter();
+    m2QueryFilter blocking = passing;
+    blocking.sensorsBlock = true;
+    CHECK(!passing.sensorsBlock, "the default filter lets sensors pass");
+
+    m2Pos2 origin = {0.0, 0.0};
+    m2Vec2 east = {10.0f, 0.0f};
+    m2Circle ball = {{0.0f, 0.0f}, 0.25f};
+    m2Transform pose = {origin, {1.0f, 0.0f}};
+    m2CastHit hit;
+    CHECK(m2World_CastRayClosest(world, origin, east, passing, &hit) &&
+              SameShape(hit.shapeId, wall) && !hit.isSensor,
+          "a closest ray passes the trigger zone and stops at the wall");
+    CHECK(m2World_CastCircleClosest(world, &ball, pose, east, passing, &hit) &&
+              SameShape(hit.shapeId, wall) && !hit.isSensor,
+          "and so does a closest sweep");
+    CHECK(m2World_CastRayClosest(world, origin, east, blocking, &hit) &&
+              SameShape(hit.shapeId, zone) && hit.isSensor && hit.fraction > 0.19f &&
+              hit.fraction < 0.21f,
+          "a filter that lets sensors block stops the ray at the zone, marked");
+    CHECK(m2World_CastCircleClosest(world, &ball, pose, east, blocking, &hit) &&
+              SameShape(hit.shapeId, zone) && hit.isSensor,
+          "and the sweep");
+    CHECK(m2Shape_CastRay(world, zone, origin, east, &hit) && hit.isSensor,
+          "a ray at the zone itself marks it as a sensor");
+
+    m2CastHit hits[4];
+    CHECK(m2World_CastRayAll(world, origin, east, passing, hits, 4) == 2 &&
+              SameShape(hits[0].shapeId, zone) && hits[0].isSensor &&
+              SameShape(hits[1].shapeId, wall) && !hits[1].isSensor,
+          "every hit along a ray names the zone it passed before the wall");
+    CHECK(m2World_CastCircleAll(world, &ball, pose, east, passing, hits, 4) == 2 &&
+              SameShape(hits[0].shapeId, zone) && hits[0].isSensor && !hits[1].isSensor,
+          "and so does every hit along a sweep");
+    m2ShapeId found[2];
+    m2Transform inZone = {{3.0, 0.0}, {1.0f, 0.0f}};
+    CHECK(m2World_OverlapCircle(world, &ball, inZone, passing, found, 2) == 1 &&
+              SameShape(found[0], zone) && m2Shape_IsSensor(world, found[0]),
+          "an overlap lists the zone, which reads as a sensor");
+
+    m2Capsule pill = {{0.0f, -0.3f}, {0.0f, 0.3f}, 0.25f};
+    m2Transform atZone = {{1.74, 0.0}, {1.0f, 0.0f}};
+    m2MoverPlane planes[2];
+    CHECK(m2World_CollideMover(world, &pill, atZone, passing, planes, 2) == 0,
+          "a character mover at the zone's edge meets no plane");
+    CHECK(m2World_CollideMover(world, &pill, atZone, blocking, planes, 2) == 1 &&
+              SameShape(planes[0].shapeId, zone) && planes[0].normal.x < -0.99f,
+          "unless the filter lets sensors block");
+    m2DestroyWorld(world);
+}
+
 // A ray that starts inside a rounded polygon hits where it starts, with
 // no normal, like every other solid shape; from outside it meets the
 // rounded corner.
@@ -1082,7 +1148,8 @@ static bool HitsZero(const m2CastHit* hits, int32_t count)
     {
         const m2CastHit* h = &hits[i];
         if (h->shapeId.index1 != 0 || h->shapeId.generation != 0 || h->point.x != 0.0 ||
-            h->point.y != 0.0 || h->normal.x != 0.0f || h->normal.y != 0.0f || h->fraction != 0.0f)
+            h->point.y != 0.0 || h->normal.x != 0.0f || h->normal.y != 0.0f ||
+            h->fraction != 0.0f || h->isSensor)
         {
             return false;
         }
@@ -1591,6 +1658,7 @@ int main(void)
     TestAllHitsSortWhateverTheTreeOffers();
     TestClosestTiesWhateverTheTreeOrder();
     TestQueriesPassOverWhatTheyMustNotSee();
+    TestSensorsDoNotBlock();
     TestQueryFilters();
     TestContactData();
     TestMaterialIds();

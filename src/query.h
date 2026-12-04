@@ -30,6 +30,15 @@ M2_NODISCARD static inline bool m2QueryShouldSee(const m2World* world, int32_t s
            (world->shapes.shapeCategory[shapeIndex] & filter.maskBits) != 0;
 }
 
+// Whether a closest cast or the mover stops at a candidate: the layer
+// filter, and a sensor only when the filter asks for it.
+M2_NODISCARD static inline bool m2QueryBlocks(const m2World* world, int32_t shapeIndex,
+                                              m2QueryFilter filter)
+{
+    return m2QueryShouldSee(world, shapeIndex, filter) &&
+           (world->shapes.shapeSensor[shapeIndex] == 0 || filter.sensorsBlock);
+}
+
 // A closest cast's answer inside the library: the hit, and whether there
 // is one. The public calls hand out the hit alone, through m2DeliverHit.
 typedef struct m2QueryHit
@@ -56,6 +65,7 @@ M2_NODISCARD static inline bool m2ClearHit(const m2World* world, m2CastHit* hitO
     hitOut->normal = (m2Vec2){0.0f, 0.0f};
     hitOut->fraction = 0.0f;
     hitOut->materialId = 0;
+    hitOut->isSensor = false;
     return true;
 }
 
@@ -70,7 +80,9 @@ M2_NODISCARD static inline bool m2DeliverHit(const m2World* world, m2QueryHit re
         hitOut->point = result.point;
         hitOut->normal = result.normal;
         hitOut->fraction = result.fraction;
-        hitOut->materialId = world->shapes.shapeMaterialId[(int32_t)result.shapeId.index1 - 1];
+        int32_t shapeIndex = (int32_t)result.shapeId.index1 - 1;
+        hitOut->materialId = world->shapes.shapeMaterialId[shapeIndex];
+        hitOut->isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
     }
     return result.hit;
 }

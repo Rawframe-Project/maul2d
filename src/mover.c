@@ -118,7 +118,7 @@ static M2_NOINLINE int32_t WorldCollideMoverWorker(const m2World* world, const m
         while (m2TreeNextQuery(&cursor, &shapeIndex))
         {
             if (world->shapes.shapeAlive[shapeIndex] == 0 ||
-                !m2QueryShouldSee(world, shapeIndex, filter))
+                !m2QueryBlocks(world, shapeIndex, filter))
             {
                 continue;
             }
