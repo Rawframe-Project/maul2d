@@ -9,6 +9,13 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.7.1](https://github.com/Rawframe-Project/maul2d/compare/v1.7.0...v1.7.1) (2026-12-05)
+
+
+### Fixed
+
+* **geometry:** keep a hull point that a subnormal coordinate hid ([#427](https://github.com/Rawframe-Project/maul2d/issues/427)) ([3b69883](https://github.com/Rawframe-Project/maul2d/commit/3b69883a4c5b7b2da5bbc7db6eb4c286610e8680))
+
 ## [1.7.0](https://github.com/Rawframe-Project/maul2d/compare/v1.6.0...v1.7.0) (2026-12-04)
 
 This release changes how queries treat sensors. Closest casts and the character mover now pass over sensor shapes, as the step does, so a trigger zone no longer stops a sight line or a walking character; a filter can ask for the old behavior. The simulation steps to the same bits as 1.6.0, and no golden line moves. The snapshot and tape formats are unchanged, but as in every minor release, snapshots and tapes written by 1.6 are refused with `m2_errorVersion`.
