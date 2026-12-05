@@ -11,6 +11,8 @@
 #include "maul2d/maul2d.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 static void TestWideMoverPairsEverything(void)
 {
@@ -197,6 +199,99 @@ static void TestFullShapePoolFitsEveryTree(void)
     m2DestroyWorld(world);
 }
 
+// The shapes a world box overlaps, by brute force over every shape's
+// tight box, in slot order as m2World_OverlapAabb lists them.
+static int32_t OverlapByHand(const m2World* world, const m2ShapeId* shapes, int32_t count,
+                             m2WorldAabb box, m2ShapeId* out)
+{
+    int32_t n = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        m2WorldAabb b = m2Shape_GetAabb(world, shapes[i]);
+        if (b.lowerBound.x <= box.upperBound.x && box.lowerBound.x <= b.upperBound.x &&
+            b.lowerBound.y <= box.upperBound.y && box.lowerBound.y <= b.upperBound.y)
+        {
+            out[n] = shapes[i];
+            n += 1;
+        }
+    }
+    return n;
+}
+
+// Proxies that drift keep their leaves and refit the boxes above them,
+// and ones that jump, a fast body and teleports, are reinserted. Either
+// way every query finds exactly the shapes it overlaps, and every
+// snapshot restores, which checks each tree's balance and that every
+// node's box holds its children's.
+static void TestDriftingProxiesStayFindable(void)
+{
+    enum
+    {
+        SIDE = 10,
+        SHAPES = SIDE * SIDE + 1,
+        STEPS = 240
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    def.bodyCapacity = SHAPES;
+    def.shapeCapacity = SHAPES;
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.2f};
+    m2BodyId bodies[SHAPES];
+    m2ShapeId shapes[SHAPES];
+    uint32_t seed = 12345u;
+    for (int32_t i = 0; i < SHAPES; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){(double)(i % SIDE), (double)(i / SIDE)};
+        seed = seed * 1664525u + 1013904223u;
+        bd.linearVelocity.x = (float)((int32_t)(seed >> 24) - 128) / 64.0f;
+        seed = seed * 1664525u + 1013904223u;
+        bd.linearVelocity.y = (float)((int32_t)(seed >> 24) - 128) / 64.0f;
+        if (i == SHAPES - 1)
+        {
+            bd.position = (m2Pos2){-20.0, 4.5};
+            bd.linearVelocity = (m2Vec2){60.0f, 0.0f}; // crosses the field
+        }
+        bodies[i] = NewBody(world, &bd);
+        shapes[i] = NewCircleShape(world, bodies[i], &sd, &ball);
+    }
+    int64_t size = m2World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)size);
+    bool found = true;
+    bool restores = bytes != NULL;
+    for (int32_t step = 0; step < STEPS; ++step)
+    {
+        if (step % 30 == 15)
+        {
+            m2BodyId jumper = bodies[step % SIDE];
+            m2Pos2 far = {30.0 + (double)step, -10.0};
+            m2Body_SetTransform(world, jumper, far, m2Body_GetRotation(world, jumper));
+        }
+        Step(world, 1.0f / 60.0f, 4);
+        for (int32_t q = 0; q < 4; ++q)
+        {
+            double x = -4.0 + 0.05 * (double)step + 3.0 * (double)q;
+            m2WorldAabb box = {{x, -2.0 + (double)q}, {x + 2.5, 1.0 + 2.0 * (double)q}};
+            m2ShapeId listed[SHAPES];
+            m2ShapeId expected[SHAPES];
+            int32_t n = m2World_OverlapAabb(world, box, m2DefaultQueryFilter(), listed, SHAPES);
+            int32_t m = OverlapByHand(world, shapes, SHAPES, box, expected);
+            found = found && n == m && memcmp(listed, expected, (size_t)n * sizeof(m2ShapeId)) == 0;
+        }
+        if (restores && step % 40 == 39)
+        {
+            restores = Snapshot(world, bytes, size) == size && Restore(world, bytes, size);
+        }
+    }
+    CHECK(found, "every query finds exactly the shapes it overlaps");
+    CHECK(restores, "and every snapshot restores, trees and all");
+    free(bytes);
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
     TestFullTableMergeIsCounted();
@@ -204,6 +299,7 @@ int main(void)
     TestFullPairTableIsCounted();
     TestDuplicateCandidatesDoNotCrowdTheTable();
     TestFullShapePoolFitsEveryTree();
+    TestDriftingProxiesStayFindable();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);
