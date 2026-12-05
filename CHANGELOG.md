@@ -11,10 +11,13 @@ across minor versions.
 
 ## [1.7.1](https://github.com/Rawframe-Project/maul2d/compare/v1.7.0...v1.7.1) (2026-12-05)
 
+This release fixes `m2ComputeHull` for clouds with a coordinate near the subnormal range. The simulation steps to the same bits as 1.7.0, no golden line moves, and snapshots and tapes written by 1.7.0 are read as before.
 
 ### Fixed
 
-* **geometry:** keep a hull point that a subnormal coordinate hid ([#427](https://github.com/Rawframe-Project/maul2d/issues/427)) ([3b69883](https://github.com/Rawframe-Project/maul2d/commit/3b69883a4c5b7b2da5bbc7db6eb4c286610e8680))
+- **Hulls:** `m2ComputeHull` could leave one of its points outside the hull it returned, by more than the 0.02 m welding and 0.01 m merging it promises ([#426](https://github.com/Rawframe-Project/maul2d/issues/426), [#427](https://github.com/Rawframe-Project/maul2d/pull/427)).
+  - It happened when a coordinate was subnormal, below about 1.2e-38. The turns of the hull's monotone chain underflowed in float and read as zero, so the chain dropped a point of the hull as collinear: in the cloud (-8, 0), (0, 0), (0, 0.05), (1e-44, -1.3), the point (0, 0.05) was left 0.05 m outside.
+  - The turns are now taken in f64. Hulls of other clouds can differ too, where a float turn rounded to the other side of zero or of the merge tolerance.
 
 ## [1.7.0](https://github.com/Rawframe-Project/maul2d/compare/v1.6.0...v1.7.0) (2026-12-04)
 
