@@ -9,6 +9,7 @@
 #include "contact.h"
 #include "island.h"
 #include "joint_edges.h"
+#include "parallel.h"
 #include "proxies.h"
 #include "world_internal.h"
 
@@ -179,8 +180,6 @@ bool m2SidesMayPair(const m2PairSide* a, const m2PairSide* b)
     return (a->category & b->mask) != 0 && (b->category & a->mask) != 0;
 }
 
-// Re-derive pairs touched by the moved set, then batch-merge with the
-// untouched remainder.
 // Which trees a moved shape queries: dynamic and kinematic movers sweep
 // every tree, static movers (teleports) only the dynamic one.
 M2_NODISCARD static bool MoverSeesTree(const m2World* world, int32_t shapeIndex, int32_t tree)
@@ -189,7 +188,197 @@ M2_NODISCARD static bool MoverSeesTree(const m2World* world, int32_t shapeIndex,
            tree == (int32_t)m2_dynamicBody;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): rebuild, merge, diff: one pair stash
+// Where a moving shape looks for pairs: its fat box and the trees it
+// queries. Dynamic and kinematic movers sweep every tree: a kinematic
+// character walking through a static trigger zone is the most ordinary
+// sensor story there is. Static movers only exist via teleport and keep
+// the narrow scan.
+typedef struct MoverQuery
+{
+    m2Aabb fat;
+    m2PairSide side;
+    int32_t firstTree;
+    int32_t lastTree;
+} MoverQuery;
+
+// False when the moved shape is gone or has no proxy to look from.
+M2_NODISCARD static bool BeginMover(const m2World* world, int32_t shapeIndex, MoverQuery* q)
+{
+    if (world->shapes.shapeAlive[shapeIndex] == 0 ||
+        world->broadphase.proxyIds[shapeIndex] == M2_NULL_NODE)
+    {
+        return false;
+    }
+    int32_t treeIndex = m2ShapeTreeIndex(world, shapeIndex);
+    q->fat = world->broadphase.treeNodes[treeIndex][world->broadphase.proxyIds[shapeIndex]].aabb;
+    q->side = m2ShapePairSide(world, shapeIndex);
+    bool sweeps = q->side.bodyType != (uint8_t)m2_staticBody;
+    q->firstTree = sweeps ? 0 : m2_dynamicBody;
+    q->lastTree = sweeps ? M2_TREE_COUNT - 1 : m2_dynamicBody;
+    return true;
+}
+
+// Whether a moving shape records its pair with a shape found in its fat
+// box.
+M2_NODISCARD static bool RecordsPair(const m2World* world, int32_t shapeIndex,
+                                     const m2PairSide* moverSide, int32_t other)
+{
+    if (other == shapeIndex || world->shapes.shapeAlive[other] == 0)
+    {
+        return false;
+    }
+    if (world->broadphase.inMoved[other] != 0 && other < shapeIndex &&
+        MoverSeesTree(world, other, m2ShapeTreeIndex(world, shapeIndex)))
+    {
+        return false; // both moved and both see each other: the lower slot recorded it
+    }
+    if (world->shapes.shapeBody[other] == world->shapes.shapeBody[shapeIndex])
+    {
+        return false; // same-body shapes never pair
+    }
+    m2PairSide otherSide = m2ShapePairSide(world, other);
+    if (!m2SidesMayPair(moverSide, &otherSide))
+    {
+        return false; // their kinds or their filters keep them apart
+    }
+    // Connected without enableConnectedCollision: no pair.
+    return !m2JointsForbidPair(world, world->shapes.shapeBody[shapeIndex],
+                               world->shapes.shapeBody[other]);
+}
+
+// The candidates of the moved set in moved order, into pairScratch up to
+// its capacity; returns how many landed and counts the rest in dropped.
+static int32_t CollectSerial(m2World* world, int64_t* dropped)
+{
+    int32_t collected = 0;
+    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
+    {
+        int32_t shapeIndex = world->broadphase.moved[m];
+        MoverQuery q;
+        if (!BeginMover(world, shapeIndex, &q))
+        {
+            continue;
+        }
+        for (int32_t t = q.firstTree; t <= q.lastTree; ++t)
+        {
+            m2TreeCursor cursor;
+            m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                             q.fat);
+            int32_t other;
+            while (m2TreeNextQuery(&cursor, &other))
+            {
+                if (!RecordsPair(world, shapeIndex, &q.side, other))
+                {
+                    continue;
+                }
+                if (collected >= world->contacts.pairCapacity)
+                {
+                    *dropped += 1;
+                    continue;
+                }
+                world->contacts.pairScratch[collected] = PairKey(shapeIndex, other);
+                collected += 1;
+            }
+        }
+    }
+    return collected;
+}
+
+// Below this many moved shapes the queries stay on the calling thread.
+#define M2_PARALLEL_MOVERS 128
+// Moved shapes in a range, and candidates a range gathers before it claims
+// room for them.
+#define M2_MOVER_RANGE  32
+#define M2_PAIR_STAGING 64
+
+typedef struct CollectWork
+{
+    m2World* world;
+    volatile long cursor; // pairScratch slots claimed, past capacity once full
+} CollectWork;
+
+// Moves a range's staged candidates into slots it claims; false when the
+// table is full, which ends the range: the caller then collects again.
+M2_NODISCARD static bool FlushStaged(CollectWork* work, const uint64_t* staged, int32_t count)
+{
+    int32_t at = m2ClaimSlots(&work->cursor, count, work->world->contacts.pairCapacity);
+    if (at < 0)
+    {
+        return false;
+    }
+    memcpy(work->world->contacts.pairScratch + at, staged, (size_t)count * sizeof(uint64_t));
+    return true;
+}
+
+// The candidates of moved shapes [start, end), in whatever slots the
+// claims give: the set is what CollectSerial finds, and the sort after
+// orders it alike.
+static void CollectRange(int32_t start, int32_t end, void* context)
+{
+    CollectWork* work = (CollectWork*)context;
+    const m2World* world = work->world;
+    uint64_t staged[M2_PAIR_STAGING];
+    int32_t count = 0;
+    for (int32_t m = start; m < end; ++m)
+    {
+        int32_t shapeIndex = world->broadphase.moved[m];
+        MoverQuery q;
+        if (!BeginMover(world, shapeIndex, &q))
+        {
+            continue;
+        }
+        for (int32_t t = q.firstTree; t <= q.lastTree; ++t)
+        {
+            m2TreeCursor cursor;
+            m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                             q.fat);
+            int32_t other;
+            while (m2TreeNextQuery(&cursor, &other))
+            {
+                if (!RecordsPair(world, shapeIndex, &q.side, other))
+                {
+                    continue;
+                }
+                staged[count] = PairKey(shapeIndex, other);
+                count += 1;
+                if (count == M2_PAIR_STAGING && !FlushStaged(work, staged, count))
+                {
+                    return;
+                }
+                count = count == M2_PAIR_STAGING ? 0 : count;
+            }
+        }
+    }
+    if (count > 0 && !FlushStaged(work, staged, count))
+    {
+        return; // the table is full: the caller collects again
+    }
+}
+
+// The candidates of the moved set into pairScratch, as CollectSerial puts
+// them: on the host's workers when it has them and the set is large, the
+// set alike and in another order, which the sort removes. A full table
+// collects again in moved order, so the same candidates drop.
+static int32_t CollectCandidates(m2World* world, int64_t* dropped)
+{
+    if (world->enqueueTask == NULL || world->broadphase.movedCount < M2_PARALLEL_MOVERS)
+    {
+        return CollectSerial(world, dropped);
+    }
+    CollectWork work;
+    work.world = world;
+    work.cursor = 0;
+    m2RunParallel(world, CollectRange, &work, world->broadphase.movedCount, M2_MOVER_RANGE);
+    if (work.cursor > (long)world->contacts.pairCapacity)
+    {
+        return CollectSerial(world, dropped);
+    }
+    return (int32_t)work.cursor;
+}
+
+// Re-derive pairs touched by the moved set, then batch-merge with the
+// untouched remainder.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): merge, diff: one pair stash
 void m2UpdatePairs(m2World* world)
 {
     world->contacts.pairsDropped = 0;
@@ -200,71 +389,8 @@ void m2UpdatePairs(m2World* world)
 
     SortMoved(world);
 
-    int32_t collected = 0;
     int64_t dropped = 0; // every moved shape may meet every other: past 32 bits
-    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
-    {
-        int32_t shapeIndex = world->broadphase.moved[m];
-        if (world->shapes.shapeAlive[shapeIndex] == 0 ||
-            world->broadphase.proxyIds[shapeIndex] == M2_NULL_NODE)
-        {
-            continue;
-        }
-        int32_t treeIndex = m2ShapeTreeIndex(world, shapeIndex);
-        m2Aabb fat =
-            world->broadphase.treeNodes[treeIndex][world->broadphase.proxyIds[shapeIndex]].aabb;
-
-        m2PairSide moverSide = m2ShapePairSide(world, shapeIndex);
-        bool moverDynamic = moverSide.bodyType == (uint8_t)m2_dynamicBody;
-        // Kinematic movers sweep every tree: a kinematic character
-        // walking through a static trigger zone is the most ordinary
-        // sensor story there is. Static movers only exist via
-        // teleport and keep the narrow scan.
-        bool moverKinematic =
-            world->bodies.types[world->shapes.shapeBody[shapeIndex]] == (uint8_t)m2_kinematicBody;
-        int32_t firstTree = moverDynamic || moverKinematic ? 0 : m2_dynamicBody;
-        int32_t lastTree = moverDynamic || moverKinematic ? M2_TREE_COUNT - 1 : m2_dynamicBody;
-        for (int32_t t = firstTree; t <= lastTree; ++t)
-        {
-            m2TreeCursor cursor;
-            m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                             fat);
-            int32_t other;
-            while (m2TreeNextQuery(&cursor, &other))
-            {
-                if (other == shapeIndex || world->shapes.shapeAlive[other] == 0)
-                {
-                    continue;
-                }
-                if (world->broadphase.inMoved[other] != 0 && other < shapeIndex &&
-                    MoverSeesTree(world, other, m2ShapeTreeIndex(world, shapeIndex)))
-                {
-                    continue; // both moved and both see each other: the lower slot recorded it
-                }
-                if (world->shapes.shapeBody[other] == world->shapes.shapeBody[shapeIndex])
-                {
-                    continue; // same-body shapes never pair
-                }
-                m2PairSide otherSide = m2ShapePairSide(world, other);
-                if (!m2SidesMayPair(&moverSide, &otherSide))
-                {
-                    continue; // their kinds or their filters keep them apart
-                }
-                if (m2JointsForbidPair(world, world->shapes.shapeBody[shapeIndex],
-                                       world->shapes.shapeBody[other]))
-                {
-                    continue; // connected without enableConnectedCollision
-                }
-                if (collected >= world->contacts.pairCapacity)
-                {
-                    dropped += 1;
-                    continue;
-                }
-                world->contacts.pairScratch[collected] = PairKey(shapeIndex, other);
-                collected += 1;
-            }
-        }
-    }
+    int32_t collected = CollectCandidates(world, &dropped);
     // A full pair table drops the excess candidates, counted loudly in
     // m2Counters.pairsDropped rather than asserted away.
     m2CountDrops(&world->contacts.pairsDropped, dropped);

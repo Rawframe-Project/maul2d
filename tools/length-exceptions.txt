@@ -4,7 +4,7 @@
 # shrinks: nothing may grow past its ceiling, and an entry that is back
 # under its limit must go.
 
-broadphase.c m2UpdatePairs 215 pair rebuild: query, merge and event diff share one stash of old pairs
+broadphase.c m2UpdatePairs 137 pair rebuild: merge and event diff share one stash of old pairs
 decompose.c Decompose 208 one algorithm: clip ears, merge pieces and validate them on one ring
 contact.c UpdateContactsRange 102 per-pair manifold kernel: frozen copy or recompute, one slot per pair
 query.c CastProxyClosest 95 one tree walk: cull, cast and keep the closest hit

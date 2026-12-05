@@ -249,10 +249,86 @@ static void TestAnyHostShapeKeepsTheBits(void)
           "every step handed its solve to the hooks");
 }
 
+// A world whose pair search runs on the hooks: every disc leaves its fat
+// box every step, so each step searches with hundreds of moved shapes.
+// Rained discs fall in a loose grid; piled ones all sit on one spot and
+// want far more pairs than the table keeps, so the search on the hooks
+// overflows and collects again on the calling thread.
+static m2World* BuildDiscWorld(m2WorldDef* def, bool piled)
+{
+    def->bodyCapacity = 320;
+    def->shapeCapacity = 320;
+    m2World* world = NewWorld(def);
+    m2BodyDef fd = m2DefaultBodyDef();
+    m2BodyId floor = NewBody(world, &fd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(40.0f, 0.5f);
+    NewPolygonShape(world, floor, &sd, &slab);
+    int32_t count = piled ? 160 : 300;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = piled ? (m2Pos2){0.001 * (double)i, 1.0}
+                            : (m2Pos2){0.7 * (double)(i % 30) - 10.0, 2.0 + 0.7 * (double)(i / 30)};
+        bd.linearVelocity = (m2Vec2){0.0f, -12.0f};
+        m2Circle disc = {{0.0f, 0.0f}, 0.25f};
+        NewCircleShape(world, NewBody(world, &bd), &sd, &disc);
+    }
+    return world;
+}
+
+typedef struct DiscRun
+{
+    uint64_t hash;
+    int64_t dropped;
+} DiscRun;
+
+static DiscRun RunDiscs(m2WorldDef def, bool piled)
+{
+    m2World* world = BuildDiscWorld(&def, piled);
+    DiscRun run = {M2_HASH_INIT, 0};
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        uint64_t worldHash = m2World_Hash(world);
+        run.hash = m2Hash64(run.hash, &worldHash, (int32_t)sizeof(worldHash));
+        run.dropped += m2World_GetCounters(world).pairsDropped;
+    }
+    m2DestroyWorld(world);
+    return run;
+}
+
+static void TestPairSearchOnWorkersKeepsTheBits(void)
+{
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        bool piled = k == 1;
+        DiscRun serial = RunDiscs(m2DefaultWorldDef(), piled);
+        int32_t four = 4;
+        m2WorldDef pooled = m2DefaultWorldDef();
+        TpUseWorkers(&pooled, &four);
+        DiscRun workers = RunDiscs(pooled, piled);
+        HeldTask inlineHost = {0};
+        m2WorldDef inlined = m2DefaultWorldDef();
+        inlined.enqueueTask = InlineEnqueue;
+        inlined.finishTask = InlineFinish;
+        inlined.userTaskContext = &inlineHost;
+        DiscRun ranges = RunDiscs(inlined, piled);
+        CHECK(workers.hash == serial.hash && ranges.hash == serial.hash,
+              piled ? "a pile that fills the pair table keeps the serial bits on the hooks"
+                    : "hundreds of moved discs keep the serial bits on the hooks");
+        CHECK(workers.dropped == serial.dropped && ranges.dropped == serial.dropped &&
+                  (serial.dropped > 0) == piled,
+              piled ? "and drops the same pairs" : "and drop no pair");
+    }
+}
+
 int main(void)
 {
     TestWorkerCountIsNonSemantic();
     TestAnyHostShapeKeepsTheBits();
+    TestPairSearchOnWorkersKeepsTheBits();
 
     if (s_failures > 0)
     {

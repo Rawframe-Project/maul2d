@@ -142,6 +142,24 @@ M2_NODISCARD static bool SwapLong(volatile long* p, long expected, long desired)
 #endif
 }
 
+int32_t m2ClaimSlots(volatile long* cursor, int32_t count, int32_t capacity)
+{
+    for (;;)
+    {
+        long start = LoadLong(cursor);
+        if (start > (long)capacity)
+        {
+            return -1;
+        }
+        bool fits = (long)count <= (long)capacity - start;
+        long next = fits ? start + (long)count : (long)capacity + 1;
+        if (SwapLong(cursor, start, next))
+        {
+            return fits ? (int32_t)start : -1;
+        }
+    }
+}
+
 // Takes block k of the publication with the given generation, when no one
 // has; a participant that read an older publication takes nothing.
 M2_NODISCARD static bool Take(m2StageRunner* runner, int32_t k, long generation)
