@@ -17,7 +17,6 @@
 #include "contact_kernel.h"
 
 #include "simd.h"
-#include "simd_rows.h"
 #include "world_internal.h"
 
 // The arms of one contact point, every lane.
