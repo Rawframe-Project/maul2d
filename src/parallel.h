@@ -17,6 +17,13 @@
 void m2RunParallel(m2World* world, m2TaskFunction* fn, void* ctx, int32_t itemCount,
                    int32_t minRange);
 
+// Claims count slots of a shared array of capacity slots, whose cursor
+// starts at 0: returns the first slot claimed, or -1 when they do not
+// fit. A failed claim leaves the cursor past capacity, so every later
+// claim fails too and the cursor never wraps; the cursor then says the
+// array overflowed.
+M2_NODISCARD int32_t m2ClaimSlots(volatile long* cursor, int32_t count, int32_t capacity);
+
 // The most blocks a stage is split into.
 #define M2_STAGE_BLOCKS 256
 

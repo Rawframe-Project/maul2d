@@ -4,7 +4,7 @@ allocator: fpenv
 body: chain fpenv island joint_edges journal mass math_functions object_ids proxies shape world_internal world_state
 body_motion: body fpenv island joint joint_row journal math_functions object_ids proxies world_internal
 body_read: body fpenv object_ids shape world_internal
-broadphase: contact island joint_edges proxies world_internal
+broadphase: contact island joint_edges parallel proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
 ccd: broadphase contact distance joint_edges math_functions rotation solver_base world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
