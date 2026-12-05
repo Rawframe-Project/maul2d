@@ -10,9 +10,14 @@
 // adds the least total box area to the tree, then walks back up refitting
 // boxes and restoring the AVL height rule with single and double
 // rotations.
-// A move detaches a leaf and reattaches it through the same descent,
-// reusing its node and its old parent node, so a proxy id never changes
-// while the shape lives.
+// A move that stays near, its new box overlapping the old one and inside
+// the box of the leaf's ancestor a few levels up, keeps the leaf where it
+// is and refits the boxes above it. No box at or above that ancestor
+// grows, so a drifting leaf loosens only a small subtree and the rest of
+// the tree stays as insertions shaped it. Any other move detaches the
+// leaf and reattaches it through the insertion descent, reusing its node
+// and its old parent node. Either way a proxy id never changes while the
+// shape lives.
 //
 // Every decision is a comparison of f64 sums and products, so the tree
 // shape is a pure function of the operation history.
@@ -291,8 +296,51 @@ void m2TreeRemove(m2DynamicTree* tree, m2TreeNode* nodes, int32_t proxy)
     GiveNode(tree, nodes, proxy);
 }
 
+// How many levels above a leaf a near move must stay inside.
+#define M2_MOVE_REGION_LEVELS 4
+
+M2_NODISCARD static bool SameBox(m2Aabb a, m2Aabb b)
+{
+    return a.lowerBound.x == b.lowerBound.x && a.lowerBound.y == b.lowerBound.y &&
+           a.upperBound.x == b.upperBound.x && a.upperBound.y == b.upperBound.y;
+}
+
+// Gives node and its ancestors the union of their children's boxes, up to
+// the first whose box comes out the same: every box above it already holds
+// it. No link changes, so heights and balance stay.
+static void RefitUpward(m2TreeNode* nodes, int32_t node)
+{
+    while (node != M2_NULL_NODE)
+    {
+        m2Aabb box = Union(nodes[nodes[node].child1].aabb, nodes[nodes[node].child2].aabb);
+        bool same = SameBox(box, nodes[node].aabb);
+        nodes[node].aabb = box;
+        if (same)
+        {
+            return;
+        }
+        node = nodes[node].parent;
+    }
+}
+
 void m2TreeMove(m2DynamicTree* tree, m2TreeNode* nodes, int32_t proxy, m2Aabb aabb)
 {
+    // The region: the leaf's ancestor M2_MOVE_REGION_LEVELS up, or the
+    // root when the leaf is not that deep.
+    int32_t region = nodes[proxy].parent;
+    for (int32_t level = 1; level < M2_MOVE_REGION_LEVELS && region != M2_NULL_NODE &&
+                            nodes[region].parent != M2_NULL_NODE;
+         ++level)
+    {
+        region = nodes[region].parent;
+    }
+    if (region != M2_NULL_NODE && m2Aabb_Overlaps(nodes[proxy].aabb, aabb) &&
+        m2Aabb_Contains(nodes[region].aabb, aabb))
+    {
+        nodes[proxy].aabb = aabb;
+        RefitUpward(nodes, nodes[proxy].parent);
+        return;
+    }
     int32_t junction = Detach(tree, nodes, proxy);
     nodes[proxy].aabb = aabb;
     Attach(tree, nodes, proxy, junction);

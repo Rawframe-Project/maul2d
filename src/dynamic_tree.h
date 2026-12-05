@@ -57,7 +57,8 @@ int32_t m2TreeInsert(m2DynamicTree* tree, m2TreeNode* nodes, m2Aabb aabb, int32_
 void m2TreeRemove(m2DynamicTree* tree, m2TreeNode* nodes, int32_t proxy);
 
 // Moves a leaf to a new box (the caller decided the tight box escaped
-// the fat one). The proxy index stays the same.
+// the fat one): in place when the move stays near, by reinsertion
+// otherwise. The proxy index stays the same.
 void m2TreeMove(m2DynamicTree* tree, m2TreeNode* nodes, int32_t proxy, m2Aabb aabb);
 
 // A query over the leaves overlapping an AABB: the cursor lives on the
