@@ -9,6 +9,22 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.0](https://github.com/Rawframe-Project/maul2d/compare/v1.7.1...v1.8.0) (2026-12-05)
+
+This release makes pair finding cheaper when many bodies move, with one worker and with several. The simulation steps to the same bits as 1.7.1. Only the two golden lines that pin format bytes move: `ROLLBACK_SNAPSHOT` and `JOURNAL_TAPE`. `M2_SNAPSHOT_VERSION` goes from 10 to 11, because the broadphase trees a snapshot carries take other shapes. A tape embeds a snapshot, so its bytes change with it, but no tape record changes and `M2_JOURNAL_VERSION` stays at 12. As in every minor release, snapshots and tapes written by 1.7 are refused with `m2_errorVersion`.
+
+### Changed
+
+- **Proxy refit:** a shape that leaves its fat box but stays near keeps its place in the broadphase tree, and only the boxes above it are refit ([#432](https://github.com/Rawframe-Project/maul2d/pull/432)).
+  - Before, every such proxy was taken out of its tree and inserted again. Now it stays when its new box overlaps the old one and lies inside the box of its leaf's ancestor four levels up. A shape that jumps, such as a fast body or a teleported one, is still reinserted.
+  - Trees stay AVL balanced, so the snapshot check and the query stack hold as before.
+  - The tree's shape decides only the order in which a query meets its leaves, so no step, query or event changes. Only the snapshot's bytes do.
+  - In the speed scenes on an M5 Pro (Release), the step takes 3% to 7% less time with one worker and 9% to 18% less with four, in the scattered bodies, the joint grid and the bullets.
+- **Pair search on workers:** when 128 or more shapes moved in a step, the tree queries of the pair search run on the host's task hooks ([#430](https://github.com/Rawframe-Project/maul2d/pull/430)).
+  - The candidates are sorted before they are read, so the pairs, and every bit after them, are the same at any worker count.
+  - A pair table that fills during the parallel search is collected again serially in moved order, so the pairs dropped are the same as without workers.
+  - With four workers, the step takes about 12% less time in the scattered bodies, the joint grid and the bullets.
+
 ## [1.7.1](https://github.com/Rawframe-Project/maul2d/compare/v1.7.0...v1.7.1) (2026-12-05)
 
 This release fixes `m2ComputeHull` for clouds with a coordinate near the subnormal range. The simulation steps to the same bits as 1.7.0, no golden line moves, and snapshots and tapes written by 1.7.0 are read as before.
