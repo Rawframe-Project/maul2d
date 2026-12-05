@@ -9,6 +9,14 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.0](https://github.com/Rawframe-Project/maul2d/compare/v1.7.1...v1.8.0) (2026-12-05)
+
+
+### Changed
+
+* **collision:** refit a proxy in place when its move stays near ([#432](https://github.com/Rawframe-Project/maul2d/issues/432)) ([94d65cb](https://github.com/Rawframe-Project/maul2d/commit/94d65cb118cc635505cd8b07c281a4b1831d47c2))
+* **collision:** search pairs on the task hooks when many shapes move ([#430](https://github.com/Rawframe-Project/maul2d/issues/430)) ([74872fe](https://github.com/Rawframe-Project/maul2d/commit/74872fe02e98c8f144cbdf2c3fc1a50d46f272b9))
+
 ## [1.7.1](https://github.com/Rawframe-Project/maul2d/compare/v1.7.0...v1.7.1) (2026-12-05)
 
 This release fixes `m2ComputeHull` for clouds with a coordinate near the subnormal range. The simulation steps to the same bits as 1.7.0, no golden line moves, and snapshots and tapes written by 1.7.0 are read as before.
