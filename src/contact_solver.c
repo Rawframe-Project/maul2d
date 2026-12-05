@@ -245,11 +245,11 @@ void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t b
             m2ContactConstraint* c =
                 plan->constraints + world->solver.colorOrder[block->first + lane];
             PrepareConstraint(world, c, plan->soft);
-            m2PackContactLane(block, lane, c);
+            m2PackContactLane(world, block, lane, c);
         }
         for (int32_t lane = block->lanes; lane < M2_LANES; ++lane)
         {
-            m2PadContactLane(block, lane, world->bodies.bodyCapacity);
+            m2PadContactLane(world, block, lane, world->bodies.bodyCapacity);
         }
     }
 }
@@ -286,7 +286,7 @@ void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactSt
     m2ContactBlock block;
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
-        m2PadContactLane(&block, lane, world->bodies.bodyCapacity);
+        m2PadContactLane(world, &block, lane, world->bodies.bodyCapacity);
     }
     block.lanes = 1;
     block.first = begin;
@@ -294,7 +294,7 @@ void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactSt
     {
         m2ContactConstraint* c = plan->constraints + world->solver.colorOrder[k];
         block.pointCount = c->pointCount;
-        m2PackContactLane(&block, 0, c);
+        m2PackContactLane(world, &block, 0, c);
         m2RunContactBlock(world, &block, stage, plan->invH, plan->reversed);
         m2UnpackContactLane(&block, 0, c);
     }

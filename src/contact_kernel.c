@@ -107,12 +107,12 @@ static void ScatterPair(m2World* world, const m2ContactBlock* b, const Pair* p)
     {
         int32_t bodyA = b->bodyA[lane];
         int32_t bodyB = b->bodyB[lane];
-        if (world->bodies.types[bodyA] == (uint8_t)m2_dynamicBody)
+        if (b->writeA[lane] != 0)
         {
             world->bodies.linearVelocities[bodyA] = (m2Vec2){lanes[0][lane], lanes[1][lane]};
             world->bodies.angularVelocities[bodyA] = lanes[2][lane];
         }
-        if (world->bodies.types[bodyB] == (uint8_t)m2_dynamicBody)
+        if (b->writeB[lane] != 0)
         {
             world->bodies.linearVelocities[bodyB] = (m2Vec2){lanes[3][lane], lanes[4][lane]};
             world->bodies.angularVelocities[bodyB] = lanes[5][lane];
@@ -360,10 +360,13 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
     ScatterPair(world, block, &p);
 }
 
-void m2PackContactLane(m2ContactBlock* block, int32_t lane, const m2ContactConstraint* c)
+void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
+                       const m2ContactConstraint* c)
 {
     block->bodyA[lane] = c->bodyA;
     block->bodyB[lane] = c->bodyB;
+    block->writeA[lane] = world->bodies.types[c->bodyA] == (uint8_t)m2_dynamicBody ? 1 : 0;
+    block->writeB[lane] = world->bodies.types[c->bodyB] == (uint8_t)m2_dynamicBody ? 1 : 0;
     block->pairIndex[lane] = c->pairIndex;
     block->invMassA[lane] = c->invMassA;
     block->invIA[lane] = c->invIA;
@@ -397,7 +400,8 @@ void m2PackContactLane(m2ContactBlock* block, int32_t lane, const m2ContactConst
     }
 }
 
-void m2PadContactLane(m2ContactBlock* block, int32_t lane, int32_t dummyBody)
+void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
+                      int32_t dummyBody)
 {
     m2ContactConstraint inert = {0};
     inert.pairIndex = -1;
@@ -407,7 +411,7 @@ void m2PadContactLane(m2ContactBlock* block, int32_t lane, int32_t dummyBody)
     inert.pointCount = 2;
     inert.points[0].gap = 1.0f; // separated: the row never acts
     inert.points[1].gap = 1.0f;
-    m2PackContactLane(block, lane, &inert);
+    m2PackContactLane(world, block, lane, &inert);
 }
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
