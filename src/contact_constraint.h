@@ -37,7 +37,9 @@ typedef struct m2ContactConstraint
     float rollingResistance; // the pair's, times the larger radius
     float rollingMass;
     float rollingImpulse;
-    m2Softness softness;
+    float pushRate;     // the soft row's mass scale times its bias rate
+    float massScale;    // the soft row's
+    float impulseScale; // the soft row's
     int32_t pointCount;
     m2ContactPoint points[2];
 } m2ContactConstraint;

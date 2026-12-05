@@ -315,12 +315,27 @@ typedef struct m2BodyKick
     float angularDamping; // 1 / (1 + h d)
 } m2BodyKick;
 
+// A body's motion while the solver runs, packed so a lane block loads
+// a body's velocity, or its motion since the step began, as one row of
+// four floats. The solver works on these and writes the velocities back
+// to the bodies when it is done.
+typedef struct m2BodyState
+{
+    m2Vec2 v;  // linear velocity
+    float w;   // angular velocity
+    float pad; // unused; keeps the second row on a 16-byte boundary
+    m2Vec2 dp; // f32 translation since the step began
+    m2Rot dq;  // rotation since the step began
+} m2BodyState;
+
+_Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four floats");
+
 // Solver scratch: step-transient, zeroed at prepare, plus the last
 // step's coloring diagnostics.
 typedef struct m2SolverScratch
 {
-    m2Vec2* deltaPositions; // f32 position deltas within the step
-    m2Rot* deltaRotations;
+    // Per body slot, and the padding lanes' dummy after them.
+    m2BodyState* bodyStates;
     int32_t* movingBodies;     // the bodies the integrator moves, ascending (step-transient)
     m2BodyKick* bodyKicks;     // per moving body, by its place in movingBodies (step-transient)
     void* constraintScratch;   // m2ContactConstraint[pairCapacity]
