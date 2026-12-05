@@ -17,6 +17,7 @@
 #include "contact_kernel.h"
 
 #include "simd.h"
+#include "simd_rows.h"
 #include "world_internal.h"
 
 // The arms of one contact point, every lane.
@@ -62,27 +63,33 @@ static Arms LoadArms(const m2LanePoint* p)
     return r;
 }
 
-static Pair GatherPair(const m2World* world, const m2ContactBlock* b)
+// Row `first` / 4 of each lane's body state: at 0 the velocity (vx, vy,
+// w, pad), at 4 the motion since the step began (dpx, dpy, dq.c, dq.s).
+static void StateRows(const m2BodyState* states, const int32_t* bodies, int32_t first,
+                      const float* rows[M2_LANES])
 {
-    float lanes[6][M2_LANES];
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
-        m2Vec2 vA = world->bodies.linearVelocities[b->bodyA[lane]];
-        m2Vec2 vB = world->bodies.linearVelocities[b->bodyB[lane]];
-        lanes[0][lane] = vA.x;
-        lanes[1][lane] = vA.y;
-        lanes[2][lane] = world->bodies.angularVelocities[b->bodyA[lane]];
-        lanes[3][lane] = vB.x;
-        lanes[4][lane] = vB.y;
-        lanes[5][lane] = world->bodies.angularVelocities[b->bodyB[lane]];
+        rows[lane] = (const float*)(states + bodies[lane]) + first;
     }
+}
+
+static Pair GatherPair(const m2World* world, const m2ContactBlock* b)
+{
+    const float* rows[M2_LANES];
+    m2f8 a[4];
+    m2f8 c[4];
+    StateRows(world->solver.bodyStates, b->bodyA, 0, rows);
+    m2F8LoadRows4(rows, a);
+    StateRows(world->solver.bodyStates, b->bodyB, 0, rows);
+    m2F8LoadRows4(rows, c);
     Pair p;
-    p.vAx = m2F8Load(lanes[0]);
-    p.vAy = m2F8Load(lanes[1]);
-    p.wA = m2F8Load(lanes[2]);
-    p.vBx = m2F8Load(lanes[3]);
-    p.vBy = m2F8Load(lanes[4]);
-    p.wB = m2F8Load(lanes[5]);
+    p.vAx = a[0];
+    p.vAy = a[1];
+    p.wA = a[2];
+    p.vBx = c[0];
+    p.vBy = c[1];
+    p.wB = c[2];
     p.mA = m2F8Load(b->invMassA);
     p.iA = m2F8Load(b->invIA);
     p.mB = m2F8Load(b->invMassB);
@@ -94,50 +101,37 @@ static Pair GatherPair(const m2World* world, const m2ContactBlock* b)
 
 // Only dynamic bodies are written: a static or kinematic body appears in
 // many blocks of one color, and even an unchanged write would race.
+// A lane whose body is not written stores into a sink instead.
 static void ScatterPair(m2World* world, const m2ContactBlock* b, const Pair* p)
 {
-    float lanes[6][M2_LANES];
-    m2F8Store(lanes[0], p->vAx);
-    m2F8Store(lanes[1], p->vAy);
-    m2F8Store(lanes[2], p->wA);
-    m2F8Store(lanes[3], p->vBx);
-    m2F8Store(lanes[4], p->vBy);
-    m2F8Store(lanes[5], p->wB);
+    float sink[M2_LANES][4];
+    float* rows[M2_LANES];
+    m2BodyState* states = world->solver.bodyStates;
+    m2f8 zero = m2F8Zero();
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
-        int32_t bodyA = b->bodyA[lane];
-        int32_t bodyB = b->bodyB[lane];
-        if (b->writeA[lane] != 0)
-        {
-            world->bodies.linearVelocities[bodyA] = (m2Vec2){lanes[0][lane], lanes[1][lane]};
-            world->bodies.angularVelocities[bodyA] = lanes[2][lane];
-        }
-        if (b->writeB[lane] != 0)
-        {
-            world->bodies.linearVelocities[bodyB] = (m2Vec2){lanes[3][lane], lanes[4][lane]};
-            world->bodies.angularVelocities[bodyB] = lanes[5][lane];
-        }
+        rows[lane] = b->writeA[lane] != 0 ? &states[b->bodyA[lane]].v.x : sink[lane];
     }
+    m2f8 a[4] = {p->vAx, p->vAy, p->wA, zero};
+    m2F8StoreRows4(rows, a);
+    for (int32_t lane = 0; lane < M2_LANES; ++lane)
+    {
+        rows[lane] = b->writeB[lane] != 0 ? &states[b->bodyB[lane]].v.x : sink[lane];
+    }
+    m2f8 c[4] = {p->vBx, p->vBy, p->wB, zero};
+    m2F8StoreRows4(rows, c);
 }
 
 static Drift GatherDrift(const m2World* world, const m2ContactBlock* b)
 {
-    float lanes[6][M2_LANES];
-    for (int32_t lane = 0; lane < M2_LANES; ++lane)
-    {
-        int32_t bodyA = b->bodyA[lane];
-        int32_t bodyB = b->bodyB[lane];
-        m2Vec2 dA = world->solver.deltaPositions[bodyA];
-        m2Vec2 dB = world->solver.deltaPositions[bodyB];
-        lanes[0][lane] = dB.x - dA.x;
-        lanes[1][lane] = dB.y - dA.y;
-        lanes[2][lane] = world->solver.deltaRotations[bodyA].c;
-        lanes[3][lane] = world->solver.deltaRotations[bodyA].s;
-        lanes[4][lane] = world->solver.deltaRotations[bodyB].c;
-        lanes[5][lane] = world->solver.deltaRotations[bodyB].s;
-    }
-    Drift d = {m2F8Load(lanes[0]), m2F8Load(lanes[1]), m2F8Load(lanes[2]),
-               m2F8Load(lanes[3]), m2F8Load(lanes[4]), m2F8Load(lanes[5])};
+    const float* rows[M2_LANES];
+    m2f8 a[4];
+    m2f8 c[4];
+    StateRows(world->solver.bodyStates, b->bodyA, 4, rows);
+    m2F8LoadRows4(rows, a);
+    StateRows(world->solver.bodyStates, b->bodyB, 4, rows);
+    m2F8LoadRows4(rows, c);
+    Drift d = {m2F8Sub(c[0], a[0]), m2F8Sub(c[1], a[1]), a[2], a[3], c[2], c[3]};
     return d;
 }
 
