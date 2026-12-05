@@ -380,9 +380,9 @@ void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane
     block->rollingResistance[lane] = c->rollingResistance;
     block->rollingMass[lane] = c->rollingMass;
     block->rollingImpulse[lane] = c->rollingImpulse;
-    block->pushRate[lane] = c->softness.massScale * c->softness.biasRate;
-    block->massScale[lane] = c->softness.massScale;
-    block->impulseScale[lane] = c->softness.impulseScale;
+    block->pushRate[lane] = c->pushRate;
+    block->massScale[lane] = c->massScale;
+    block->impulseScale[lane] = c->impulseScale;
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
         const m2ContactPoint* cp = &c->points[k];
@@ -400,8 +400,7 @@ void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane
     }
 }
 
-void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
-                      int32_t dummyBody)
+void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane, int32_t dummyBody)
 {
     m2ContactConstraint inert = {0};
     inert.pairIndex = -1;
@@ -421,5 +420,32 @@ void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactCon
     {
         c->points[k].normalImpulse = block->points[k].normalImpulse[lane];
         c->points[k].tangentImpulse = block->points[k].tangentImpulse[lane];
+    }
+}
+
+void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
+{
+    c->normal = (m2Vec2){block->normalX[lane], block->normalY[lane]};
+    c->friction = block->friction[lane];
+    c->restitution = block->restitution[lane];
+    c->beltSpeed = block->beltSpeed[lane];
+    c->rollingResistance = block->rollingResistance[lane];
+    c->rollingMass = block->rollingMass[lane];
+    c->rollingImpulse = block->rollingImpulse[lane];
+    c->pushRate = block->pushRate[lane];
+    c->massScale = block->massScale[lane];
+    c->impulseScale = block->impulseScale[lane];
+    for (int32_t k = 0; k < c->pointCount; ++k)
+    {
+        const m2LanePoint* point = &block->points[k];
+        m2ContactPoint* cp = &c->points[k];
+        cp->armA = (m2Vec2){point->armAX[lane], point->armAY[lane]};
+        cp->armB = (m2Vec2){point->armBX[lane], point->armBY[lane]};
+        cp->gap = point->gap[lane];
+        cp->approach = point->approach[lane];
+        cp->normalMass = point->normalMass[lane];
+        cp->tangentMass = point->tangentMass[lane];
+        cp->normalImpulse = point->normalImpulse[lane];
+        cp->tangentImpulse = point->tangentImpulse[lane];
     }
 }

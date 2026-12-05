@@ -65,9 +65,11 @@ typedef struct m2ContactBlock
 
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
                        const m2ContactConstraint* c);
-void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
-                      int32_t dummyBody);
+void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane, int32_t dummyBody);
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c);
+// Reads everything a lane's preparation wrote back into its constraint,
+// whose bodies, masses, pair and point count it keeps.
+void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c);
 
 // Runs one stage on one block. The block's constraints share no dynamic
 // body, so blocks of one color may run at once.
