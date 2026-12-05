@@ -213,18 +213,22 @@ m2Result m2CheckPolygon(const m2Polygon* polygon)
 }
 
 // Twice the signed area of the triangle o, a, b: positive when b lies
-// to the left of o->a.
-static float Turn(m2Vec2 o, m2Vec2 a, m2Vec2 b)
+// to the left of o->a. In f64, where no product of float differences
+// underflows: in f32, two points a subnormal apart in x give turns below
+// FLT_MIN that round alike, and the monotone chain would drop a point of
+// the hull as collinear.
+static double Turn(m2Vec2 o, m2Vec2 a, m2Vec2 b)
 {
-    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    return ((double)a.x - (double)o.x) * ((double)b.y - (double)o.y) -
+           ((double)a.y - (double)o.y) * ((double)b.x - (double)o.x);
 }
 
 // The distance of p from the line through a and b.
 static float LineDistance(m2Vec2 a, m2Vec2 b, m2Vec2 p)
 {
     float length = EdgeLength(a, b);
-    return length > 0.0f ? (Turn(a, b, p) < 0.0f ? -Turn(a, b, p) : Turn(a, b, p)) / length
-                         : EdgeLength(a, p);
+    double turn = Turn(a, b, p);
+    return length > 0.0f ? (float)((turn < 0.0 ? -turn : turn) / (double)length) : EdgeLength(a, p);
 }
 
 // Keeps the first of any points closer than four linear slops. Returns
@@ -270,7 +274,7 @@ static int32_t MonotoneChain(m2Vec2* ps, int32_t n, m2Vec2* hull)
     int32_t k = 0;
     for (int32_t i = 0; i < n; ++i)
     {
-        while (k >= 2 && Turn(hull[k - 2], hull[k - 1], ps[i]) <= 0.0f)
+        while (k >= 2 && Turn(hull[k - 2], hull[k - 1], ps[i]) <= 0.0)
         {
             k -= 1;
         }
@@ -278,7 +282,7 @@ static int32_t MonotoneChain(m2Vec2* ps, int32_t n, m2Vec2* hull)
     }
     for (int32_t i = n - 2, lower = k + 1; i >= 0; --i)
     {
-        while (k >= lower && Turn(hull[k - 2], hull[k - 1], ps[i]) <= 0.0f)
+        while (k >= lower && Turn(hull[k - 2], hull[k - 1], ps[i]) <= 0.0)
         {
             k -= 1;
         }

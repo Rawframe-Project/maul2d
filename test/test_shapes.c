@@ -490,6 +490,14 @@ static void TestHullKeepsEveryPoint(void)
     }
     CHECK(m2ComputeHull(circle, 256, 0.0f, &hull) == m2_errorLimit,
           "a circle of 256 points is m2_errorLimit, not a shrunken octagon");
+
+    // Two points on the y axis, and a third a subnormal x to the right
+    // of it, so it sorts last. The turns among the three are products
+    // below FLT_MIN, which a float rounds to the same value.
+    m2Vec2 tiny[4] = {{-8.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.05f}, {1.0e-44f, -1.3f}};
+    CHECK(m2ComputeHull(tiny, 4, 0.0f, &hull) == m2_success &&
+              FarthestOutside(&hull, tiny, 4) <= 0.0101f,
+          "a point a subnormal off the axis keeps the top of the axis in the hull");
 }
 
 static void TestComputeHull(void)
