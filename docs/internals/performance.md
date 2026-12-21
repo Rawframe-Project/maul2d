@@ -26,14 +26,14 @@ test/differential/count_instructions.sh
 
 ## Where it stands
 
-Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D: times from the `linux-differential` preset (GCC 14), instructions from `linux-differential-clang` (Clang 20). A ratio is Maul2D's figure over Box2D's; above 1 is slower.
+Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D: times from the `linux-differential` preset (GCC 14), instructions from `linux-differential-clang` (Clang 20). A ratio is Maul2D's figure over Box2D's; above 1 is slower. The machine had other work during this run, so read the times as rough and the instructions as exact.
 
 | scene | Maul2D ms, 1 worker | Box2D ms | ratio | Maul2D ms, 4 workers | Box2D ms | ratio | instructions per step, Maul2D / Box2D | ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large_pyramid | 4.98 | 3.25 | 1.53 | 1.95 | 1.07 | 1.82 | 53.7 M / 37.1 M | 1.45 |
-| scatter | 1.76 | 0.93 | 1.90 | 1.27 | 0.63 | 2.03 | 18.0 M / 10.6 M | 1.70 |
-| joint_grid | 3.09 | 1.41 | 2.20 | 1.95 | 0.77 | 2.53 | 35.9 M / 19.8 M | 1.81 |
-| bullets | 0.94 | 0.50 | 1.85 | 0.99 | 0.37 | 2.69 | 7.8 M / 3.5 M | 2.24 |
+| large_pyramid | 5.14 | 3.09 | 1.67 | 2.17 | 1.37 | 1.58 | 52.4 M / 37.1 M | 1.41 |
+| scatter | 1.93 | 1.07 | 1.81 | 0.99 | 0.71 | 1.39 | 17.1 M / 10.6 M | 1.61 |
+| joint_grid | 1.72 | 1.42 | 1.21 | 0.91 | 0.67 | 1.37 | 16.6 M / 19.8 M | 0.84 |
+| bullets | 0.68 | 0.59 | 1.16 | 0.47 | 0.38 | 1.24 | 5.2 M / 3.5 M | 1.49 |
 
 ## Targets
 
@@ -42,7 +42,7 @@ Every target is a ratio of 1 or less: no slower than Box2D at the same work.
 | target | large_pyramid | scatter | joint_grid | bullets |
 | --- | --- | --- | --- | --- |
 | time, 1 worker | not met, #390 | not met, #391 | not met, #392 | not met, #393 |
-| instructions per step | not met, #390 | not met, #391 | not met, #392 | not met, #393 |
+| instructions per step | not met, #390 | not met, #391 | met | not met, #393 |
 | time, 4 workers | not met, #389 | not met, #389 | not met, #389 | not met, #389 |
 
 ## Where the time goes
@@ -52,7 +52,7 @@ The issues carry callgrind profiles. In short:
 - **Workers (#389).** The solve runs as Box2D's does: one task for the whole solve, whose ranges take blocks of each stage the calling thread publishes, with joints and contacts colored together and preparation, integration and the impulse store split into blocks. The pair search's tree queries run on the hooks too when many shapes moved. What still runs on the calling thread is the proxy refit after the step (each proxy that left its fat box is refitted in place or reinserted into its tree, an order the tree's shape depends on), the merge of the pair list, the solve's planning (selecting and coloring the constraints), islands and sleep. With four workers, the refit is about a sixth of the joint grid's step and a twentieth of the scattered bodies', and the planning about a sixth of the pyramid's solve.
 - **Contacts (#390).** The contact solve, preparation and the step's own glue cost 28% to 73% more than Box2D's counterparts. Polygon collision is on par.
 - **Pairs (#391).** A proxy that leaves its fat box but stays near, inside the box of its leaf's ancestor four levels up, keeps its leaf and refits the boxes above it; one that jumps is reinserted. Box2D instead enlarges its proxies and rebuilds its trees in bulk, which would leave a tree out of AVL balance, and the snapshot check and the fixed query stack rely on that balance. With one worker, the refit and the pair search together cost about 0.24 ms of the scattered bodies' step against Box2D's 0.20, and 0.37 ms of the joint grid's against 0.34; the rest of the gap in those scenes is the narrowphase and the solve.
-- **Joints (#392).** The joint point pair solves its 2x2 mass in f64 (`docs/internals/determinism.md`), and the joints pass through a generic dispatch.
+- **Joints (#392).** A color's revolute joints with no motor, limit or spring are solved eight at a time in SIMD lanes, as contacts are; Box2D solves its joints one at a time. The point pair keeps its f64 mass (`docs/internals/determinism.md`), in f64 lanes. Every other joint, and the overflow, passes through the generic scalar dispatch.
 - **Bullets (#393).** Continuous collision costs four times Box2D's, and the contact solve costs far more than Box2D's for bodies that rarely touch.
 
 Determinism comes first: no change for speed may break the rules in `docs/internals/determinism.md`, and each is measured against them.

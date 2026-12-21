@@ -98,6 +98,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/joint_edges.c
     src/joint_filter.c
     src/joint_gear.c
+    src/joint_kernel.c
     src/joint_motor.c
     src/joint_mouse.c
     src/joint_prismatic.c

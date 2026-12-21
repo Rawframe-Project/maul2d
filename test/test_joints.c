@@ -3747,6 +3747,102 @@ static void TestMoreJointsThanPairs(void)
     m2DestroyWorld(world);
 }
 
+// A mixed net of revolute joints: rows of balls hung between a static, a
+// kinematic and long-armed bodies, some joints soft, one body in more
+// joints than there are graph colors. Returns the number of bodies.
+static int32_t BuildRevoluteNet(m2World* world, m2BodyId* bodies, bool slots)
+{
+    enum
+    {
+        SIDE = 9,
+        SPOKES = 30
+    };
+    int32_t count = 0;
+    m2Circle ball = {{0.0f, 0.0f}, 0.2f};
+    m2ShapeDef sd = m2DefaultShapeDef();
+    for (int32_t i = 0; i < SIDE * SIDE + SPOKES; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = i == 0 ? m2_staticBody : (i == SIDE - 1 ? m2_kinematicBody : m2_dynamicBody);
+        bd.position = i < SIDE * SIDE ? (m2Pos2){(double)(i % SIDE), -(double)(i / SIDE)}
+                                      : (m2Pos2){20.0 + 0.5 * (double)(i % 7), (double)(i % 11)};
+        bd.linearVelocity = i == SIDE - 1 ? (m2Vec2){0.5f, 0.1f} : (m2Vec2){0.0f, 0.0f};
+        bd.angularVelocity = i == SIDE - 1 ? 1.0f : 0.0f;
+        bodies[count] = NewBody(world, &bd);
+        sd.density = i % 5 == 3 ? 20.0f : 1.0f;
+        NewCircleShape(world, bodies[count], &sd, &ball);
+        count += 1;
+    }
+    for (int32_t i = 1; i < count; ++i)
+    {
+        bool spoke = i >= SIDE * SIDE;
+        for (int32_t side = 0; side < (spoke ? 1 : 2); ++side)
+        {
+            int32_t other = spoke ? SIDE * SIDE : (side == 0 ? i - 1 : i - SIDE);
+            if (other < 0 || other == i || (!spoke && side == 0 && i % SIDE == 0))
+            {
+                continue;
+            }
+            m2Pos2 a = m2Body_GetPosition(world, bodies[other]);
+            m2Pos2 b = m2Body_GetPosition(world, bodies[i]);
+            m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+            jd.bodyIdA = bodies[other];
+            jd.bodyIdB = bodies[i];
+            jd.localAnchorA = (m2Vec2){0.0f, 0.1f};
+            jd.localAnchorB = (m2Vec2){(float)(a.x - b.x), (float)(a.y - b.y) + 0.1f};
+            jd.constraintHertz = i % 4 == 2 ? 3.0f : 0.0f;
+            jd.constraintDampingRatio = 0.7f;
+            // A spring without a stiffness adds no row, but takes the joint
+            // out of the lanes: the scalar solver runs it.
+            jd.enableSpring = slots;
+            jd.springHertz = 0.0f;
+            m2JointId joint;
+            CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "a joint of the net");
+        }
+    }
+    return count;
+}
+
+// The lanes give each plain revolute joint the bits the scalar solver
+// gives it.
+static void TestJointLanesMatchTheScalarSolver(void)
+{
+    enum
+    {
+        MOST = 128
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* worlds[2] = {NewWorld(&def), NewWorld(&def)};
+    m2BodyId bodies[2][MOST];
+    int32_t count = BuildRevoluteNet(worlds[0], bodies[0], false);
+    CHECK(BuildRevoluteNet(worlds[1], bodies[1], true) == count, "the same net twice");
+    bool same = true;
+    int32_t overflow = 0;
+    for (int32_t s = 0; s < 240; ++s)
+    {
+        for (int32_t w = 0; w < 2; ++w)
+        {
+            Step(worlds[w], 1.0f / 60.0f, 4);
+        }
+        overflow = m2World_GetCounters(worlds[0]).overflowCount;
+        for (int32_t i = 0; i < count; ++i)
+        {
+            m2Transform a = m2Body_GetTransform(worlds[0], bodies[0][i]);
+            m2Transform b = m2Body_GetTransform(worlds[1], bodies[1][i]);
+            m2Vec2 va = m2Body_GetLinearVelocity(worlds[0], bodies[0][i]);
+            m2Vec2 vb = m2Body_GetLinearVelocity(worlds[1], bodies[1][i]);
+            float wa = m2Body_GetAngularVelocity(worlds[0], bodies[0][i]);
+            float wb = m2Body_GetAngularVelocity(worlds[1], bodies[1][i]);
+            same = same && memcmp(&a, &b, sizeof(a)) == 0 && memcmp(&va, &vb, sizeof(va)) == 0 &&
+                   memcmp(&wa, &wb, sizeof(wa)) == 0;
+        }
+    }
+    CHECK(overflow > 0, "the hub's joints overflow the colors");
+    CHECK(same, "the lanes and the scalar solver give the same bits");
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+}
+
 int main(void)
 {
     TestSoftRevoluteLimit();
@@ -3798,6 +3894,7 @@ int main(void)
     TestBreakRollback();
     TestSwitchedOffSpringsForgetTheirImpulse();
     TestMoreJointsThanPairs();
+    TestJointLanesMatchTheScalarSolver();
 
     if (s_failures > 0)
     {

@@ -8,6 +8,7 @@
 #ifndef MAUL2D_SRC_JOINT_SOLVER_H
 #define MAUL2D_SRC_JOINT_SOLVER_H
 
+#include "joint_kernel.h"
 #include "joint_row.h"
 #include "solver_base.h"
 #include "world_internal.h"
@@ -106,11 +107,24 @@ extern const m2JointKind m2_ratchetJointKind;
 
 // The step's joint stages, in the order the solver runs them. Selection
 // lists the joints solved this step in solver.jointOrder, in slot order,
-// and returns how many; graph coloring then gives each constraint slot
-// its jointIndex, and prepare fills slots [begin, end). The passes take
-// a run of slots whose joints share no dynamic body, or run them in
-// order.
+// and returns how many. Graph coloring then puts each color's plain
+// joints in the lanes of its blocks and gives every other joint a
+// constraint slot, and prepare fills blocks or slots [begin, end). The
+// passes take a run of blocks or slots whose joints share no dynamic
+// body, or run slots in order.
 int32_t m2SelectJoints(m2World* world);
+
+// A revolute joint with no motor, limit or spring, and no impulse left
+// from one: the point pair alone holds it, so a block can.
+M2_NODISCARD bool m2JointIsPlain(const m2World* world, int32_t joint);
+
+// Bytes of the block scratch for a joint capacity.
+size_t m2JointBlockScratchBytes(int32_t jointCapacity);
+
+void m2PrepareJointBlocks(m2World* world, int32_t begin, int32_t end, float h);
+void m2WarmStartJointBlocks(m2World* world, int32_t begin, int32_t end);
+void m2SolveJointBlocks(m2World* world, int32_t begin, int32_t end, bool biased);
+void m2StoreJointBlocks(m2World* world, int32_t begin, int32_t end);
 void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begin, int32_t end,
                          float h);
 void m2WarmStartJoints(m2World* world, m2JointConstraint* joints, int32_t count);

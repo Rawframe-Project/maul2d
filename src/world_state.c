@@ -7,6 +7,7 @@
 #include "world_state.h"
 
 #include "contact_solver.h"
+#include "joint_solver.h"
 #include "state_checks.h"
 #include "world_internal.h"
 
@@ -37,6 +38,7 @@ typedef enum m2Extent
     m2_extent_waterVolume,
     m2_extent_constraintBytes,
     m2_extent_contactBlockBytes,
+    m2_extent_jointBlockBytes,
     m2_extent_markBytes,
 } m2Extent;
 
@@ -416,6 +418,7 @@ static const m2StateArray s_state[] = {
     M2_STATE_BYTES(particles.particleProxiesTmp, 16, particle, M2_STATE_PARTICLES),
     M2_STATE_BYTES(solver.constraintScratch, 1, constraintBytes, 0),
     M2_STATE_BYTES(solver.contactBlocks, 1, contactBlockBytes, 0),
+    M2_STATE_BYTES(solver.jointBlocks, 1, jointBlockBytes, 0),
     M2_STATE_BYTES(restoreMarks, 1, markBytes, 0),
 };
 
@@ -456,6 +459,8 @@ static size_t ExtentCount(const m2World* world, uint8_t extent)
         return m2ConstraintScratchBytes(world->contacts.pairCapacity, world->joints.jointCapacity);
     case m2_extent_contactBlockBytes:
         return m2ContactBlockScratchBytes(world->contacts.pairCapacity);
+    case m2_extent_jointBlockBytes:
+        return m2JointBlockScratchBytes(world->joints.jointCapacity);
     case m2_extent_markBytes:
     {
         int32_t most = world->bodies.bodyCapacity;
