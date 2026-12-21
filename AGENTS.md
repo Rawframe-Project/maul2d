@@ -12,7 +12,8 @@ It never compromises on:
 ## Commands
 
 ```sh
-tools/check.sh changed          # before every push: rules, format, the asan preset for the labels touched (< 2 min)
+tools/check.sh quick            # the pre-push hook runs it: rules and format, no build (seconds)
+tools/check.sh changed          # adds clang-tidy and the asan preset for the labels touched (< 2 min)
 tools/check.sh pr               # what the pull request check runs (< 10 min)
 tools/check.sh full             # adds TSan, Release, the testbed and the nightly simulation (< 20 min)
 cmake --preset linux-clang-20-asan && cmake --build --preset linux-clang-20-asan   # one CI cell
