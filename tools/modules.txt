@@ -10,7 +10,7 @@ ccd: broadphase contact distance joint_edges math_functions rotation solver_base
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv math_functions object_ids parallel world_internal
 contact_constraint: solver_base
-contact_kernel: contact_constraint simd world_internal
+contact_kernel: contact_constraint simd simd_rows world_internal
 contact_solver: contact_constraint contact_kernel graph_color joint_solver solver_base world_internal
 core:
 cpu:
@@ -62,6 +62,7 @@ rotation: core
 shape: broadphase distance fpenv island journal mass object_ids proxies world_internal
 shape_read: fpenv object_ids shape world_internal
 simd:
+simd_rows: simd
 snapshot: fpenv joint joint_edges journal snapshot_check world_internal world_state
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read world_internal world_state
 snapshot_pairs: broadphase contact geometry snapshot_read world_internal world_state

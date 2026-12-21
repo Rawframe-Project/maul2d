@@ -38,18 +38,19 @@ M2_NODISCARD static bool Moving(const m2World* world, int32_t i)
 // it, but m2Body_SetAngularVelocity can, and the zero holds it then too.
 static void HoldLockedAxes(m2World* world, int32_t i)
 {
+    m2BodyState* state = &world->solver.bodyStates[i];
     uint8_t locks = world->bodies.motionLocks[i];
     if (locks & M2_LOCK_LINEAR_X)
     {
-        world->bodies.linearVelocities[i].x = 0.0f;
+        state->v.x = 0.0f;
     }
     if (locks & M2_LOCK_LINEAR_Y)
     {
-        world->bodies.linearVelocities[i].y = 0.0f;
+        state->v.y = 0.0f;
     }
     if (world->bodies.fixedRotations[i] != 0)
     {
-        world->bodies.angularVelocities[i] = 0.0f;
+        state->w = 0.0f;
     }
 }
 
@@ -87,12 +88,10 @@ static void IntegrateVelocities(m2World* world, int32_t begin, int32_t end, floa
             world->solver.bodyKicks[place] = BodyKick(world, i, h);
         }
         m2BodyKick k = world->solver.bodyKicks[place];
-        world->bodies.linearVelocities[i].x = m2SaturateF(
-            k.linear.x + k.linearDamping * world->bodies.linearVelocities[i].x, M2_SPEED_LIMIT);
-        world->bodies.linearVelocities[i].y = m2SaturateF(
-            k.linear.y + k.linearDamping * world->bodies.linearVelocities[i].y, M2_SPEED_LIMIT);
-        world->bodies.angularVelocities[i] = m2SaturateF(
-            k.angular + k.angularDamping * world->bodies.angularVelocities[i], M2_SPEED_LIMIT);
+        m2BodyState* state = &world->solver.bodyStates[i];
+        state->v.x = m2SaturateF(k.linear.x + k.linearDamping * state->v.x, M2_SPEED_LIMIT);
+        state->v.y = m2SaturateF(k.linear.y + k.linearDamping * state->v.y, M2_SPEED_LIMIT);
+        state->w = m2SaturateF(k.angular + k.angularDamping * state->w, M2_SPEED_LIMIT);
         HoldLockedAxes(world, i);
     }
 }
@@ -102,22 +101,22 @@ static void IntegrateVelocities(m2World* world, int32_t begin, int32_t end, floa
 // after every solver stage has had its say, so an over-constrained
 // setup that pumps velocity each substep is stopped at the source
 // before it can reach infinity. Ordinary scenes never reach either cap.
-static void CapVelocity(m2World* world, int32_t i, float invH)
+static void CapVelocity(m2BodyState* state, float invH)
 {
-    float vx = world->bodies.linearVelocities[i].x;
-    float vy = world->bodies.linearVelocities[i].y;
+    float vx = state->v.x;
+    float vy = state->v.y;
     float v2 = vx * vx + vy * vy;
     if (v2 > M2_MAX_LINEAR_SPEED * M2_MAX_LINEAR_SPEED)
     {
         float ratio = M2_MAX_LINEAR_SPEED / sqrtf(v2);
-        world->bodies.linearVelocities[i].x = vx * ratio;
-        world->bodies.linearVelocities[i].y = vy * ratio;
+        state->v.x = vx * ratio;
+        state->v.y = vy * ratio;
     }
     float maxW = 0.25f * M2_PI * invH;
-    float w = world->bodies.angularVelocities[i];
+    float w = state->w;
     if (w * w > maxW * maxW)
     {
-        world->bodies.angularVelocities[i] = w * (maxW / m2AbsF(w));
+        state->w = w * (maxW / m2AbsF(w));
     }
 }
 
@@ -126,16 +125,17 @@ static void CapVelocity(m2World* world, int32_t i, float invH)
 // deltas track the motion since the step began.
 static void AdvancePose(m2World* world, int32_t i, float h)
 {
+    m2BodyState* state = &world->solver.bodyStates[i];
     m2Vec2 lc = world->bodies.localCenters[i];
-    m2Vec2 v = world->bodies.linearVelocities[i];
+    m2Vec2 v = state->v;
     m2Vec2 centerBefore = m2RotateVec2(world->bodies.transforms[i].q, lc);
     world->bodies.transforms[i].p.x += (double)v.x * (double)h;
     world->bodies.transforms[i].p.y += (double)v.y * (double)h;
-    world->solver.deltaPositions[i].x += v.x * h;
-    world->solver.deltaPositions[i].y += v.y * h;
-    m2Rot turn = m2RotOfAngle(world->bodies.angularVelocities[i] * h);
+    state->dp.x += v.x * h;
+    state->dp.y += v.y * h;
+    m2Rot turn = m2RotOfAngle(state->w * h);
     world->bodies.transforms[i].q = m2RotCompose(world->bodies.transforms[i].q, turn);
-    world->solver.deltaRotations[i] = m2RotCompose(world->solver.deltaRotations[i], turn);
+    state->dq = m2RotCompose(state->dq, turn);
     m2Vec2 centerAfter = m2RotateVec2(world->bodies.transforms[i].q, lc);
     world->bodies.transforms[i].p.x += (double)(centerBefore.x - centerAfter.x);
     world->bodies.transforms[i].p.y += (double)(centerBefore.y - centerAfter.y);
@@ -155,23 +155,37 @@ static void IntegratePositions(m2World* world, int32_t begin, int32_t end, float
         }
         if (world->bodies.types[i] == (uint8_t)m2_dynamicBody)
         {
-            CapVelocity(world, i, invH);
+            CapVelocity(&world->solver.bodyStates[i], invH);
         }
         HoldLockedAxes(world, i);
         AdvancePose(world, i, h);
     }
 }
 
+// A body's solver state at the start of the step: its velocity, and no
+// motion yet.
+static m2BodyState StartState(const m2World* world, int32_t i)
+{
+    m2BodyState state;
+    state.v = world->bodies.linearVelocities[i];
+    state.w = world->bodies.angularVelocities[i];
+    state.pad = 0.0f;
+    state.dp = (m2Vec2){0.0f, 0.0f};
+    state.dq = (m2Rot){1.0f, 0.0f};
+    return state;
+}
+
 // Lists the bodies the integrator moves, in slot order, and starts every
-// body's motion since the step began at none: the contacts read a still
-// body's too.
+// body's solver state, and the padding lanes' dummy after them: the
+// contacts read a still body's too.
 static int32_t ListMovingBodies(m2World* world)
 {
     int32_t count = 0;
+    int32_t dummy = world->bodies.bodyCapacity;
+    world->solver.bodyStates[dummy] = StartState(world, dummy);
     for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
     {
-        world->solver.deltaPositions[i] = (m2Vec2){0.0f, 0.0f};
-        world->solver.deltaRotations[i] = (m2Rot){1.0f, 0.0f};
+        world->solver.bodyStates[i] = StartState(world, i);
         if (Moving(world, i))
         {
             world->solver.movingBodies[count] = i;
@@ -235,6 +249,7 @@ enum
     STAGE_INTEGRATE_VELOCITIES,
     STAGE_INTEGRATE_POSITIONS,
     STAGE_STORE,
+    STAGE_FINISH,
     STAGE_CONTINUOUS,
     STAGE_FAST,
     STAGE_COLOR,
@@ -350,6 +365,19 @@ static void PrepareContacts(StepWork* w, int32_t begin, int32_t end)
     m2PrepareContactOverflow(w->world, &w->plan, p.begin, p.end);
 }
 
+// Writes the solved velocities of the bodies in places [begin, end) of
+// the moving list back to the bodies; only a moving body's can change.
+static void FinishBodies(m2World* world, int32_t begin, int32_t end)
+{
+    const int32_t* moving = world->solver.movingBodies;
+    for (int32_t place = begin; place < end; ++place)
+    {
+        int32_t i = moving[place];
+        world->bodies.linearVelocities[i] = world->solver.bodyStates[i].v;
+        world->bodies.angularVelocities[i] = world->solver.bodyStates[i].w;
+    }
+}
+
 // Every lane block, then every joint.
 static void Store(StepWork* w, int32_t begin, int32_t end)
 {
@@ -404,6 +432,9 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_STORE:
         Store(w, begin, end);
+        break;
+    case STAGE_FINISH:
+        FinishBodies(w->world, begin, end);
         break;
     case STAGE_CONTINUOUS:
         m2SolveContinuous(w->world, begin, end);
@@ -470,6 +501,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     RunColors(&w, m2_stageRestitution);
     m2StagesRun(&w.runner, STAGE_STORE, LaneBlocks(&w) + Groups(w.jointCount), LANE_BLOCK);
     m2RunContactOverflow(world, &w.plan, m2_stageStore);
+    m2StagesRun(&w.runner, STAGE_FINISH, w.movingCount, BODY_BLOCK);
     // Then the fast bodies sweep from where the step began.
     m2StagesRun(&w.runner, STAGE_FAST, world->bodies.maxBodyIndex, BULLET_BLOCK);
     m2StagesEnd(&w.runner);
