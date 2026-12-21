@@ -48,8 +48,9 @@ void m2RunContactBlocks(m2World* world, const m2ContactPlan* plan, m2ContactStag
 // Runs a stage over the overflow, serially in pair order.
 void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactStage stage);
 
-// sizeof(m2ContactConstraint): the scratch block is sized by its owner.
-int32_t m2ContactConstraintSize(void);
+// Bytes of the constraint scratch: a contact constraint per pair, then a
+// joint constraint per joint.
+size_t m2ConstraintScratchBytes(int32_t pairCapacity, int32_t jointCapacity);
 
 // Bytes of the block scratch for a pair capacity.
 size_t m2ContactBlockScratchBytes(int32_t pairCapacity);
