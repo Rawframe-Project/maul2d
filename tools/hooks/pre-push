@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Sirac Ozmen
-# Runs the changed tier before every push, so a change that breaks the
-# library is caught here instead of in CI. Install once per checkout:
+# Runs the quick tier before every push: the source rules and the format,
+# which build nothing. CI builds and tests every push, and nothing merges
+# until it is green. Install once per checkout:
 #   git config core.hooksPath tools/hooks
-# Inside the Rawframe workspace it takes a slot of the workspace's heavy-job
-# wrapper, and on Windows it runs on Linux, in the workspace's WSL
-# distribution (tools/linux.sh); elsewhere it runs directly.
+# In the Rawframe workspace on Windows it runs on Linux, in the workspace's
+# WSL distribution (tools/linux.sh); elsewhere it runs directly.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 # The check reads the working tree, so a change left out of the commit would
@@ -19,14 +19,13 @@ workspace=""
 dir=$root
 while [ "$dir" != "$(dirname "$dir")" ]; do
     dir=$(dirname "$dir")
-    if [ -f "$dir/tools/heavy.sh" ] && [ -f "$dir/tools/linux.sh" ]; then
+    if [ -f "$dir/tools/linux.sh" ]; then
         workspace=$dir
         break
     fi
 done
-[ -n "$workspace" ] || exec "$root/tools/check.sh" changed
 cd "$root"
 case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) exec "$workspace/tools/heavy.sh" "$workspace/tools/linux.sh" tools/check.sh changed ;;
-*) exec "$workspace/tools/heavy.sh" "$root/tools/check.sh" changed ;;
+MINGW* | MSYS* | CYGWIN*) [ -z "$workspace" ] || exec "$workspace/tools/linux.sh" tools/check.sh quick ;;
 esac
+exec tools/check.sh quick
