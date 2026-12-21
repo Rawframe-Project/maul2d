@@ -89,6 +89,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/geometry.c
     src/graph_color.c
     src/hash.c
+    src/integrate.c
     src/island.c
     src/joint.c
     src/joint_read.c

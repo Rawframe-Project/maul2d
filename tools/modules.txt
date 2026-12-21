@@ -25,6 +25,7 @@ fpenv:
 geometry: core dynamic_tree fpenv math_functions
 graph_color: contact_constraint joint_solver solver_base world_internal
 hash:
+integrate: body_rows rotation simd solver_base world_internal
 island: proxies world_internal
 joint: broadphase fpenv island joint_edges joint_row joint_solver journal math_functions world_internal
 joint_distance: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
@@ -69,7 +70,7 @@ snapshot: fpenv joint joint_edges journal snapshot_check world_internal world_st
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read world_internal world_state
 snapshot_pairs: broadphase contact geometry snapshot_read world_internal world_state
 snapshot_read: dynamic_tree world_internal world_state
-solver: ccd contact_solver graph_color joint joint_solver parallel rotation world_internal
+solver: ccd contact_solver graph_color integrate joint joint_solver parallel world_internal
 solver_base: core
 state_checks: core dynamic_tree geometry
 world: allocator broadphase buoyancy contact cpu fpenv island journal parallel particle proxies snapshot solver world_internal world_state
