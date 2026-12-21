@@ -4,15 +4,16 @@ What verifies a change, locally and in CI, and the time each may take.
 
 ## Locally
 
-`tools/check.sh` runs the checks in three tiers; each includes the one before it. Its builds are the CI cells' presets from `CMakePresets.json`.
+`tools/check.sh` runs the checks in four tiers; each includes the one before it. Its builds are the CI cells' presets from `CMakePresets.json`.
 
 | Tier | Runs | Budget |
 |---|---|---|
-| `changed` | The source, module, length, API documentation, snippet, journal record and patch release rules, test hygiene, the organization's documentation check, `clang-format`, clang-tidy with the assertions compiled out and live on the changed `src/*.c` files, and the `linux-clang-20-asan` preset (scalar backend, assertions and world validation on) with the CTest labels the changed files reach. Every preset it configures must label each of its tests. | under 2 minutes |
+| `quick` | The source, module, length, API documentation, snippet, journal record and patch release rules, test hygiene, the organization's documentation check, and `clang-format` on the changed files. It builds nothing. | seconds |
+| `changed` | Also clang-tidy with the assertions compiled out and live on the changed `src/*.c` files, and the `linux-clang-20-asan` preset (scalar backend, assertions and world validation on) with the CTest labels the changed files reach. Every preset it configures must label each of its tests. | under 2 minutes |
 | `pr` | Every rule on every file, clang-tidy over `src/` with the assertions compiled out and live, the documentation site, and the `linux-clang-20-asan`, `linux-gcc-14` and `linux-shared` presets. | under 10 minutes |
 | `full` | Also the other Linux presets (ThreadSanitizer, Clang Release), the testbed, the Box2D differential, the nightly simulation, and each fuzz target for `FUZZ_SECONDS` (default 20). | under 20 minutes |
 
-Run `changed` before every push. On the shared development machine, run `pr` and `full` through the workspace's heavy-job wrapper. Builds go to `out/<preset>`, each with its log beside it.
+The pre-push hook (`tools/hooks/pre-push`, installed with `git config core.hooksPath tools/hooks`) runs `quick`. Before a push, build what changed and run the tests it reaches; CI is the full check, and nothing merges until it is green. On the shared development machine, run `pr` and `full` through the workspace's heavy-job wrapper. Builds go to `out/<preset>`, each with its log beside it.
 
 ## In CI
 
@@ -28,7 +29,7 @@ Run `changed` before every push. On the shared development machine, run `pr` and
 | `msvc-headers` | Every public header compiled by MSVC's `cl` as C17 and C++17. |
 | `testbed` | The native testbed builds. |
 | `web` | The library and its tests under Emscripten and Node, the golden test included, and the size of the static library. |
-| `fuzz` | One job per fuzz target. A pull request fuzzes each for 20 seconds; `main` fuzzes for 90 seconds and the nightly or a dispatch for 600 (`fuzz_walk` for 3600), each from the target's cached corpus. The nightly or a dispatch on `main` then minimizes each corpus and, when the run found nothing, saves it. A finding prints a report without its input, from `tools/fuzz_target.sh`; its files and log are uploaded only sealed with age to the maintainers' key in `tools/fuzz_recipient.txt`, as the artifact `fuzz-sealed-<target>`, kept 7 days. |
+| `fuzz` | One job per fuzz target. A pull request fuzzes each for 20 seconds; `main` fuzzes for 90 seconds and the nightly or a dispatch for 600 (`fuzz_walk` for 3600), each from the target's cached corpus, dealt out to one process per core. The nightly or a dispatch on `main` then minimizes each corpus and, when the run found nothing, saves it. A finding prints a report without its input, from `tools/fuzz_target.sh`; its files and log are uploaded only sealed with age to the maintainers' key in `tools/fuzz_recipient.txt`, as the artifact `fuzz-sealed-<target>`, kept 7 days. |
 | `simulation` | At night only: the quarantined tests, a long soak and a deep API walk. |
 | `differential` | At night only: the `linux-differential` preset, which runs the same scenes in Maul2D and in Box2D v3 at a pinned commit and fails on a measure past its tolerance that the harness's allowed list gives no reason for, or on a listed one that matches again. |
 | `prune-caches` | On `main` only, after every job that saves a cache: the organization's `cache-prune.yml` deletes each entry a newer save on `main` replaced (a key that ends in a commit or a run id, the same up to it), so the repository keeps one entry per build cell, per fuzz target and for CodeQL, and the fuzz corpus is never evicted to make room. On a pull request it is skipped. |
@@ -52,7 +53,7 @@ Every fuzz target (`test/fuzz_<area>.c`) checks promises that must hold for any 
 - `fuzz_geometry` feeds points to `m2MakePolygon`, `m2ComputeHull` and `m2DecomposeOutline`. Every accepted polygon makes a shape, and an accepted outline gives at least one piece, with pieces that never cover more than its area.
 - `fuzz_walk` drives the seeded API walk from its input, with every promise of the walk: replay, rollback and the threaded twin. Once the input's bytes run out, the walk draws from a seed hashed from the input, so every input is a distinct full walk.
 
-The library is instrumented as well as the targets, with AddressSanitizer and UBSan stopping at the first fault (`-fno-sanitize-recover=all`). The targets build their valid inputs at startup, so a format bump never leaves seeds stale. Each target's corpus carries from run to run in an Actions cache of its own, `fuzz-corpus-<target>-<run id>`; every run restores the newest, pull requests included, so a change that breaks a harness's promise fails on its own pull request and not later on `main`. The nightly and a dispatch on `main` minimize it with libFuzzer's `-merge=1` into a fresh directory, swap it in only when the merge finished, and save it; a run that found something saves nothing. A push to `main` and a pull request restore the corpus read-only and never save one: every run executes the whole corpus first, whatever its fuzzing time, and the merge executes it again, which takes the walk several minutes each, more than a push's 15-minute budget holds twice.
+The library is instrumented as well as the targets, with AddressSanitizer and UBSan stopping at the first fault (`-fno-sanitize-recover=all`). The targets build their valid inputs at startup, so a format bump never leaves seeds stale. Each target's corpus carries from run to run in an Actions cache of its own, `fuzz-corpus-<target>-<run id>`; every run restores the newest, pull requests included, so a change that breaks a harness's promise fails on its own pull request and not later on `main`. The nightly and a dispatch on `main` minimize it with libFuzzer's `-merge=1` into a fresh directory, swap it in only when the merge finished, and save it; a run that found something saves nothing. A push to `main` and a pull request restore the corpus read-only and never save one: every run executes the whole corpus first, whatever its fuzzing time, split between one process per core, and the merge executes it again in one process, which takes the walk about ten minutes.
 
 ## Determinism in CI
 
