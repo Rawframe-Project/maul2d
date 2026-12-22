@@ -276,7 +276,7 @@ jobs:
         target: [fuzz_snapshot, fuzz_journal, fuzz_geometry, fuzz_walk]
     env:
       TARGET: ${{ matrix.target }}
-      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && 20 || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (matrix.target == 'fuzz_walk' && 3600 || 600) || 90) }}
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && 20 || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (matrix.target == 'fuzz_walk' && 1800 || 600) || 90) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -314,6 +314,10 @@ jobs:
             out/shards/{}/corpus || status=$?
           cat out/shards/*/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
+      # The merge runs every input again in one process: for fuzz_walk about as
+      # long as the fuzzing, so the job's limit leaves it twice that. Merging
+      # each shard on its own first takes longer, since the shards share few
+      # inputs that could be dropped.
       # The shards are merged into a fresh directory, which becomes the corpus
       # only when the merge finished without a finding, so a failed merge
       # saves nothing. tools/fuzz_target.sh keeps the merge's log on the runner;
