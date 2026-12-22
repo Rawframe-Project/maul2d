@@ -9,6 +9,18 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
+
+
+### Fixed
+
+* **solver:** size the joint constraints' memory by the joint capacity ([#438](https://github.com/Rawframe-Project/maul2d/issues/438)) ([177f48b](https://github.com/Rawframe-Project/maul2d/commit/177f48b09f1bdc36a36aace902aae6a4697bff60)), closes [#436](https://github.com/Rawframe-Project/maul2d/issues/436)
+
+
+### Changed
+
+* **solver:** load the contact lanes' bodies as packed rows ([#433](https://github.com/Rawframe-Project/maul2d/issues/433)) ([be69d51](https://github.com/Rawframe-Project/maul2d/commit/be69d51479905d1d60fd4d297ac9be5409555b19))
+
 ## [1.8.0](https://github.com/Rawframe-Project/maul2d/compare/v1.7.1...v1.8.0) (2026-12-05)
 
 This release makes pair finding cheaper when many bodies move, with one worker and with several. The simulation steps to the same bits as 1.7.1. Only the two golden lines that pin format bytes move: `ROLLBACK_SNAPSHOT` and `JOURNAL_TAPE`. `M2_SNAPSHOT_VERSION` goes from 10 to 11, because the broadphase trees a snapshot carries take other shapes. A tape embeds a snapshot, so its bytes change with it, but no tape record changes and `M2_JOURNAL_VERSION` stays at 12. As in every minor release, snapshots and tapes written by 1.7 are refused with `m2_errorVersion`.
