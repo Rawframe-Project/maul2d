@@ -6,7 +6,9 @@
 // works out where the substep has taken the joint, lets the kind solve
 // its rows against that pose, and stores the dynamic bodies back.
 // Joints run by graph color, beside the contacts of their color; a
-// color's joints share no dynamic body, so they run in any order.
+// color's joints share no dynamic body, so they run in any order. A
+// color's plain revolute joints run eight at a time in blocks
+// (joint_kernel.c), to the bits this path would give them.
 
 #include "joint_solver.h"
 
@@ -15,6 +17,10 @@
 #include "world_internal.h"
 
 #include "maul2d/base.h"
+
+#include <stdckdint.h>
+#include <stdint.h>
+#include <string.h>
 
 static const m2JointKind* const s_kinds[] = {
     [m2_distanceJoint] = &m2_distanceJointKind,   [m2_revoluteJoint] = &m2_revoluteJointKind,
@@ -63,15 +69,23 @@ static m2Vec2 WorldArm(const m2World* world, int32_t body, m2Vec2 localAnchor)
 }
 
 // Anchor B minus anchor A, the body origins subtracted in double first.
-static m2Vec2 AnchorGap(const m2World* world, const m2JointConstraint* c)
+static m2Vec2 AnchorGap(const m2World* world, int32_t bodyA, int32_t bodyB, m2Vec2 armA,
+                        m2Vec2 armB)
 {
-    m2Transform tA = world->bodies.transforms[c->bodyA];
-    m2Transform tB = world->bodies.transforms[c->bodyB];
-    m2Vec2 centerA = m2RotateVec2(tA.q, world->bodies.localCenters[c->bodyA]);
-    m2Vec2 centerB = m2RotateVec2(tB.q, world->bodies.localCenters[c->bodyB]);
-    return (m2Vec2){
-        m2WorldOffset(tB.p.x - tA.p.x) + (centerB.x - centerA.x) + (c->armB.x - c->armA.x),
-        m2WorldOffset(tB.p.y - tA.p.y) + (centerB.y - centerA.y) + (c->armB.y - c->armA.y)};
+    m2Transform tA = world->bodies.transforms[bodyA];
+    m2Transform tB = world->bodies.transforms[bodyB];
+    m2Vec2 centerA = m2RotateVec2(tA.q, world->bodies.localCenters[bodyA]);
+    m2Vec2 centerB = m2RotateVec2(tB.q, world->bodies.localCenters[bodyB]);
+    return (m2Vec2){m2WorldOffset(tB.p.x - tA.p.x) + (centerB.x - centerA.x) + (armB.x - armA.x),
+                    m2WorldOffset(tB.p.y - tA.p.y) + (centerB.y - centerA.y) + (armB.y - armA.y)};
+}
+
+// The joint's own softness, or the stiff one when it gives none.
+static m2Softness PointSoftness(const m2World* world, int32_t j, float h)
+{
+    float hertz = world->joints.jointHertz[j];
+    return hertz > 0.0f ? m2MakeSoft(hertz, world->joints.jointDamping[j], h)
+                        : m2StiffJointSoftness(h);
 }
 
 static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j, float h)
@@ -82,9 +96,7 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
     c->bodyB = joints->jointBodyB[j];
     c->type = joints->jointType[j];
     c->flags = joints->jointFlags[j];
-    c->soft = joints->jointHertz[j] > 0.0f
-                  ? m2MakeSoft(joints->jointHertz[j], joints->jointDamping[j], h)
-                  : m2StiffJointSoftness(h);
+    c->soft = PointSoftness(world, j, h);
     c->spring = c->soft;
     c->softLimit = joints->jointLimitHertz[j] > 0.0f;
     c->limitSoft = c->softLimit
@@ -103,7 +115,7 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
     c->springImpulse = joints->jointSpringImpulse[j];
     c->armA = WorldArm(world, c->bodyA, joints->jointLocalAnchorA[j]);
     c->armB = WorldArm(world, c->bodyB, joints->jointLocalAnchorB[j]);
-    c->gap = AnchorGap(world, c);
+    c->gap = AnchorGap(world, c->bodyA, c->bodyB, c->armA, c->armB);
     m2Rot qA = world->bodies.transforms[c->bodyA].q;
     m2Rot qB = world->bodies.transforms[c->bodyB].q;
     c->angle = m2UnwindAngleWork(m2RelativeJointAngle(qA, qB) - joints->jointRefAngle[j]);
@@ -134,6 +146,112 @@ void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begi
         m2JointFrame frame = {j, h, world->bodies.transforms[c->bodyA].q,
                               world->bodies.transforms[c->bodyB].q};
         s_kinds[c->type]->prepare(world, c, &frame);
+    }
+}
+
+bool m2JointIsPlain(const m2World* world, int32_t joint)
+{
+    const m2Joints* joints = &world->joints;
+    return joints->jointType[joint] == (uint8_t)m2_revoluteJoint &&
+           joints->jointFlags[joint] == 0 && joints->jointSpringImpulse[joint] == 0.0f &&
+           joints->jointMotorImpulse[joint] == 0.0f && joints->jointLowerImpulse[joint] == 0.0f &&
+           joints->jointUpperImpulse[joint] == 0.0f;
+}
+
+size_t m2JointBlockScratchBytes(int32_t jointCapacity)
+{
+    // Full blocks, plus one partial block per color. Saturates instead of
+    // wrapping on 32-bit targets, so the world's checked allocation refuses
+    // it.
+    size_t blocks = (size_t)(jointCapacity / M2_JOINT_LANES) + (size_t)M2_GRAPH_COLORS;
+    size_t bytes = 0;
+    return ckd_mul(&bytes, blocks, sizeof(m2JointBlock)) ? SIZE_MAX : bytes;
+}
+
+static void PrepareJointLane(const m2World* world, m2JointBlock* block, int32_t lane, float h)
+{
+    int32_t j = block->jointIndex[lane];
+    int32_t bodyA = world->joints.jointBodyA[j];
+    int32_t bodyB = world->joints.jointBodyB[j];
+    block->bodyA[lane] = bodyA;
+    block->bodyB[lane] = bodyB;
+    block->writeA[lane] = world->bodies.types[bodyA] == (uint8_t)m2_dynamicBody ? 1 : 0;
+    block->writeB[lane] = world->bodies.types[bodyB] == (uint8_t)m2_dynamicBody ? 1 : 0;
+    block->invMassA[lane] = world->bodies.invMass[bodyA];
+    block->invIA[lane] = world->bodies.invInertia[bodyA];
+    block->invMassB[lane] = world->bodies.invMass[bodyB];
+    block->invIB[lane] = world->bodies.invInertia[bodyB];
+    m2Vec2 armA = WorldArm(world, bodyA, world->joints.jointLocalAnchorA[j]);
+    m2Vec2 armB = WorldArm(world, bodyB, world->joints.jointLocalAnchorB[j]);
+    m2Vec2 gap = AnchorGap(world, bodyA, bodyB, armA, armB);
+    block->armAX[lane] = armA.x;
+    block->armAY[lane] = armA.y;
+    block->armBX[lane] = armB.x;
+    block->armBY[lane] = armB.y;
+    block->gapX[lane] = gap.x;
+    block->gapY[lane] = gap.y;
+    m2Softness soft = PointSoftness(world, j, h);
+    block->biasRate[lane] = soft.biasRate;
+    block->massScale[lane] = soft.massScale;
+    block->impulseScale[lane] = soft.impulseScale;
+    block->impulseX[lane] = world->joints.jointImpulse[j].x;
+    block->impulseY[lane] = world->joints.jointImpulse[j].y;
+}
+
+void m2PrepareJointBlocks(m2World* world, int32_t begin, int32_t end, float h)
+{
+    m2JointBlock* blocks = (m2JointBlock*)world->solver.jointBlocks;
+    for (int32_t k = begin; k < end; ++k)
+    {
+        m2JointBlock* block = blocks + k;
+        if (block->lanes < M2_JOINT_LANES)
+        {
+            // The padding lanes: no mass, no impulse, nothing written back.
+            m2JointBlock empty = {.lanes = block->lanes};
+            memcpy(empty.jointIndex, block->jointIndex, (size_t)block->lanes * sizeof(int32_t));
+            *block = empty;
+        }
+        for (int32_t lane = 0; lane < block->lanes; ++lane)
+        {
+            PrepareJointLane(world, block, lane, h);
+        }
+        for (int32_t lane = block->lanes; lane < M2_JOINT_LANES; ++lane)
+        {
+            block->bodyA[lane] = world->bodies.bodyCapacity;
+            block->bodyB[lane] = world->bodies.bodyCapacity;
+        }
+    }
+}
+
+void m2WarmStartJointBlocks(m2World* world, int32_t begin, int32_t end)
+{
+    const m2JointBlock* blocks = (const m2JointBlock*)world->solver.jointBlocks;
+    for (int32_t k = begin; k < end; ++k)
+    {
+        m2WarmStartJointBlock(world, blocks + k);
+    }
+}
+
+void m2SolveJointBlocks(m2World* world, int32_t begin, int32_t end, bool biased)
+{
+    m2JointBlock* blocks = (m2JointBlock*)world->solver.jointBlocks;
+    for (int32_t k = begin; k < end; ++k)
+    {
+        m2SolveJointBlock(world, blocks + k, biased);
+    }
+}
+
+void m2StoreJointBlocks(m2World* world, int32_t begin, int32_t end)
+{
+    const m2JointBlock* blocks = (const m2JointBlock*)world->solver.jointBlocks;
+    for (int32_t k = begin; k < end; ++k)
+    {
+        const m2JointBlock* block = blocks + k;
+        for (int32_t lane = 0; lane < block->lanes; ++lane)
+        {
+            world->joints.jointImpulse[block->jointIndex[lane]] =
+                (m2Vec2){block->impulseX[lane], block->impulseY[lane]};
+        }
     }
 }
 

@@ -118,7 +118,7 @@ def Scan(root):
         for path in sorted((top / "src").rglob("*.[ch]")):
             text = path.read_text(encoding="utf-8")
             for number, message in Problems(text, path.suffix == ".h", prefixes):
-                lines.append(f"{path.relative_to(root)}:{number}: {message}")
+                lines.append(f"{path.relative_to(root).as_posix()}:{number}: {message}")
     return lines, prefixes
 
 

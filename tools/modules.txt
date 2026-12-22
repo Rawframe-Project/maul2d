@@ -4,13 +4,14 @@ allocator: fpenv
 body: chain fpenv island joint_edges journal mass math_functions object_ids proxies shape world_internal world_state
 body_motion: body fpenv island joint joint_row journal math_functions object_ids proxies world_internal
 body_read: body fpenv object_ids shape world_internal
+body_rows: simd world_internal
 broadphase: contact island joint_edges parallel proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
 ccd: broadphase contact distance joint_edges math_functions rotation solver_base world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv math_functions object_ids parallel world_internal
 contact_constraint: solver_base
-contact_kernel: contact_constraint simd simd_rows world_internal
+contact_kernel: body_rows contact_constraint simd world_internal
 contact_solver: contact_constraint contact_kernel graph_color joint_solver solver_base world_internal
 core:
 cpu:
@@ -30,6 +31,7 @@ joint_distance: body broadphase fpenv joint joint_solver journal object_ids solv
 joint_edges: world_internal
 joint_filter: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
 joint_gear: body broadphase fpenv joint joint_solver journal math_functions object_ids solver_base world_internal
+joint_kernel: body_rows joint_row simd simd_f64 world_internal
 joint_motor: body broadphase fpenv island joint joint_solver journal object_ids solver_base world_internal
 joint_mouse: body broadphase fpenv island joint joint_solver journal object_ids solver_base world_internal
 joint_prismatic: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
@@ -38,7 +40,7 @@ joint_ratchet: body broadphase fpenv joint joint_solver journal object_ids solve
 joint_read: fpenv joint world_internal
 joint_revolute: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
 joint_row: math_functions solver_base
-joint_solver: joint_row math_functions solver_base world_internal
+joint_solver: joint_kernel joint_row math_functions solver_base world_internal
 joint_weld: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
 joint_wheel: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
 journal: fpenv geometry world_internal
@@ -62,7 +64,7 @@ rotation: core
 shape: broadphase distance fpenv island journal mass object_ids proxies world_internal
 shape_read: fpenv object_ids shape world_internal
 simd:
-simd_rows: simd
+simd_f64: simd
 snapshot: fpenv joint joint_edges journal snapshot_check world_internal world_state
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read world_internal world_state
 snapshot_pairs: broadphase contact geometry snapshot_read world_internal world_state
@@ -73,5 +75,5 @@ state_checks: core dynamic_tree geometry
 world: allocator broadphase buoyancy contact cpu fpenv island journal parallel particle proxies snapshot solver world_internal world_state
 world_hash: dynamic_tree world_internal
 world_internal: allocator core dynamic_tree geometry
-world_state: contact_solver state_checks world_hash world_internal
+world_state: contact_solver joint_solver state_checks world_hash world_internal
 world_validate: fpenv world world_internal
