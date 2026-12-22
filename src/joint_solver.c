@@ -139,11 +139,17 @@ void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begi
 
 static m2JointBodies LoadBodies(const m2World* world, const m2JointConstraint* c)
 {
+    const m2BodyState* a = &world->solver.bodyStates[c->bodyA];
+    const m2BodyState* bb = &world->solver.bodyStates[c->bodyB];
     m2JointBodies b = {
-        world->bodies.linearVelocities[c->bodyA], world->bodies.angularVelocities[c->bodyA],
-        world->bodies.linearVelocities[c->bodyB], world->bodies.angularVelocities[c->bodyB],
-        world->bodies.invMass[c->bodyA],          world->bodies.invInertia[c->bodyA],
-        world->bodies.invMass[c->bodyB],          world->bodies.invInertia[c->bodyB],
+        a->v,
+        a->w,
+        bb->v,
+        bb->w,
+        world->bodies.invMass[c->bodyA],
+        world->bodies.invInertia[c->bodyA],
+        world->bodies.invMass[c->bodyB],
+        world->bodies.invInertia[c->bodyB],
     };
     return b;
 }
@@ -152,23 +158,23 @@ static void StoreBodies(m2World* world, const m2JointConstraint* c, const m2Join
 {
     if (world->bodies.types[c->bodyA] == (uint8_t)m2_dynamicBody)
     {
-        world->bodies.linearVelocities[c->bodyA] = b->vA;
-        world->bodies.angularVelocities[c->bodyA] = b->wA;
+        world->solver.bodyStates[c->bodyA].v = b->vA;
+        world->solver.bodyStates[c->bodyA].w = b->wA;
     }
     if (world->bodies.types[c->bodyB] == (uint8_t)m2_dynamicBody)
     {
-        world->bodies.linearVelocities[c->bodyB] = b->vB;
-        world->bodies.angularVelocities[c->bodyB] = b->wB;
+        world->solver.bodyStates[c->bodyB].v = b->vB;
+        world->solver.bodyStates[c->bodyB].w = b->wB;
     }
 }
 
 static m2JointPose CurrentPose(const m2World* world, const m2JointConstraint* c)
 {
     m2JointPose pose;
-    pose.moveA = world->solver.deltaPositions[c->bodyA];
-    pose.moveB = world->solver.deltaPositions[c->bodyB];
-    pose.turnA = world->solver.deltaRotations[c->bodyA];
-    pose.turnB = world->solver.deltaRotations[c->bodyB];
+    pose.moveA = world->solver.bodyStates[c->bodyA].dp;
+    pose.moveB = world->solver.bodyStates[c->bodyB].dp;
+    pose.turnA = world->solver.bodyStates[c->bodyA].dq;
+    pose.turnB = world->solver.bodyStates[c->bodyB].dq;
     pose.armA = m2RotateVec2(pose.turnA, c->armA);
     pose.armB = m2RotateVec2(pose.turnB, c->armB);
     return pose;

@@ -173,17 +173,17 @@ static void TestPyramid(void)
     m2DestroyWorld(world);
 }
 
-// A dynamic plank carrying more boxes than there are graph colors: the
-// constraints past the last color take the serial overflow path, and
-// the load must still come to rest on the plank.
-static void TestColorOverflow(void)
+enum
 {
-    m2WorldDef def = m2DefaultWorldDef();
-    def.bodyCapacity = 64;
-    def.shapeCapacity = 64;
-    m2World* world = NewWorld(&def);
-    AddSlab(world, -0.5, 0.6f);
+    OVERFLOW_BOXES = 40
+};
 
+// A dynamic plank on a slab carrying more boxes than there are graph
+// colors, so the constraints past the last color take the serial
+// overflow path. Returns the plank.
+static m2BodyId AddOverflowPlank(m2World* world, m2BodyId boxes[OVERFLOW_BOXES])
+{
+    AddSlab(world, -0.5, 0.6f);
     m2BodyDef pd = m2DefaultBodyDef();
     pd.type = m2_dynamicBody;
     pd.position = (m2Pos2){0.0, 0.25};
@@ -192,13 +192,8 @@ static void TestColorOverflow(void)
     m2Polygon board = m2MakeBox(16.0f, 0.25f);
     NewPolygonShape(world, plank, &sd, &board);
 
-    enum
-    {
-        BOXES = 40
-    };
-    m2BodyId boxes[BOXES];
     m2Polygon small = m2MakeBox(0.3f, 0.3f);
-    for (int32_t i = 0; i < BOXES; ++i)
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
     {
         m2BodyDef bd = m2DefaultBodyDef();
         bd.type = m2_dynamicBody;
@@ -206,23 +201,74 @@ static void TestColorOverflow(void)
         boxes[i] = NewBody(world, &bd);
         NewPolygonShape(world, boxes[i], &sd, &small);
     }
+    return plank;
+}
 
+// Steps the world and returns the most constraints that overflowed the
+// colors in any step.
+static int32_t StepCountingOverflow(m2World* world, int32_t steps)
+{
     int32_t overflow = 0;
-    for (int32_t i = 0; i < 120; ++i)
+    for (int32_t i = 0; i < steps; ++i)
     {
         Step(world, 1.0f / 60.0f, 4);
         int32_t now = m2World_GetCounters(world).overflowCount;
         overflow = now > overflow ? now : overflow;
     }
-    CHECK(overflow > 0, "the plank's contacts overflow the colors");
+    return overflow;
+}
+
+// The overflow's load must still come to rest on the plank.
+static void TestColorOverflow(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    m2World* world = NewWorld(&def);
+    m2BodyId boxes[OVERFLOW_BOXES];
+    (void)AddOverflowPlank(world, boxes);
+
+    CHECK(StepCountingOverflow(world, 120) > 0, "the plank's contacts overflow the colors");
     bool resting = true;
-    for (int32_t i = 0; i < BOXES; ++i)
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
     {
         double y = m2Body_GetPosition(world, boxes[i]).y;
         m2Vec2 v = m2Body_GetLinearVelocity(world, boxes[i]);
         resting = resting && y > 0.78 && y < 0.81 && v.x * v.x + v.y * v.y < 1e-4f;
     }
     CHECK(resting, "every box rests on the plank");
+
+    m2DestroyWorld(world);
+}
+
+// Gravity tilted well inside the friction cone: friction must hold every
+// box where it landed on the plank, the overflow's contacts included.
+static void TestColorOverflowHoldsFriction(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    def.gravity = (m2Vec2){2.0f, -10.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyId boxes[OVERFLOW_BOXES];
+    m2BodyId plank = AddOverflowPlank(world, boxes);
+
+    CHECK(StepCountingOverflow(world, 30) > 0, "the plank's contacts overflow the colors");
+    double settled[OVERFLOW_BOXES];
+    double plankAt = m2Body_GetPosition(world, plank).x;
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        settled[i] = m2Body_GetPosition(world, boxes[i]).x - plankAt;
+    }
+    CHECK(StepCountingOverflow(world, 120) > 0, "the overflow lasts");
+    double most = 0.0;
+    plankAt = m2Body_GetPosition(world, plank).x;
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        double slid = fabs(m2Body_GetPosition(world, boxes[i]).x - plankAt - settled[i]);
+        most = slid > most ? slid : most;
+    }
+    CHECK(most < 1e-3, "no box slides along the plank");
 
     m2DestroyWorld(world);
 }
@@ -492,6 +538,7 @@ int main(void)
     TestFriction();
     TestPyramid();
     TestColorOverflow();
+    TestColorOverflowHoldsFriction();
 
     if (s_failures > 0)
     {

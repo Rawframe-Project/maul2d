@@ -409,8 +409,7 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(contacts.oldPairScratch, uint64_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.pairMergeScratch, uint64_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.manifoldScratch, m2Manifold, pair, 0, 0),
-    M2_STATE_ARRAY(solver.deltaPositions, m2Vec2, body, 1, 0),
-    M2_STATE_ARRAY(solver.deltaRotations, m2Rot, body, 1, 0),
+    M2_STATE_ARRAY(solver.bodyStates, m2BodyState, body, 1, 0),
     M2_STATE_ARRAY(solver.movingBodies, int32_t, body, 0, 0),
     M2_STATE_ARRAY(solver.bodyKicks, m2BodyKick, body, 0, 0),
     M2_STATE_BYTES(particles.particleProxies, 16, particle, M2_STATE_PARTICLES),
@@ -454,14 +453,7 @@ static size_t ExtentCount(const m2World* world, uint8_t extent)
     case m2_extent_waterVolume:
         return (size_t)world->volumes.wvCapacity;
     case m2_extent_constraintBytes:
-    {
-        // Saturates instead of wrapping on 32-bit targets, so the checked
-        // sum in ArrayBytes refuses it.
-        size_t bytes = 0;
-        bool over = ckd_mul(&bytes, (size_t)world->contacts.pairCapacity,
-                            (size_t)m2ContactConstraintSize());
-        return over ? SIZE_MAX : bytes;
-    }
+        return m2ConstraintScratchBytes(world->contacts.pairCapacity, world->joints.jointCapacity);
     case m2_extent_contactBlockBytes:
         return m2ContactBlockScratchBytes(world->contacts.pairCapacity);
     case m2_extent_markBytes:
