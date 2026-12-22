@@ -11,11 +11,17 @@ across minor versions.
 
 ## [1.8.2](https://github.com/Rawframe-Project/maul2d/compare/v1.8.1...v1.8.2) (2026-12-22)
 
+This release makes the step cheaper, above all in worlds with many revolute joints. The simulation steps to the same bits as 1.8.1, no golden line moves, and snapshots and tapes written by 1.8.0 and 1.8.1 are read as before.
 
 ### Changed
 
-* **joints:** solve plain revolute joints in SIMD lanes ([#441](https://github.com/Rawframe-Project/maul2d/issues/441)) ([ba9b50c](https://github.com/Rawframe-Project/maul2d/commit/ba9b50c59ee16623987db463a845e14c1400c5b3))
-* **solver:** integrate plain bodies in SIMD lanes ([#443](https://github.com/Rawframe-Project/maul2d/issues/443)) ([49f4763](https://github.com/Rawframe-Project/maul2d/commit/49f4763738c95e775e3e5dcbea6e15d05386f0a8))
+- **Revolute joints:** joints with no motor, limit or spring are solved eight at a time in SIMD lanes, as contacts already are ([#441](https://github.com/Rawframe-Project/maul2d/pull/441)).
+  - A step of the grid of 7080 revolute joints takes 47% less time with one worker and 42% less with four (x64 with AVX2).
+  - The other joint types, and revolute joints with a motor, a limit or a spring, are solved one at a time as before.
+  - A world takes about 600 bytes more for every eight joints of its `jointCapacity`, plus 14 KB.
+- **Body motion:** forces, damping and movement run on eight bodies at a time where eight dynamic bodies in a row have no locked axis ([#443](https://github.com/Rawframe-Project/maul2d/pull/443)).
+  - With one worker on x64 with AVX2, a step takes 6% fewer instructions in the large box pyramid, 8% fewer in the scattered bodies, 11% fewer with the bullets, and 12% fewer in the joint grid on top of the change above.
+  - A world takes 12 bytes more for every body of its `bodyCapacity`.
 
 ## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
