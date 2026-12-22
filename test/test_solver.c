@@ -529,9 +529,10 @@ static void TestImpulses(void)
 }
 
 // Bodies that spin, fall and damp in every way the integrator's lanes
-// take, and some they do not: spins past a cap, a kinematic spinner, an
-// off-center mass. With scalar set, every eighth body on the moving list
-// is one with a locked axis, which sends each eight to the scalar path.
+// take, and some they do not: a speed and spins past a cap, a kinematic
+// spinner, an off-center mass. With scalar set, every eighth body on the
+// moving list is one with a locked axis, which sends each eight to the
+// scalar path.
 static int32_t AddMovers(m2World* world, m2BodyId* bodies, bool scalar)
 {
     enum
@@ -557,6 +558,10 @@ static int32_t AddMovers(m2World* world, m2BodyId* bodies, bool scalar)
             (m2Pos2){1.0e6 / 3.0 + 3.1 * (double)(i % 15), 1.0e6 / 7.0 + 3.1 * (double)(i / 15)};
         bd.rotation = m2MakeRot(0.7f * (float)i);
         bd.linearVelocity = (m2Vec2){0.3f * (float)(i % 11) - 1.5f, 0.2f * (float)(i % 7)};
+        if (i == 27)
+        {
+            bd.linearVelocity = (m2Vec2){600.0f, 70.0f}; // over the 400 m/s cap
+        }
         bd.angularVelocity = i % 40 == 9 ? 500.0f : 0.37f * (float)(i % 23) - 4.0f;
         bd.linearDamping = i % 3 == 0 ? 0.4f : 0.0f;
         bd.angularDamping = i % 4 == 0 ? 0.3f : 0.0f;
@@ -623,6 +628,9 @@ static void TestBodyLanesMatchTheScalarPath(void)
         {
             m2Body_ApplyForce(worlds[w], bodies[w][3], (m2Vec2){2.0f, 9.0f});
             m2Body_ApplyTorque(worlds[w], bodies[w][4], 0.5f);
+            // Takes x past M2_SPEED_LIMIT in one substep. The cap then scales
+            // both axes, so y shows whether x was held at the limit first.
+            m2Body_ApplyForce(worlds[w], bodies[w][35], (m2Vec2){1.0e7f, 1.5e6f});
             Step(worlds[w], 1.0f / 60.0f, 4);
         }
         for (int32_t i = 0; i < count; ++i)
