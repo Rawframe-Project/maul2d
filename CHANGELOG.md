@@ -19,7 +19,7 @@ This release fixes `m2World_Step` writing outside its memory in worlds with many
   - Every release from 0.1.0 to 1.8.0 is affected, but only in such worlds. The default def, with room for 2048 shapes and 256 joints, is not.
   - The step's joint constraints were kept in memory sized by the world's contact pairs, 8 per shape slot, and not by `jointCapacity`. Past that size the step overwrote whatever memory followed, so an affected world could crash or step to wrong results.
   - The capacities come from the def the program passes to `m2CreateWorld`. A snapshot or a tape cannot change them.
-  - If you cannot update yet, set `shapeCapacity` to at least `jointCapacity / 8`, rounded up.
+  - If you cannot update yet, set `shapeCapacity` to at least `jointCapacity / 8`, rounded up. The world then refuses snapshots and tapes saved with the old `shapeCapacity`, with `m2_errorFormat`; updating has no such cost.
 
 ### Changed
 
