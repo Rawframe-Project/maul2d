@@ -11,15 +11,20 @@ across minor versions.
 
 ## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
+This release fixes `m2World_Step` writing outside its memory in worlds with many more joints than shapes, and makes solving contacts cheaper. **Update if a world's def has `jointCapacity` above 8 times `shapeCapacity`.** Every other world steps to the same bits as in 1.8.0, no golden line moves, and snapshots and tapes written by 1.8.0 are read as before.
 
 ### Fixed
 
-* **solver:** size the joint constraints' memory by the joint capacity ([#438](https://github.com/Rawframe-Project/maul2d/issues/438)) ([177f48b](https://github.com/Rawframe-Project/maul2d/commit/177f48b09f1bdc36a36aace902aae6a4697bff60)), closes [#436](https://github.com/Rawframe-Project/maul2d/issues/436)
-
+- **Out-of-bounds write in the step:** a world that solves more joints than 8 times its `shapeCapacity` wrote past the end of an allocation in `m2World_Step` ([#436](https://github.com/Rawframe-Project/maul2d/issues/436), [#438](https://github.com/Rawframe-Project/maul2d/pull/438)).
+  - Every release from 0.1.0 to 1.8.0 is affected, but only in such worlds. The default def, with room for 2048 shapes and 256 joints, is not.
+  - The step's joint constraints were kept in memory sized by the world's contact pairs, 8 per shape slot, and not by `jointCapacity`. Past that size the step overwrote whatever memory followed, so an affected world could crash or step to wrong results.
+  - The capacities come from the def the program passes to `m2CreateWorld`. A snapshot or a tape cannot change them.
+  - If you cannot update yet, set `shapeCapacity` to at least `jointCapacity / 8`, rounded up.
 
 ### Changed
 
-* **solver:** load the contact lanes' bodies as packed rows ([#433](https://github.com/Rawframe-Project/maul2d/issues/433)) ([be69d51](https://github.com/Rawframe-Project/maul2d/commit/be69d51479905d1d60fd4d297ac9be5409555b19))
+- **Contact solving:** the solver keeps each body's velocity and its motion in the step together, and loads eight bodies at a time with a transpose instead of one number at a time ([#433](https://github.com/Rawframe-Project/maul2d/pull/433)).
+  - A step takes 7% fewer instructions in the large box pyramid and 5% fewer in the scattered bodies (x64 with AVX2, one worker). A step of the grid of revolute joints takes about 1% more.
 
 ## [1.8.0](https://github.com/Rawframe-Project/maul2d/compare/v1.7.1...v1.8.0) (2026-12-05)
 
