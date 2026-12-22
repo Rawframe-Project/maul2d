@@ -247,7 +247,7 @@ jobs:
   # Each fuzz target feeds hostile snapshots, tapes and points, or drives
   # the API walk, and crashes on a broken promise: 20 seconds on a pull
   # request, 90 on main and 600 at night or on a dispatch, where the walk,
-  # whose inputs are slow and distinct, takes 3600. One job per
+  # whose inputs are slow and distinct, takes 1800. One job per
   # target, each with its own corpus cache: restored by every run, pull
   # requests included (the newest of that target's), so a change that
   # breaks a harness's promise fails on its own pull request; minimized
