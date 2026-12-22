@@ -9,6 +9,14 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.2](https://github.com/Rawframe-Project/maul2d/compare/v1.8.1...v1.8.2) (2026-12-22)
+
+
+### Changed
+
+* **joints:** solve plain revolute joints in SIMD lanes ([#441](https://github.com/Rawframe-Project/maul2d/issues/441)) ([ba9b50c](https://github.com/Rawframe-Project/maul2d/commit/ba9b50c59ee16623987db463a845e14c1400c5b3))
+* **solver:** integrate plain bodies in SIMD lanes ([#443](https://github.com/Rawframe-Project/maul2d/issues/443)) ([49f4763](https://github.com/Rawframe-Project/maul2d/commit/49f4763738c95e775e3e5dcbea6e15d05386f0a8))
+
 ## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
 This release fixes `m2World_Step` writing outside its memory in worlds with many more joints than shapes, and makes solving contacts cheaper. **Update if a world's def has `jointCapacity` above 8 times `shapeCapacity`.** Every other world steps to the same bits as in 1.8.0, no golden line moves, and snapshots and tapes written by 1.8.0 are read as before.
