@@ -21,7 +21,7 @@ The pre-push hook (`tools/hooks/pre-push`, installed with `git config core.hooks
 
 | Job | What it guards |
 |---|---|
-| `changes` | Whether a pull request changes anything beyond documentation; when it does not, the build jobs are skipped. |
+| `changes` | Whether a pull request changes any code. One that changes only documentation, or a release pull request that changes only its notes and version lines, does not, and the build jobs are skipped. |
 | `docs` | The organization's documentation check, run by its `docs-check` action from the pinned commit of `.github`, so a rule reaches this repository when the pin moves: allowed files, the em dash, record numbers, page sizes, links. |
 | `zizmor` | The workflows: injection, persisted credentials, permissions, unpinned actions. |
 | `checks` | `clang-format`, the family's source rules (with the `<math.h>` allow list), the journal record rule (`tools/check_records.py`), the patch release rule (`tools/check_patch_results.py`), the module graph, lengths and complexity exceptions, API documentation, documentation snippets, test hygiene, that the documentation site builds, and clang-tidy twice: on the Release preset, where the assertions compile out and a value only an assertion reads is a dead store, and with them live, where their branches count toward a function's complexity. It runs on documentation changes too. |

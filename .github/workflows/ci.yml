@@ -35,7 +35,8 @@ env:
   PREFIX: MAUL2D
 
 jobs:
-  # Whether anything beyond documentation changed; the builds skip when not.
+  # Whether any code changed; the builds skip when only documentation did,
+  # or only the notes and version lines of a release pull request.
   changes:
     uses: Rawframe-Project/.github/.github/workflows/changes.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
     permissions:
@@ -407,7 +408,7 @@ jobs:
       actions: write
 
   # The one check the ruleset requires: it passes when every job above
-  # passed or was skipped for a documentation-only change, so adding or
+  # passed or was skipped because no code changed, so adding or
   # renaming a job never touches the ruleset.
   required:
     if: always()
