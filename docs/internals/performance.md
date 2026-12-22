@@ -26,14 +26,14 @@ test/differential/count_instructions.sh
 
 ## Where it stands
 
-Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D: times from the `linux-differential` preset (GCC 14), instructions from `linux-differential-clang` (Clang 20). A ratio is Maul2D's figure over Box2D's; above 1 is slower. The machine had other work during this run, so read the times as rough and the instructions as exact.
+Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D: times from the `linux-differential` preset (GCC 14), instructions from `linux-differential-clang` (Clang 20). A ratio is Maul2D's figure over Box2D's; above 1 is slower. The machine had other work during this run, so read the times as rough and the instructions as exact. The times are from before the integrator ran in lanes, which the instructions include.
 
 | scene | Maul2D ms, 1 worker | Box2D ms | ratio | Maul2D ms, 4 workers | Box2D ms | ratio | instructions per step, Maul2D / Box2D | ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large_pyramid | 5.14 | 3.09 | 1.67 | 2.17 | 1.37 | 1.58 | 52.4 M / 37.1 M | 1.41 |
-| scatter | 1.93 | 1.07 | 1.81 | 0.99 | 0.71 | 1.39 | 17.1 M / 10.6 M | 1.61 |
-| joint_grid | 1.72 | 1.42 | 1.21 | 0.91 | 0.67 | 1.37 | 16.6 M / 19.8 M | 0.84 |
-| bullets | 0.68 | 0.59 | 1.16 | 0.47 | 0.38 | 1.24 | 5.2 M / 3.5 M | 1.49 |
+| large_pyramid | 5.14 | 3.09 | 1.67 | 2.17 | 1.37 | 1.58 | 49.5 M / 37.1 M | 1.33 |
+| scatter | 1.93 | 1.07 | 1.81 | 0.99 | 0.71 | 1.39 | 15.7 M / 10.6 M | 1.48 |
+| joint_grid | 1.72 | 1.42 | 1.21 | 0.91 | 0.67 | 1.37 | 14.5 M / 19.8 M | 0.74 |
+| bullets | 0.68 | 0.59 | 1.16 | 0.47 | 0.38 | 1.24 | 4.7 M / 3.5 M | 1.34 |
 
 ## Targets
 

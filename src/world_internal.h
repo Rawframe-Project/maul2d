@@ -306,14 +306,20 @@ typedef struct m2Contacts
 } m2Contacts;
 
 // A dynamic body's velocity change for each substep, the same in every
-// substep of a step: forces and gravity, and the damping factors.
+// substep of a step: forces and gravity, and the damping factors. It also
+// carries what else the integrator's lanes read, in two rows of four
+// floats.
 typedef struct m2BodyKick
 {
     m2Vec2 linear;        // h (F / m + s g)
     float angular;        // h T / I
     float linearDamping;  // 1 / (1 + h d)
     float angularDamping; // 1 / (1 + h d)
+    m2Vec2 center;        // the local center of mass
+    float plain;          // 1 for a dynamic body with no locked axis, else 0
 } m2BodyKick;
+
+_Static_assert(sizeof(m2BodyKick) == 32, "m2BodyKick must be two rows of four floats");
 
 // A body's motion while the solver runs, packed so a lane block loads
 // a body's velocity, or its motion since the step began, as one row of

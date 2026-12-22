@@ -528,6 +528,128 @@ static void TestImpulses(void)
     m2DestroyWorld(world);
 }
 
+// Bodies that spin, fall and damp in every way the integrator's lanes
+// take, and some they do not: a speed and spins past a cap, a kinematic
+// spinner, an off-center mass. With scalar set, every eighth body on the
+// moving list is one with a locked axis, which sends each eight to the
+// scalar path.
+static int32_t AddMovers(m2World* world, m2BodyId* bodies, bool scalar)
+{
+    enum
+    {
+        MOVERS = 210
+    };
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.25f};
+    for (int32_t i = 0; i < MOVERS; ++i)
+    {
+        if (scalar && i % 7 == 0)
+        {
+            m2BodyDef ld = m2DefaultBodyDef();
+            ld.type = m2_dynamicBody;
+            ld.position = (m2Pos2){-1000.0 - 5.0 * (double)i, 0.0};
+            ld.motionLocks.angularZ = true;
+            (void)NewBody(world, &ld);
+        }
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = i % 50 == 17 ? m2_kinematicBody : m2_dynamicBody;
+        // Far out, so that every f64 addition to a position rounds.
+        bd.position =
+            (m2Pos2){1.0e6 / 3.0 + 3.1 * (double)(i % 15), 1.0e6 / 7.0 + 3.1 * (double)(i / 15)};
+        bd.rotation = m2MakeRot(0.7f * (float)i);
+        bd.linearVelocity = (m2Vec2){0.3f * (float)(i % 11) - 1.5f, 0.2f * (float)(i % 7)};
+        if (i == 27)
+        {
+            bd.linearVelocity = (m2Vec2){600.0f, 70.0f}; // over the 400 m/s cap
+        }
+        bd.angularVelocity = i % 40 == 9 ? 500.0f : 0.37f * (float)(i % 23) - 4.0f;
+        bd.linearDamping = i % 3 == 0 ? 0.4f : 0.0f;
+        bd.angularDamping = i % 4 == 0 ? 0.3f : 0.0f;
+        bd.gravityScale = i % 5 == 0 ? 0.0f : 1.0f;
+        bd.enableBullet = i % 13 == 0;
+        bodies[i] = NewBody(world, &bd);
+        ball.center = i % 6 == 0 ? (m2Vec2){0.4f, -0.3f} : (m2Vec2){0.0f, 0.0f};
+        NewCircleShape(world, bodies[i], &sd, &ball);
+    }
+    return MOVERS;
+}
+
+// Among many falling bodies, one with a locked axis holds it still.
+static void TestLockedAxesHoldAmongManyBodies(void)
+{
+    enum
+    {
+        FALLERS = 40
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2BodyId bodies[FALLERS];
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.25f};
+    for (int32_t i = 0; i < FALLERS; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){2.0 * (double)i, 5.0};
+        bd.motionLocks.linearY = i % 11 == 4;
+        bodies[i] = NewBody(world, &bd);
+        NewCircleShape(world, bodies[i], &sd, &ball);
+    }
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    bool held = true;
+    bool fell = true;
+    for (int32_t i = 0; i < FALLERS; ++i)
+    {
+        double y = m2Body_GetPosition(world, bodies[i]).y;
+        held = held && (i % 11 != 4 || y == 5.0);
+        fell = fell && (i % 11 == 4 || y < 4.0);
+    }
+    CHECK(held, "a locked axis does not move");
+    CHECK(fell, "the bodies beside it fall");
+    m2DestroyWorld(world);
+}
+
+// The integrator's lanes give a body the bits the scalar path gives it.
+static void TestBodyLanesMatchTheScalarPath(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.enableSleep = false;
+    m2World* worlds[2] = {NewWorld(&def), NewWorld(&def)};
+    m2BodyId bodies[2][256];
+    int32_t count = AddMovers(worlds[0], bodies[0], false);
+    CHECK(AddMovers(worlds[1], bodies[1], true) == count, "the same bodies twice");
+    bool same = true;
+    for (int32_t step = 0; step < 90; ++step)
+    {
+        for (int32_t w = 0; w < 2; ++w)
+        {
+            m2Body_ApplyForce(worlds[w], bodies[w][3], (m2Vec2){2.0f, 9.0f});
+            m2Body_ApplyTorque(worlds[w], bodies[w][4], 0.5f);
+            // Takes x past M2_SPEED_LIMIT in one substep. The cap then scales
+            // both axes, so y shows whether x was held at the limit first.
+            m2Body_ApplyForce(worlds[w], bodies[w][35], (m2Vec2){1.0e7f, 1.5e6f});
+            Step(worlds[w], 1.0f / 60.0f, 4);
+        }
+        for (int32_t i = 0; i < count; ++i)
+        {
+            m2Transform a = m2Body_GetTransform(worlds[0], bodies[0][i]);
+            m2Transform b = m2Body_GetTransform(worlds[1], bodies[1][i]);
+            m2Vec2 va = m2Body_GetLinearVelocity(worlds[0], bodies[0][i]);
+            m2Vec2 vb = m2Body_GetLinearVelocity(worlds[1], bodies[1][i]);
+            float wa = m2Body_GetAngularVelocity(worlds[0], bodies[0][i]);
+            float wb = m2Body_GetAngularVelocity(worlds[1], bodies[1][i]);
+            same = same && memcmp(&a, &b, sizeof(a)) == 0 && memcmp(&va, &vb, sizeof(va)) == 0 &&
+                   memcmp(&wa, &wb, sizeof(wa)) == 0;
+        }
+    }
+    CHECK(same, "the lanes and the scalar path give the same bits");
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+}
+
 int main(void)
 {
     TestImpulses();
@@ -539,6 +661,8 @@ int main(void)
     TestPyramid();
     TestColorOverflow();
     TestColorOverflowHoldsFriction();
+    TestLockedAxesHoldAmongManyBodies();
+    TestBodyLanesMatchTheScalarPath();
 
     if (s_failures > 0)
     {

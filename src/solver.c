@@ -14,15 +14,14 @@
 #include "ccd.h"
 #include "contact_solver.h"
 #include "graph_color.h"
+#include "integrate.h"
 #include "joint.h"
 #include "joint_solver.h"
 #include "parallel.h"
-#include "rotation.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
 
-#include <math.h>
 #include <string.h>
 
 // A body the integrator moves this substep.
@@ -30,136 +29,6 @@ M2_NODISCARD static bool Moving(const m2World* world, int32_t i)
 {
     return world->bodies.alive[i] != 0 && world->bodies.types[i] != (uint8_t)m2_staticBody &&
            world->bodies.asleep[i] == 0 && world->bodies.disabled[i] == 0;
-}
-
-// A body's locked axes hold still: their velocity is zeroed where the
-// solve begins and again where the position consumes it. A locked
-// rotation's inverse inertia is zero, so no contact, joint or torque spins
-// it, but m2Body_SetAngularVelocity can, and the zero holds it then too.
-static void HoldLockedAxes(m2World* world, int32_t i)
-{
-    m2BodyState* state = &world->solver.bodyStates[i];
-    uint8_t locks = world->bodies.motionLocks[i];
-    if (locks & M2_LOCK_LINEAR_X)
-    {
-        state->v.x = 0.0f;
-    }
-    if (locks & M2_LOCK_LINEAR_Y)
-    {
-        state->v.y = 0.0f;
-    }
-    if (world->bodies.fixedRotations[i] != 0)
-    {
-        state->w = 0.0f;
-    }
-}
-
-// Forces, gravity and damping for one substep. Damping is implicit,
-// v' = v / (1 + h d), so it can never reverse a velocity however large
-// h d grows; the forces add on top: v' = h (F / m + s g) + v / (1 + h d),
-// held within M2_SPEED_LIMIT. Neither part changes within a step, so the
-// first substep works them out for the rest. The bodies are the moving
-// ones, in places [begin, end) of the list.
-static m2BodyKick BodyKick(const m2World* world, int32_t i, float h)
-{
-    m2BodyKick k;
-    k.linearDamping = 1.0f / (1.0f + h * world->bodies.linearDampings[i]);
-    k.angularDamping = 1.0f / (1.0f + h * world->bodies.angularDampings[i]);
-    k.linear.x = h * world->bodies.invMass[i] * world->bodies.forces[i].x +
-                 h * world->bodies.gravityScales[i] * world->gravity.x;
-    k.linear.y = h * world->bodies.invMass[i] * world->bodies.forces[i].y +
-                 h * world->bodies.gravityScales[i] * world->gravity.y;
-    k.angular = h * world->bodies.invInertia[i] * world->bodies.torques[i];
-    return k;
-}
-
-static void IntegrateVelocities(m2World* world, int32_t begin, int32_t end, float h, bool first)
-{
-    const int32_t* moving = world->solver.movingBodies;
-    for (int32_t place = begin; place < end; ++place)
-    {
-        int32_t i = moving[place];
-        if (world->bodies.types[i] != (uint8_t)m2_dynamicBody)
-        {
-            continue;
-        }
-        if (first)
-        {
-            world->solver.bodyKicks[place] = BodyKick(world, i, h);
-        }
-        m2BodyKick k = world->solver.bodyKicks[place];
-        m2BodyState* state = &world->solver.bodyStates[i];
-        state->v.x = m2SaturateF(k.linear.x + k.linearDamping * state->v.x, M2_SPEED_LIMIT);
-        state->v.y = m2SaturateF(k.linear.y + k.linearDamping * state->v.y, M2_SPEED_LIMIT);
-        state->w = m2SaturateF(k.angular + k.angularDamping * state->w, M2_SPEED_LIMIT);
-        HoldLockedAxes(world, i);
-    }
-}
-
-// Safety caps on a dynamic body's velocity: M2_MAX_LINEAR_SPEED, and a
-// quarter turn per substep. They bound what the position update sees,
-// after every solver stage has had its say, so an over-constrained
-// setup that pumps velocity each substep is stopped at the source
-// before it can reach infinity. Ordinary scenes never reach either cap.
-static void CapVelocity(m2BodyState* state, float invH)
-{
-    float vx = state->v.x;
-    float vy = state->v.y;
-    float v2 = vx * vx + vy * vy;
-    if (v2 > M2_MAX_LINEAR_SPEED * M2_MAX_LINEAR_SPEED)
-    {
-        float ratio = M2_MAX_LINEAR_SPEED / sqrtf(v2);
-        state->v.x = vx * ratio;
-        state->v.y = vy * ratio;
-    }
-    float maxW = 0.25f * M2_PI * invH;
-    float w = state->w;
-    if (w * w > maxW * maxW)
-    {
-        state->w = w * (maxW / m2AbsF(w));
-    }
-}
-
-// Moves the center of mass by the velocity and turns the body about it;
-// the origin follows the turn. The f64 position advances and the f32
-// deltas track the motion since the step began.
-static void AdvancePose(m2World* world, int32_t i, float h)
-{
-    m2BodyState* state = &world->solver.bodyStates[i];
-    m2Vec2 lc = world->bodies.localCenters[i];
-    m2Vec2 v = state->v;
-    m2Vec2 centerBefore = m2RotateVec2(world->bodies.transforms[i].q, lc);
-    world->bodies.transforms[i].p.x += (double)v.x * (double)h;
-    world->bodies.transforms[i].p.y += (double)v.y * (double)h;
-    state->dp.x += v.x * h;
-    state->dp.y += v.y * h;
-    m2Rot turn = m2RotOfAngle(state->w * h);
-    world->bodies.transforms[i].q = m2RotCompose(world->bodies.transforms[i].q, turn);
-    state->dq = m2RotCompose(state->dq, turn);
-    m2Vec2 centerAfter = m2RotateVec2(world->bodies.transforms[i].q, lc);
-    world->bodies.transforms[i].p.x += (double)(centerBefore.x - centerAfter.x);
-    world->bodies.transforms[i].p.y += (double)(centerBefore.y - centerAfter.y);
-}
-
-// Moves the bodies in places [begin, end) of the moving list; a
-// bullet's substep origin is captured first, for continuous collision.
-static void IntegratePositions(m2World* world, int32_t begin, int32_t end, float h, float invH)
-{
-    const int32_t* moving = world->solver.movingBodies;
-    for (int32_t place = begin; place < end; ++place)
-    {
-        int32_t i = moving[place];
-        if (world->bodies.bullets[i] != 0)
-        {
-            world->solver.ccdPrevPositions[i] = world->bodies.transforms[i].p;
-        }
-        if (world->bodies.types[i] == (uint8_t)m2_dynamicBody)
-        {
-            CapVelocity(&world->solver.bodyStates[i], invH);
-        }
-        HoldLockedAxes(world, i);
-        AdvancePose(world, i, h);
-    }
 }
 
 // A body's solver state at the start of the step: its velocity, and no
@@ -486,10 +355,10 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         PrepareContacts(w, begin, end);
         break;
     case STAGE_INTEGRATE_VELOCITIES:
-        IntegrateVelocities(w->world, begin, end, w->h, w->firstSubstep);
+        m2IntegrateVelocities(w->world, begin, end, w->h, w->firstSubstep);
         break;
     case STAGE_INTEGRATE_POSITIONS:
-        IntegratePositions(w->world, begin, end, w->h, w->invH);
+        m2IntegratePositions(w->world, begin, end, w->h, w->invH);
         break;
     case STAGE_STORE:
         Store(w, begin, end);
