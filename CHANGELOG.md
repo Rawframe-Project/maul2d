@@ -9,6 +9,20 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.2](https://github.com/Rawframe-Project/maul2d/compare/v1.8.1...v1.8.2) (2026-12-22)
+
+This release makes the step cheaper, above all in worlds with many revolute joints. The simulation steps to the same bits as 1.8.1, no golden line moves, and snapshots and tapes written by 1.8.0 and 1.8.1 are read as before.
+
+### Changed
+
+- **Revolute joints:** joints with no motor, limit or spring are solved eight at a time in SIMD lanes, as contacts already are ([#441](https://github.com/Rawframe-Project/maul2d/pull/441)).
+  - A step of the grid of 7080 revolute joints takes 47% less time with one worker and 42% less with four (x64 with AVX2).
+  - The other joint types, and revolute joints with a motor, a limit or a spring, are solved one at a time as before.
+  - A world takes about 600 bytes more for every eight joints of its `jointCapacity`, plus 14 KB.
+- **Body motion:** forces, damping and movement run on eight bodies at a time where eight dynamic bodies in a row have no locked axis ([#443](https://github.com/Rawframe-Project/maul2d/pull/443)).
+  - With one worker on x64 with AVX2, a step takes 6% fewer instructions in the large box pyramid, 8% fewer in the scattered bodies, 11% fewer with the bullets, and 12% fewer in the joint grid on top of the change above.
+  - A world takes 12 bytes more for every body of its `bodyCapacity`.
+
 ## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
 
 This release fixes `m2World_Step` writing outside its memory in worlds with many more joints than shapes, and makes solving contacts cheaper. **Update if a world's def has `jointCapacity` above 8 times `shapeCapacity`.** Every other world steps to the same bits as in 1.8.0, no golden line moves, and snapshots and tapes written by 1.8.0 are read as before.
