@@ -9,6 +9,23 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.8.1](https://github.com/Rawframe-Project/maul2d/compare/v1.8.0...v1.8.1) (2026-12-22)
+
+This release fixes `m2World_Step` writing outside its memory in worlds with many more joints than shapes, and makes solving contacts cheaper. **Update if a world's def has `jointCapacity` above 8 times `shapeCapacity`.** Every other world steps to the same bits as in 1.8.0, no golden line moves, and snapshots and tapes written by 1.8.0 are read as before.
+
+### Fixed
+
+- **Out-of-bounds write in the step:** a world that solves more joints than 8 times its `shapeCapacity` wrote past the end of an allocation in `m2World_Step` ([#436](https://github.com/Rawframe-Project/maul2d/issues/436), [#438](https://github.com/Rawframe-Project/maul2d/pull/438)).
+  - Every release from 0.1.0 to 1.8.0 is affected, but only in such worlds. The default def, with room for 2048 shapes and 256 joints, is not.
+  - The step's joint constraints were kept in memory sized by the world's contact pairs, 8 per shape slot, and not by `jointCapacity`. Past that size the step overwrote whatever memory followed, so an affected world could crash or step to wrong results.
+  - The capacities come from the def the program passes to `m2CreateWorld`. A snapshot or a tape cannot change them.
+  - If you cannot update yet, set `shapeCapacity` to at least `jointCapacity / 8`, rounded up. The world then refuses snapshots and tapes saved with the old `shapeCapacity`, with `m2_errorFormat`; updating has no such cost.
+
+### Changed
+
+- **Contact solving:** the solver keeps each body's velocity and its motion in the step together, and loads eight bodies at a time with a transpose instead of one number at a time ([#433](https://github.com/Rawframe-Project/maul2d/pull/433)).
+  - A step takes 7% fewer instructions in the large box pyramid and 5% fewer in the scattered bodies (x64 with AVX2, one worker). A step of the grid of revolute joints takes about 1% more.
+
 ## [1.8.0](https://github.com/Rawframe-Project/maul2d/compare/v1.7.1...v1.8.0) (2026-12-05)
 
 This release makes pair finding cheaper when many bodies move, with one worker and with several. The simulation steps to the same bits as 1.7.1. Only the two golden lines that pin format bytes move: `ROLLBACK_SNAPSHOT` and `JOURNAL_TAPE`. `M2_SNAPSHOT_VERSION` goes from 10 to 11, because the broadphase trees a snapshot carries take other shapes. A tape embeds a snapshot, so its bytes change with it, but no tape record changes and `M2_JOURNAL_VERSION` stays at 12. As in every minor release, snapshots and tapes written by 1.7 are refused with `m2_errorVersion`.
