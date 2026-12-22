@@ -338,7 +338,7 @@ typedef struct m2SolverScratch
     m2BodyState* bodyStates;
     int32_t* movingBodies;     // the bodies the integrator moves, ascending (step-transient)
     m2BodyKick* bodyKicks;     // per moving body, by its place in movingBodies (step-transient)
-    void* constraintScratch;   // m2ContactConstraint[pairCapacity]
+    void* constraintScratch;   // a contact constraint per pair, then a joint one per joint
     void* contactBlocks;       // wide SoA blocks (step-transient)
     int32_t* islandParent;     // union-find scratch (step-transient)
     uint8_t* islandDisturbed;  // island flags scratch (step-transient)

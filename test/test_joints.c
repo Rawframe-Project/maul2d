@@ -3701,6 +3701,52 @@ static void TestJointReadersCheckTheKind(void)
     m2DestroyWorld(world);
 }
 
+// Joints need no shapes, so a world may solve more joints than it has
+// room for contact pairs (eight per shape slot).
+static void TestMoreJointsThanPairs(void)
+{
+    enum
+    {
+        JOINTS = 400
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = JOINTS + 1;
+    def.shapeCapacity = 1;
+    def.jointCapacity = JOINTS;
+    m2World* world = NewWorld(&def);
+    m2BodyDef gd = m2DefaultBodyDef();
+    m2BodyId ground = NewBody(world, &gd);
+    m2BodyId bobs[JOINTS];
+    for (int32_t i = 0; i < JOINTS; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){(double)i, 0.0};
+        bobs[i] = NewBody(world, &bd);
+        m2MassData mass = {1.0f, {0.0f, 0.0f}, 0.1f};
+        m2Body_SetMassData(world, bobs[i], mass);
+        m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+        jd.bodyIdA = ground;
+        jd.bodyIdB = bobs[i];
+        jd.localAnchorA = (m2Vec2){(float)i, 1.0f};
+        jd.localAnchorB = (m2Vec2){0.0f, 1.0f};
+        m2JointId joint;
+        CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "a joint per bob");
+    }
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    double most = 0.0;
+    for (int32_t i = 0; i < JOINTS; ++i)
+    {
+        m2Pos2 p = m2Body_GetPosition(world, bobs[i]);
+        most = fmax(most, fmax(fabs(p.x - (double)i), fabs(p.y)));
+    }
+    CHECK(most < 0.01, "every bob hangs from its pin");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
     TestSoftRevoluteLimit();
@@ -3751,6 +3797,7 @@ int main(void)
     TestJointBreaking();
     TestBreakRollback();
     TestSwitchedOffSpringsForgetTheirImpulse();
+    TestMoreJointsThanPairs();
 
     if (s_failures > 0)
     {

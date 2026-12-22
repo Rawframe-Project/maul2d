@@ -20,10 +20,17 @@
 #include <stdckdint.h>
 #include <stdint.h>
 
-int32_t m2ContactConstraintSize(void)
+size_t m2ConstraintScratchBytes(int32_t pairCapacity, int32_t jointCapacity)
 {
-    // Joint constraints ride in the tail of the same scratch block.
-    return (int32_t)sizeof(m2ContactConstraint) + (int32_t)sizeof(m2JointConstraint);
+    // Saturates instead of wrapping on 32-bit targets, so the world's
+    // checked allocation refuses it.
+    size_t contacts = 0;
+    size_t joints = 0;
+    size_t bytes = 0;
+    bool over = ckd_mul(&contacts, (size_t)pairCapacity, sizeof(m2ContactConstraint));
+    over = ckd_mul(&joints, (size_t)jointCapacity, sizeof(m2JointConstraint)) || over;
+    over = ckd_add(&bytes, contacts, joints) || over;
+    return over ? SIZE_MAX : bytes;
 }
 
 size_t m2ContactBlockScratchBytes(int32_t pairCapacity)
