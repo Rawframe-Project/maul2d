@@ -3702,7 +3702,8 @@ static void TestJointReadersCheckTheKind(void)
 }
 
 // Joints need no shapes, so a world may solve more joints than it has
-// room for contact pairs (eight per shape slot).
+// room for contact pairs (eight per shape slot), in the lanes and in the
+// scalar solver, which keep their constraints apart.
 static void TestMoreJointsThanPairs(void)
 {
     enum
@@ -3730,6 +3731,10 @@ static void TestMoreJointsThanPairs(void)
         jd.bodyIdB = bobs[i];
         jd.localAnchorA = (m2Vec2){(float)i, 1.0f};
         jd.localAnchorB = (m2Vec2){0.0f, 1.0f};
+        // A spring without a stiffness adds no row, but takes the joint
+        // out of the lanes: the scalar solver runs it.
+        jd.enableSpring = i % 2 == 1;
+        jd.springHertz = 0.0f;
         m2JointId joint;
         CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "a joint per bob");
     }
