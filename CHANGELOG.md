@@ -9,6 +9,14 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.10.0](https://github.com/Rawframe-Project/maul2d/compare/v1.9.0...v1.10.0) (2026-12-25)
+
+
+### Added
+
+* **snapshot:** measure a snapshot with no buffer ([#452](https://github.com/Rawframe-Project/maul2d/issues/452)) ([9cdaca2](https://github.com/Rawframe-Project/maul2d/commit/9cdaca20fdf2ee2d975e1094c5e16f1d7a392a5b))
+* **snapshot:** size a snapshot by what is in the world ([#450](https://github.com/Rawframe-Project/maul2d/issues/450)) ([f090781](https://github.com/Rawframe-Project/maul2d/commit/f09078106398914ff106ea5107f26d305c157935))
+
 ## [1.9.0](https://github.com/Rawframe-Project/maul2d/compare/v1.8.2...v1.9.0) (2026-12-25)
 
 This release lets a body sleep under a steady force such as a wind, and fixes forces that piled up on a disabled body. A body steps to the same bits as in 1.8.2 unless a force was given to a disabled one. One golden line moves, `JOURNAL_TAPE`: the seeded walk behind it now makes the new call, so its tapes carry another record. The formats of snapshots and tapes do not change, but as in every minor release, those written by 1.8 are refused with `m2_errorVersion`.
