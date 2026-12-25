@@ -9,6 +9,24 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.11.0](https://github.com/Rawframe-Project/maul2d/compare/v1.10.0...v1.11.0) (2026-12-25)
+
+This release makes columns of boxes stand that used to fall over by themselves. **Results change, and snapshots and tapes written by 1.10 and before are refused** with `m2_errorVersion`, those of 1.9 too, which 1.10 still read. Restore old snapshots with the version that wrote them. `M2_SNAPSHOT_VERSION` goes from 12 to 13; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. Every golden line moves. Polygons that rest on each other step to other bits. The scenes of round shapes and joints step to the same ones, and their lines move only because the hash covers a new array.
+
+### Changed
+
+- **Stacks:** two polygons that hardly move against each other keep their contact from step to step instead of making it anew ([#454](https://github.com/Rawframe-Project/maul2d/issues/454), [#457](https://github.com/Rawframe-Project/maul2d/pull/457)).
+  - With sleep off, ten boxes of 5 cm, twenty of 50 cm or fifty of 1 m now stand. In 1.10.0 each of these columns fell within 17 seconds on a flat floor that nothing disturbed.
+  - Higher columns still fall: 100 boxes of 1 m, and 30 of 5 cm or of 2 cm. The user's page on [stacks](https://github.com/Rawframe-Project/maul2d/blob/v1.11.0/docs/user/bodies-and-shapes.md#stacks) says how high a column pushes itself upright, and what helps beyond that.
+- **Speed:** a step of the large box pyramid takes 36% less time with one worker and 26% less with four, and one of the scattered bodies 23% and 14% less (Ryzen 9 9950X under WSL2, Clang 20 with AVX2).
+  - Beside Box2D 3.1.1 on that machine, with one worker, the pyramid takes 0.85 times as long, the joint grid 0.88, the bullets 0.95 and the scattered bodies 1.20. With four workers all four scenes take longer than Box2D's, by 6% to 35%.
+- **Memory:** a pair of shapes takes 24 bytes more in a snapshot, and twice that in the world. A pyramid of 3,240 boxes snapshots to 2.51 MB instead of 2.28 MB.
+- **Snapshots of 1.9** are no longer read, since a world would go on from them to other bits ([#455](https://github.com/Rawframe-Project/maul2d/pull/455)).
+
+### Fixed
+
+- **Rotations near unit length:** `m2Body_SetTransform`, `m2Body_SetTargetTransform` and every cast, overlap and mover query take a rotation at unit length ([#457](https://github.com/Rawframe-Project/maul2d/pull/457)). They took one up to half a thousandth off as it came, which put a corner 100 m from the body's origin five centimeters away. A rotation read from a body sets the same bits again.
+
 ## [1.10.0](https://github.com/Rawframe-Project/maul2d/compare/v1.9.0...v1.10.0) (2026-12-25)
 
 This release sizes a snapshot by what is in the world instead of by its capacities. The simulation steps to the same bits as 1.9.0. Two golden lines move, both of format bytes: `ROLLBACK_SNAPSHOT`, and `JOURNAL_TAPE`, because a tape embeds a snapshot. `M2_SNAPSHOT_VERSION` goes from 11 to 12; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. **Snapshots written by 1.9 are still read**, and the world goes on from them to the same bits. Tapes written by 1.9 are refused with `m2_errorVersion`, as in every minor release.
