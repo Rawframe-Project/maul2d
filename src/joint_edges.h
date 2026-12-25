@@ -13,8 +13,11 @@
 void m2LinkJoint(m2World* world, int32_t joint);
 void m2UnlinkJoint(m2World* world, int32_t joint);
 
-// Rebuilds every edge list from the joint table, after a restore.
-void m2RebuildJointEdges(m2World* world);
+// The two halves of a restore's rebuild. The first empties every edge list
+// while the world still holds the joints and bodies the lists were made of;
+// the second links the live joints once the new ones have landed.
+void m2ClearJointEdges(m2World* world);
+void m2LinkJoints(m2World* world);
 
 // Whether a joint between the two bodies forbids their collision.
 M2_NODISCARD bool m2JointsForbidPair(const m2World* world, int32_t bodyA, int32_t bodyB);

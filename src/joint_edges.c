@@ -47,18 +47,23 @@ void m2UnlinkJoint(m2World* world, int32_t joint)
     UnlinkJointEdge(world, world->joints.jointBodyB[joint], 2 * joint + 1);
 }
 
-// Rebuilds every adjacency list from the joint arrays, after a restore
-// has replaced them wholesale.
-void m2RebuildJointEdges(m2World* world)
+// Empties every adjacency list. The slots never used hold no edge, so only
+// those below the high-water marks are cleared.
+void m2ClearJointEdges(m2World* world)
 {
-    for (int32_t b = 0; b < world->bodies.bodyCapacity; ++b)
+    for (int32_t b = 0; b < world->bodies.maxBodyIndex; ++b)
     {
         world->joints.bodyJointHead[b] = -1;
     }
-    for (int32_t e = 0; e < 2 * world->joints.jointCapacity; ++e)
+    for (int32_t e = 0; e < 2 * world->joints.maxJointIndex; ++e)
     {
         world->joints.jointEdgeNext[e] = -1;
     }
+}
+
+// Links every live joint, in ascending order, into lists that are empty.
+void m2LinkJoints(m2World* world)
+{
     for (int32_t j = 0; j < world->joints.maxJointIndex; ++j)
     {
         if (world->joints.jointAlive[j] != 0)

@@ -3194,6 +3194,14 @@ static void TestFailedSnapshotClearsItsBuffer(void)
 
     memset(buffer, 0x5A, (size_t)size);
     uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    bytes = 0;
+    CHECK(m2World_Snapshot(world, NULL, 0, &bytes) == m2_errorCapacity && bytes == size &&
+              m2World_GetCounters(world).misuseCount == misuse,
+          "no buffer of no capacity measures, and counts no misuse");
+    CHECK(m2World_Snapshot(world, NULL, size, &bytes) == m2_errorInvalid && bytes == 0 &&
+              m2World_GetCounters(world).misuseCount == misuse + 1,
+          "a null buffer with a capacity is refused as invalid");
+    misuse = m2World_GetCounters(world).misuseCount;
     CHECK(m2World_Snapshot(world, buffer, -1, &bytes) == m2_errorInvalid && bytes == 0,
           "a negative capacity is refused as invalid");
     CHECK(m2World_GetCounters(world).misuseCount == misuse + 1 && buffer[0] == 0x5A,
