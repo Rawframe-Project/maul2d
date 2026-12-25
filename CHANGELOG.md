@@ -11,10 +11,18 @@ across minor versions.
 
 ## [1.9.0](https://github.com/Rawframe-Project/maul2d/compare/v1.8.2...v1.9.0) (2026-12-25)
 
+This release lets a body sleep under a steady force such as a wind, and fixes forces that piled up on a disabled body. A body steps to the same bits as in 1.8.2 unless a force was given to a disabled one. One golden line moves, `JOURNAL_TAPE`: the seeded walk behind it now makes the new call, so its tapes carry another record. The formats of snapshots and tapes do not change, but as in every minor release, those written by 1.8 are refused with `m2_errorVersion`.
 
 ### Added
 
-* **api:** a steady force lets a resting body sleep ([#447](https://github.com/Rawframe-Project/maul2d/issues/447)) ([d808c8d](https://github.com/Rawframe-Project/maul2d/commit/d808c8df11637e41a0be62e818a329d500f5754a))
+- **Steady forces:** `m2Body_ApplyForceKeepAsleep` adds a force at the center of mass for the next step, as `m2Body_ApplyForce` does, but wakes nothing and keeps nothing awake ([#446](https://github.com/Rawframe-Project/maul2d/issues/446), [#447](https://github.com/Rawframe-Project/maul2d/pull/447)).
+  - It is for a push applied before each step: a wind, a conveyor, a magnet. With `m2Body_ApplyForce`, such a push keeps a body awake for good, even where friction holds it.
+  - An awake body moves to the same bits under both calls, and under the new one it falls asleep once it has rested long enough. A push too weak to bring it past its sleep threshold in that time does not keep it awake either.
+  - A sleeping body takes nothing, now or when it wakes, and the journal gets no record. Call `m2Body_SetAwake` when the push becomes strong enough to move it.
+
+### Fixed
+
+- **Forces on a disabled body:** while every enabled body slept, the step did not clear the forces and torques given to a disabled body. They added up, and the first step after `m2Body_Enable` threw the body away. The step now drops them, as it did while anything was awake ([#447](https://github.com/Rawframe-Project/maul2d/pull/447)).
 
 ## [1.8.2](https://github.com/Rawframe-Project/maul2d/compare/v1.8.1...v1.8.2) (2026-12-22)
 
