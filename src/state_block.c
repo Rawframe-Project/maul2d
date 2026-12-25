@@ -408,71 +408,14 @@ void m2StateSave(const m2World* world, const m2StateCounts* counts, uint8_t* out
 }
 
 // The bytes from one array of a block to the next.
-static size_t Stride(const m2World* world, const m2StateBlock* in, const m2StateArray* array)
+static size_t Stride(const m2StateBlock* in, const m2StateArray* array)
 {
-    size_t count = in->full && (array->flags & M2_STATE_POINTER) != 0
-                       ? m2StateExtent(world, array->extent)
-                       : CountIn(&in->counts, array);
-    return count * array->elementSize;
+    return CountIn(&in->counts, array) * array->elementSize;
 }
 
-m2StateRing m2StateFreed(const m2World* world, const m2StateBlock* in, m2Extent pool)
+const uint8_t* m2StateFreed(const m2World* world, const m2StateBlock* in, m2Extent pool)
 {
-    const m2StatePool* cursors = &s_pools[pool];
-    int32_t capacity = (int32_t)m2StateExtent(world, (uint8_t)pool);
-    m2StateRing ring = {m2StateIncoming(world, in, (const uint8_t*)world + cursors->ring), 0,
-                        in->counts.at[m2RingOf(pool)]};
-    if (in->full && capacity > 0)
-    {
-        ring.first = (int32_t)FreedAt(capacity, in->counts.at[m2SlotsOf(pool)],
-                                      Cursor(world, in, cursors->head));
-        ring.wrap = capacity;
-    }
-    return ring;
-}
-
-// A snapshot of 1.9 writes out what a later one leaves out. Its rings must
-// start with the places never used, ascending, as every world's do; and it
-// has no mark for its trees' nodes, which is found from their end.
-M2_NODISCARD static bool OpenFull(const m2World* world, m2StateBlock* block)
-{
-    for (int32_t p = 0; p < M2_STATE_POOLS; ++p)
-    {
-        int32_t capacity = (int32_t)m2StateExtent(world, (uint8_t)p);
-        int32_t used = block->counts.at[m2SlotsOf((m2Extent)p)];
-        int32_t unused = capacity - used;
-        m2StateRing ring = m2StateFreed(world, block, (m2Extent)p);
-        for (int32_t k = 0; ring.bytes != NULL && k < unused; ++k)
-        {
-            if (m2StateFreedSlot(ring, k - unused) != used + k)
-            {
-                return false;
-            }
-        }
-    }
-    int32_t capacity = world->broadphase.treeNodeCapacity;
-    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
-    {
-        const uint8_t* nodes =
-            m2StateIncoming(world, block, (const void*)&world->broadphase.treeNodes[t]);
-        int32_t used = capacity;
-        if (block->counts.at[m2TreeExtent(t)] != capacity)
-        {
-            return false; // 1.9 keeps the capacity where the mark is now
-        }
-        while (used > 0)
-        {
-            m2TreeNode fresh = m2TreeFreshNode(used - 1, capacity);
-            // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bit-exact compare
-            if (memcmp(nodes + (size_t)(used - 1) * sizeof(fresh), &fresh, sizeof(fresh)) != 0)
-            {
-                break;
-            }
-            used -= 1;
-        }
-        block->counts.at[m2TreeExtent(t)] = used;
-    }
-    return true;
+    return m2StateIncoming(world, in, (const uint8_t*)world + s_pools[pool].ring);
 }
 
 // Which row holds each slot ever used, by the block's own word for which
@@ -488,7 +431,7 @@ M2_NODISCARD static bool FindRows(m2World* world, const m2StateBlock* block)
         for (int32_t slot = 0; slot < block->counts.at[m2SlotsOf((m2Extent)p)]; ++slot)
         {
             bool lives = alive[slot] != 0;
-            rowOf[slot] = !lives ? -1 : block->full ? slot : live;
+            rowOf[slot] = lives ? live : -1;
             live += lives ? 1 : 0;
         }
         if (live != block->counts.at[p])
@@ -504,48 +447,35 @@ bool m2StateOpen(m2World* world, const uint8_t* bytes, size_t size, const m2Stat
 {
     memset(block, 0, sizeof(*block));
     block->bytes = bytes;
-    block->full = counts == NULL;
-    size_t need = 0;
-    if (counts == NULL)
+    for (int32_t e = 0; e < (int32_t)M2_STATE_EXTENTS; ++e)
     {
-        bool fits = m2StateSnapshotBytes(world, &need);
-        M2_ASSERT(fits); // m2CreateWorld measured it
-        (void)fits;
-    }
-    else
-    {
-        for (int32_t e = 0; e < (int32_t)M2_STATE_EXTENTS; ++e)
+        if (counts->at[e] < 0 || (size_t)counts->at[e] > m2StateExtent(world, (uint8_t)e))
         {
-            if (counts->at[e] < 0 || (size_t)counts->at[e] > m2StateExtent(world, (uint8_t)e))
-            {
-                return false;
-            }
+            return false;
         }
-        block->counts = *counts;
-        need = m2StateBytes(world, counts);
     }
+    block->counts = *counts;
+    size_t need = m2StateBytes(world, counts);
     if (size < need)
     {
         return false;
     }
     m2StateCounts used;
     memset(&used, 0, sizeof(used));
-    if (!CountUsed(world, block, &used) ||
-        (counts != NULL && memcmp(&used, counts, sizeof(used)) != 0))
+    if (!CountUsed(world, block, &used) || memcmp(&used, counts, sizeof(used)) != 0)
     {
         return false;
     }
-    block->counts = used;
     *bytesOut = need;
-    return FindRows(world, block) && (!block->full || OpenFull(world, block));
+    return FindRows(world, block);
 }
 
 // Lands a pool's ring: the places never used, then the freed ones, from the
 // head the block brought.
 static void LoadRing(m2World* world, const m2StateBlock* in, m2Extent pool)
 {
-    m2StateRing from = m2StateFreed(world, in, pool);
-    if (from.bytes == NULL)
+    const uint8_t* from = m2StateFreed(world, in, pool);
+    if (from == NULL)
     {
         return; // a pool this world does not have
     }
@@ -625,7 +555,7 @@ void m2StateLoad(m2World* world, const m2StateBlock* in)
                 FreshElements(world, array, data, count, (size_t)was.at[array->extent]);
             }
         }
-        at += Stride(world, in, array);
+        at += Stride(in, array);
     }
     for (int32_t p = 0; p < M2_STATE_POOLS; ++p)
     {
@@ -652,25 +582,6 @@ static int64_t RangeOf(const m2World* world, const m2StateBlock* in, const m2Sta
                : (int64_t)m2StateExtent(world, array->range);
 }
 
-// Checks the rows of a snapshot of 1.9 that belong to live slots.
-M2_NODISCARD static bool CheckLiveRows(const m2World* world, const m2StateBlock* in,
-                                       const m2StateArray* array, const uint8_t* data,
-                                       m2StateBounds bounds)
-{
-    const int32_t* rowOf = world->restoreRows[array->extent];
-    int32_t used = in->counts.at[m2SlotsOf((m2Extent)array->extent)];
-    for (int32_t slot = 0; slot < used; ++slot)
-    {
-        if (rowOf[slot] >= 0 &&
-            !m2StateCheckElements(data + (size_t)slot * array->elementSize, 1, array->elementSize,
-                                  (m2Check)array->check, bounds))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool m2StateValidate(const m2World* world, const m2StateBlock* in)
 {
     size_t rows = 0;
@@ -684,21 +595,15 @@ bool m2StateValidate(const m2World* world, const m2StateBlock* in)
             continue;
         }
         m2StateBounds bounds = {RangeOf(world, in, array), in->counts.at[m2_extent_shapeSlot]};
-        bool valid = true;
-        if ((array->flags & M2_STATE_POINTER) != 0 && IsRow(array) && in->full)
-        {
-            valid = CheckLiveRows(world, in, array, data, bounds);
-        }
-        else if (!IsRing(array)) // m2SnapshotCheck reads each freed place
-        {
-            valid = m2StateCheckElements(data, CountIn(&in->counts, array), array->elementSize,
-                                         (m2Check)array->check, bounds);
-        }
+        // m2SnapshotCheck reads each freed place of a ring.
+        bool valid = IsRing(array) ||
+                     m2StateCheckElements(data, CountIn(&in->counts, array), array->elementSize,
+                                          (m2Check)array->check, bounds);
         if (!valid)
         {
             return false;
         }
-        data += Stride(world, in, array);
+        data += Stride(in, array);
     }
     return true;
 }
@@ -724,7 +629,7 @@ static const m2StateArray* FindArray(const m2World* world, const m2StateBlock* i
         {
             return array;
         }
-        *at += Stride(world, in, array);
+        *at += Stride(in, array);
     }
     return NULL;
 }

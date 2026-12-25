@@ -44,14 +44,12 @@ typedef struct m2StateCounts
 } m2StateCounts;
 
 // An incoming snapshot's state arrays, which are read in place. `counts`
-// says how many elements of each there are to read. They lie one behind the
-// other, each as long as its count, or, in a snapshot of 1.9 (`full`), as
-// long as its capacity with a row for every slot, dead ones too.
+// says how many elements of each there are. They lie one behind the other,
+// each as long as its count.
 typedef struct m2StateBlock
 {
     const uint8_t* bytes;
     m2StateCounts counts;
-    bool full;
 } m2StateBlock;
 
 // One array of a block, read by slot (m2StateCell): `rows` says which row
@@ -92,12 +90,11 @@ size_t m2StateBytes(const m2World* world, const m2StateCounts* counts);
 // Copies the snapshot state into out, which has room for m2StateBytes.
 void m2StateSave(const m2World* world, const m2StateCounts* counts, uint8_t* out);
 
-// Takes the counts of an incoming snapshot's header, or for one of 1.9,
-// which has none, what its cursors say (counts is then null). Returns false
-// when one is out of its pool, or the block's cursors say another; no array
-// is read by a count before it is checked. Which row holds which slot goes
-// into the world's restoreRows. `size` is how many bytes there are; those
-// past the block's own are never read. *bytesOut is what the block takes.
+// Takes the counts of an incoming snapshot's header. Returns false when one
+// is out of its pool, or the block's cursors say another; no array is read
+// by a count before it is checked. Which row holds which slot goes into the
+// world's restoreRows. `size` is how many bytes there are; those past the
+// block's own are never read. *bytesOut is what the block takes.
 M2_NODISCARD bool m2StateOpen(m2World* world, const uint8_t* bytes, size_t size,
                               const m2StateCounts* counts, m2StateBlock* block, size_t* bytesOut);
 
@@ -112,24 +109,15 @@ M2_NODISCARD bool m2StateValidate(const m2World* world, const m2StateBlock* in);
 void m2StateLoad(m2World* world, const m2StateBlock* in);
 
 // The freed places of a pool in an open block, in the order they are handed
-// out (m2StateFreedSlot).
-typedef struct m2StateRing
-{
-    const uint8_t* bytes;
-    int32_t first; // where the first lies
-    int32_t wrap;  // how many elements lie there before the first follows the last
-} m2StateRing;
+// out (m2StateFreedSlot); null for a pool the world does not have.
+const uint8_t* m2StateFreed(const m2World* world, const m2StateBlock* in, m2Extent pool);
 
-m2StateRing m2StateFreed(const m2World* world, const m2StateBlock* in, m2Extent pool);
-
-// The k-th freed place, for k below the ring's count. k may go below 0 in a
-// snapshot of 1.9, to the places never used that lie before them.
-static inline int32_t m2StateFreedSlot(m2StateRing ring, int32_t k)
+// The k-th freed place, for k below the ring's count. The bytes may be
+// unaligned.
+static inline int32_t m2StateFreedSlot(const uint8_t* ring, int32_t k)
 {
-    int64_t at = (int64_t)ring.first + k;
-    at += at < 0 ? ring.wrap : at >= ring.wrap ? -(int64_t)ring.wrap : 0;
     int32_t slot;
-    memcpy(&slot, ring.bytes + (size_t)at * sizeof(slot), sizeof(slot));
+    memcpy(&slot, ring + (size_t)k * sizeof(slot), sizeof(slot));
     return slot;
 }
 

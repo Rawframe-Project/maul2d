@@ -53,13 +53,9 @@ Each array is as long as its count:
 
 A pool hands out the slots it never used before the freed ones, so in a world that spawns and destroys, the highest slot used climbs to the capacity while few are live. That is why the rows go by the live slots and not up to the highest one: a dead slot costs its flag, its generation and its place in the ring. It needs that no row of a dead slot is ever read, so a create writes every state array of its slot. `test_restore` holds the library to it with a world whose dead rows are filled with nonsense beside a twin.
 
-The checks read the bytes in place, by slot, through `m2StateColumn`: it finds a live slot's row through `restoreRows`, which `m2StateOpen` fills, and gives what creation leaves for a dead one. Every index in the bytes must name a slot once used. A restore writes the live rows, and puts the flags, the generations and the tree nodes the snapshot leaves out back to what creation gives (`m2StateSeed` and `m2StateLoad` in `src/state_block.c` share one description of it), up to the highest the world itself used; past that they were never touched. So a rollback costs what the two worlds have used and not their room, and the world hands out the same ids, and takes the same next snapshot, as the original.
+The checks read the bytes in place, by slot, through `m2StateColumn`: it finds a live slot's row through `restoreRows`, which `m2StateOpen` fills, and gives what creation leaves for a dead one. Every index in the bytes must name a slot once used. A restore writes the live rows, and puts the flags, the generations and the tree nodes the snapshot leaves out back to what creation gives (`m2StateSeed` and `m2StateLoad` in `src/state_block.c` share one description of it), up to the highest the world itself used; past that they were never touched. So a rollback costs what the two worlds have used and not their room, but for the rings, which it writes whole, four bytes a slot; and the world hands out the same ids, and takes the same next snapshot, as the original.
 
-Any change to the bytes bumps the format number.
-
-### The form of 1.9
-
-A snapshot of 1.9 (format 11) has the first 56 bytes of the header, and every array at its capacity. A restore still reads it, since no result has changed since: `m2StateBlock` says for either form where each array lies and how much of it is read, so one check and one copy serve both. From a snapshot of 1.9 the counts come from its own cursors, dead slots' rows are ignored, and each ring must start with them in order. Tapes of 1.9 are refused. `test/old_snapshot.h` writes this form for the tests, and `test_restore` holds it to the hash of the bytes 1.9.0 wrote for one scene. A release that changes a result must stop reading it, as the world would go on to other bits.
+Any change to the bytes bumps the format number. The tests edit a flat image of the state instead, every array at its capacity (`test/state_image.h`), and pack it into a snapshot.
 
 ## Restoring untrusted bytes
 

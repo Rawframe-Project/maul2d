@@ -24,11 +24,6 @@
 
 #define M2_SNAPSHOT_VERSION 12u
 
-// The one older form still read, that of 1.9: this release continues it on
-// the same bits. A release that changes a result must stop reading it.
-#define M2_SNAPSHOT_1_9_ABI     (UINT32_C(0x80000000) | (UINT32_C(1) << 16) | UINT32_C(9))
-#define M2_SNAPSHOT_1_9_VERSION 11u
-
 // --- Snapshot -------------------------------------------------------------------
 
 // The header says which release, which build and which world shape wrote
@@ -37,20 +32,13 @@
 // and the particle radius, which sets the particle state a world can make
 // (spring rest lengths, triad spawn corners) and is the one def setting the
 // restore check measures by. It is held widened to a double, which keeps
-// the header free of padding. A snapshot of 1.9 has this part alone.
-typedef struct m2SnapshotShape
+// the header free of padding.
+typedef struct m2SnapshotHeader
 {
     m2StatePrefix prefix;
     uint64_t configHash;
     int32_t capacities[6];
     double particleRadius;
-} m2SnapshotShape;
-
-_Static_assert(sizeof(m2SnapshotShape) == 56, "snapshot header must be padding-free");
-
-typedef struct m2SnapshotHeader
-{
-    m2SnapshotShape shape;
     uint64_t size; // of the whole snapshot, this header included
     m2StateCounts counts;
     int32_t zero; // keeps the header a multiple of 8
@@ -70,14 +58,14 @@ static void WorldCapacities(const m2World* world, int32_t capacities[6])
     capacities[5] = world->contacts.pairCapacity;
 }
 
-static uint64_t ConfigHash(uint32_t formatVersion)
+static uint64_t ConfigHash(void)
 {
     // Everything that changes what the serialized bytes MEAN, and
     // nothing that does not (SIMD backend and worker count are
     // deliberately absent: the format is portable across them). The
     // ABI version that wrote the bytes is the prefix's, not part of this.
     uint64_t h = 0xCBF29CE484222325ull;
-    int32_t version = (int32_t)formatVersion;
+    int32_t version = (int32_t)M2_SNAPSHOT_VERSION;
     int32_t realSize = (int32_t)sizeof(float);
     int32_t posSize = (int32_t)sizeof(double);
     const char* fpPolicy = "contract-off;no-fast-math;explicit-fma";
@@ -156,11 +144,11 @@ static M2_NOINLINE m2Result WorldSnapshotWorker(const m2World* world, void* buff
         return m2_errorCapacity;
     }
 
-    header.shape.prefix =
+    header.prefix =
         m2MakeStatePrefix(M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION, (int32_t)sizeof(header));
-    header.shape.configHash = ConfigHash(M2_SNAPSHOT_VERSION);
-    WorldCapacities(world, header.shape.capacities);
-    header.shape.particleRadius = (double)world->particles.particleRadius;
+    header.configHash = ConfigHash();
+    WorldCapacities(world, header.capacities);
+    header.particleRadius = (double)world->particles.particleRadius;
     header.size = (uint64_t)size;
 
     uint8_t* out = buffer;
@@ -185,67 +173,40 @@ m2Result m2World_Snapshot(const m2World* world, void* bufferOut, int64_t capacit
     return result;
 }
 
-// Whether untrusted bytes are a snapshot of 1.9, by its prefix.
-M2_NODISCARD static bool IsFrom1_9(const void* buffer, int64_t size)
-{
-    m2StatePrefix prefix;
-    if (size < (int64_t)sizeof(prefix))
-    {
-        return false;
-    }
-    memcpy(&prefix, buffer, sizeof(prefix));
-    return prefix.magic == M2_SNAPSHOT_MAGIC && prefix.abiVersion == M2_SNAPSHOT_1_9_ABI &&
-           prefix.formatVersion == M2_SNAPSHOT_1_9_VERSION;
-}
-
 // Reads the header of untrusted bytes and opens the arrays behind it.
 // *sizeOut is the snapshot's own size, header included.
 static m2Result OpenSnapshot(m2World* world, const void* buffer, int64_t size, m2StateBlock* block,
                              int64_t* sizeOut)
 {
-    // Only the minor version that wrote a snapshot reads it, but for 1.9's.
-    bool old = IsFrom1_9(buffer, size);
     m2SnapshotHeader header;
-    memset(&header, 0, sizeof(header));
-    size_t headerBytes = old ? sizeof(header.shape) : sizeof(header);
-    m2Result prefix = old ? m2_success
-                          : m2CheckStatePrefix(buffer, size, M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION,
-                                               (int32_t)sizeof(header));
+    m2Result prefix = m2CheckStatePrefix(buffer, size, M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION,
+                                         (int32_t)sizeof(header));
     if (prefix != m2_success)
     {
         return prefix;
     }
-    if (size < (int64_t)headerBytes)
-    {
-        return m2_errorFormat;
-    }
-    memcpy(&header, buffer, headerBytes);
-    if (header.shape.prefix.headerBytes != (uint32_t)headerBytes)
-    {
-        return m2_errorFormat;
-    }
-    if (header.shape.configHash != ConfigHash(old ? M2_SNAPSHOT_1_9_VERSION : M2_SNAPSHOT_VERSION))
+    memcpy(&header, buffer, sizeof(header));
+    if (header.configHash != ConfigHash())
     {
         return m2_errorVersion; // a build whose bytes mean something else
     }
     int32_t capacities[6];
     WorldCapacities(world, capacities);
-    if (memcmp(header.shape.capacities, capacities, sizeof(capacities)) != 0 ||
-        !(header.shape.particleRadius == (double)world->particles.particleRadius))
+    if (memcmp(header.capacities, capacities, sizeof(capacities)) != 0 ||
+        !(header.particleRadius == (double)world->particles.particleRadius))
     {
         return m2_errorFormat; // another world shape
     }
     size_t blockBytes = 0;
     if (!m2SizeFitsMemory(size) ||
-        !m2StateOpen(world, (const uint8_t*)buffer + headerBytes, (size_t)size - headerBytes,
-                     old ? NULL : &header.counts, block, &blockBytes))
+        !m2StateOpen(world, (const uint8_t*)buffer + sizeof(header), (size_t)size - sizeof(header),
+                     &header.counts, block, &blockBytes))
     {
         return m2_errorFormat;
     }
-    *sizeOut = (int64_t)(headerBytes + blockBytes);
-    // A snapshot of 1.9 has one size. A later one says its own, and what a
-    // larger buffer holds behind it is not read.
-    if (old ? size != *sizeOut : (header.size != (uint64_t)*sizeOut || header.zero != 0))
+    *sizeOut = (int64_t)(sizeof(header) + blockBytes);
+    // What a larger buffer holds behind the snapshot is not read.
+    if (header.size != (uint64_t)*sizeOut || header.zero != 0)
     {
         return m2_errorFormat;
     }
