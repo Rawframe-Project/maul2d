@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Snapshots and hashing: the block walk that sizes, writes and restores
-// the world state, and the world hashes built on the same walk.
+// Snapshots and hashing: the header around the state table's arrays, what
+// a restore accepts, and the world hashes built on the same table.
 
 #include "snapshot.h"
 
@@ -11,8 +11,8 @@
 #include "joint_edges.h"
 #include "journal.h"
 #include "snapshot_check.h"
+#include "state_block.h"
 #include "world_internal.h"
-#include "world_state.h"
 
 #include "maul2d/base.h"
 
@@ -22,25 +22,43 @@
 
 #define M2_SNAPSHOT_MAGIC M2_STATE_MAGIC('M', '2', 'S', 'N')
 
-#define M2_SNAPSHOT_VERSION 11u
+#define M2_SNAPSHOT_VERSION 12u
+
+// The one older form still read, that of 1.9: this release continues it on
+// the same bits. A release that changes a result must stop reading it.
+#define M2_SNAPSHOT_1_9_ABI     (UINT32_C(0x80000000) | (UINT32_C(1) << 16) | UINT32_C(9))
+#define M2_SNAPSHOT_1_9_VERSION 11u
 
 // --- Snapshot -------------------------------------------------------------------
 
 // The header says which release, which build and which world shape wrote
-// the bytes; everything else, pool cursors included, is the state table's.
-// The world shape is the capacities and the particle radius, which sets
-// the particle state a world can make (spring rest lengths, triad spawn
-// corners) and is the one def setting the restore check measures by. It
-// is held widened to a double, which keeps the header free of padding.
-typedef struct m2SnapshotHeader
+// the bytes, and how much of each array follows; everything else, pool
+// cursors included, is the state table's. The world shape is the capacities
+// and the particle radius, which sets the particle state a world can make
+// (spring rest lengths, triad spawn corners) and is the one def setting the
+// restore check measures by. It is held widened to a double, which keeps
+// the header free of padding. A snapshot of 1.9 has this part alone.
+typedef struct m2SnapshotShape
 {
     m2StatePrefix prefix;
     uint64_t configHash;
     int32_t capacities[6];
     double particleRadius;
+} m2SnapshotShape;
+
+_Static_assert(sizeof(m2SnapshotShape) == 56, "snapshot header must be padding-free");
+
+typedef struct m2SnapshotHeader
+{
+    m2SnapshotShape shape;
+    uint64_t size; // of the whole snapshot, this header included
+    m2StateCounts counts;
+    int32_t zero; // keeps the header a multiple of 8
 } m2SnapshotHeader;
 
-_Static_assert(sizeof(m2SnapshotHeader) == 56, "snapshot header must be padding-free");
+_Static_assert(sizeof(m2SnapshotHeader) == 56 + 8 + 4 * (size_t)M2_STATE_EXTENTS + 4 &&
+                   sizeof(m2SnapshotHeader) % 8 == 0,
+               "snapshot header must be padding-free");
 
 static void WorldCapacities(const m2World* world, int32_t capacities[6])
 {
@@ -52,14 +70,14 @@ static void WorldCapacities(const m2World* world, int32_t capacities[6])
     capacities[5] = world->contacts.pairCapacity;
 }
 
-static uint64_t ConfigHash(void)
+static uint64_t ConfigHash(uint32_t formatVersion)
 {
     // Everything that changes what the serialized bytes MEAN, and
     // nothing that does not (SIMD backend and worker count are
     // deliberately absent: the format is portable across them). The
     // ABI version that wrote the bytes is the prefix's, not part of this.
     uint64_t h = 0xCBF29CE484222325ull;
-    int32_t version = (int32_t)M2_SNAPSHOT_VERSION;
+    int32_t version = (int32_t)formatVersion;
     int32_t realSize = (int32_t)sizeof(float);
     int32_t posSize = (int32_t)sizeof(double);
     const char* fpPolicy = "contract-off;no-fast-math;explicit-fma";
@@ -70,11 +88,9 @@ static uint64_t ConfigHash(void)
     return h;
 }
 
-// The snapshot's bytes, its header and the state table's block, from the
-// world's capacities; INT64_MAX when they do not fit a size_t. The block
-// is the walk's own size: m2StateSnapshotBytes sums the per-array sizes
-// m2StateWalk copies. A world m2CreateWorld accepted has a size below
-// INT64_MAX.
+// The most bytes a snapshot of the world can take, its header and the state
+// table's arrays, from the world's capacities; INT64_MAX when they do not
+// fit a size_t. A world m2CreateWorld accepted has a size below INT64_MAX.
 static int64_t SnapshotBytes(const m2World* world)
 {
     size_t block = 0;
@@ -104,12 +120,9 @@ int64_t m2World_GetSnapshotSize(const m2World* world)
     return result;
 }
 
-// The block walk is shared by Snapshot and Restore so the layouts can
-// never drift apart (direction 0 = write, 1 = read).
-
-// A snapshot that fails writes none of its bytes, so it zeroes the
-// caller's buffer over its whole capacity: no bytes of an earlier snapshot
-// are left to read as this one.
+// Zeroes the part of the caller's buffer no snapshot is in: the rest behind
+// one, and after a failure, which writes none of its bytes, the whole
+// capacity, so no bytes of an earlier snapshot are left to read as this one.
 static void ClearSnapshotBuffer(void* buffer, int64_t capacity)
 {
     if (buffer != NULL && capacity > 0 && m2SizeFitsMemory(capacity))
@@ -131,7 +144,10 @@ static M2_NOINLINE m2Result WorldSnapshotWorker(const m2World* world, void* buff
         return m2Refuse(world, m2_errorInvalid);
     }
     *bytesOut = 0;
-    int64_t size = SnapshotBytes(world);
+    m2SnapshotHeader header;
+    memset(&header, 0, sizeof(header));
+    m2StateCount(world, &header.counts);
+    int64_t size = (int64_t)(sizeof(header) + m2StateBytes(world, &header.counts));
     if (capacity < size)
     {
         ClearSnapshotBuffer(buffer, capacity);
@@ -139,19 +155,22 @@ static M2_NOINLINE m2Result WorldSnapshotWorker(const m2World* world, void* buff
         return m2_errorCapacity;
     }
 
-    m2SnapshotHeader header;
-    memset(&header, 0, sizeof(header));
-    header.prefix =
+    header.shape.prefix =
         m2MakeStatePrefix(M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION, (int32_t)sizeof(header));
-    header.configHash = ConfigHash();
-    WorldCapacities(world, header.capacities);
-    header.particleRadius = (double)world->particles.particleRadius;
+    header.shape.configHash = ConfigHash(M2_SNAPSHOT_VERSION);
+    WorldCapacities(world, header.shape.capacities);
+    header.shape.particleRadius = (double)world->particles.particleRadius;
+    header.size = (uint64_t)size;
 
     uint8_t* out = buffer;
     memcpy(out, &header, sizeof(header));
-    size_t cursor = sizeof(header) + m2StateWalk((m2World*)world, out + sizeof(header), NULL, 0);
-    M2_ASSERT(cursor == (size_t)size);
-    (void)cursor;
+    m2StateSave(world, &header.counts, out + sizeof(header));
+    // A program that stores or sends its whole buffer must not pass on what
+    // the memory behind the snapshot held. The clearing stops at the size a
+    // host asks for, m2World_GetSnapshotSize: a program that names a larger
+    // capacity than it has is not written past its memory.
+    int64_t most = SnapshotBytes(world);
+    ClearSnapshotBuffer(out + size, (capacity < most ? capacity : most) - size);
     *bytesOut = size; // at most capacity
     return m2_success;
 }
@@ -163,6 +182,73 @@ m2Result m2World_Snapshot(const m2World* world, void* bufferOut, int64_t capacit
     m2Result result = WorldSnapshotWorker(world, bufferOut, capacity, bytesOut);
     m2FloatEnvLeave(env);
     return result;
+}
+
+// Whether untrusted bytes are a snapshot of 1.9, by its prefix.
+M2_NODISCARD static bool IsFrom1_9(const void* buffer, int64_t size)
+{
+    m2StatePrefix prefix;
+    if (size < (int64_t)sizeof(prefix))
+    {
+        return false;
+    }
+    memcpy(&prefix, buffer, sizeof(prefix));
+    return prefix.magic == M2_SNAPSHOT_MAGIC && prefix.abiVersion == M2_SNAPSHOT_1_9_ABI &&
+           prefix.formatVersion == M2_SNAPSHOT_1_9_VERSION;
+}
+
+// Reads the header of untrusted bytes and opens the arrays behind it.
+// *sizeOut is the snapshot's own size, header included.
+static m2Result OpenSnapshot(m2World* world, const void* buffer, int64_t size, m2StateBlock* block,
+                             int64_t* sizeOut)
+{
+    // Only the minor version that wrote a snapshot reads it, but for 1.9's.
+    bool old = IsFrom1_9(buffer, size);
+    m2SnapshotHeader header;
+    memset(&header, 0, sizeof(header));
+    size_t headerBytes = old ? sizeof(header.shape) : sizeof(header);
+    m2Result prefix = old ? m2_success
+                          : m2CheckStatePrefix(buffer, size, M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION,
+                                               (int32_t)sizeof(header));
+    if (prefix != m2_success)
+    {
+        return prefix;
+    }
+    if (size < (int64_t)headerBytes)
+    {
+        return m2_errorFormat;
+    }
+    memcpy(&header, buffer, headerBytes);
+    if (header.shape.prefix.headerBytes != (uint32_t)headerBytes)
+    {
+        return m2_errorFormat;
+    }
+    if (header.shape.configHash != ConfigHash(old ? M2_SNAPSHOT_1_9_VERSION : M2_SNAPSHOT_VERSION))
+    {
+        return m2_errorVersion; // a build whose bytes mean something else
+    }
+    int32_t capacities[6];
+    WorldCapacities(world, capacities);
+    if (memcmp(header.shape.capacities, capacities, sizeof(capacities)) != 0 ||
+        !(header.shape.particleRadius == (double)world->particles.particleRadius))
+    {
+        return m2_errorFormat; // another world shape
+    }
+    size_t blockBytes = 0;
+    if (!m2SizeFitsMemory(size) ||
+        !m2StateOpen(world, (const uint8_t*)buffer + headerBytes, (size_t)size - headerBytes,
+                     old ? NULL : &header.counts, block, &blockBytes))
+    {
+        return m2_errorFormat;
+    }
+    *sizeOut = (int64_t)(headerBytes + blockBytes);
+    // A snapshot of 1.9 has one size. A later one says its own, and what a
+    // larger buffer holds behind it is not read.
+    if (old ? size != *sizeOut : (header.size != (uint64_t)*sizeOut || header.zero != 0))
+    {
+        return m2_errorFormat;
+    }
+    return m2_success;
 }
 
 static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffer, int64_t size)
@@ -178,44 +264,27 @@ static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffe
     }
     // From here on the bytes are untrusted input: refusing them is no
     // misuse of the API, so nothing is counted.
-    // Only the minor version that wrote a snapshot reads it.
-    m2Result prefix = m2CheckStatePrefix(buffer, size, M2_SNAPSHOT_MAGIC, M2_SNAPSHOT_VERSION,
-                                         (int32_t)sizeof(m2SnapshotHeader));
-    if (prefix != m2_success)
+    // Hostile bytes are checked before any of them land: the header, how
+    // much of each array there is, every row the table describes, cursors
+    // included, then how the rows fit together.
+    m2StateBlock block;
+    int64_t own = 0;
+    m2Result opened = OpenSnapshot(world, buffer, size, &block, &own);
+    if (opened != m2_success)
     {
-        return prefix;
+        return opened;
     }
-    m2SnapshotHeader header;
-    memcpy(&header, buffer, sizeof(header));
-    if (header.configHash != ConfigHash())
-    {
-        return m2_errorVersion; // a build whose bytes mean something else
-    }
-    int32_t capacities[6];
-    WorldCapacities(world, capacities);
-    if (memcmp(header.capacities, capacities, sizeof(capacities)) != 0 ||
-        !(header.particleRadius == (double)world->particles.particleRadius))
-    {
-        return m2_errorFormat; // another world shape
-    }
-    // Hostile bytes are checked before any of them land: every row the
-    // table describes, cursors included, then how the rows fit together.
-    const uint8_t* in = buffer;
-    if (size != SnapshotBytes(world) || !m2StateValidate(world, in + sizeof(header)) ||
-        !m2SnapshotCheck(world, in + sizeof(header)))
+    if (!m2StateValidate(world, &block) || !m2SnapshotCheck(world, &block))
     {
         return m2_errorFormat;
     }
-
-    size_t cursor = sizeof(header) + m2StateWalk(world, NULL, in + sizeof(header), 1);
-    M2_ASSERT(cursor == (size_t)size);
-    (void)cursor;
+    m2StateLoad(world, &block);
     m2RebuildJointEdges(world);
 
     // Restores are first-class journal citizens: the tape carries the
     // snapshot itself, so rollback-heavy sessions replay bit-exactly.
     // The price is tape size, and that is the caller's tradeoff.
-    m2JournalRecordRestore(world, buffer, size);
+    m2JournalRecordRestore(world, buffer, own);
 
     // The last step's events belong to an abandoned timeline: cleared on
     // restore, emitted again by the steps simulated again. The end events

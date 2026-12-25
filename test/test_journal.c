@@ -357,7 +357,7 @@ static void TestOverflowIsLoud(void)
 {
     m2WorldDef def = TestDef();
     m2World* world = NewWorld(&def);
-    int64_t snapshotSize = m2World_GetSnapshotSize(world);
+    int64_t snapshotSize = SnapshotBytes(world);
     int64_t capacity = snapshotSize + 64; // room for the header + a crumb
     uint8_t* journal = malloc((size_t)capacity + sizeof(void*));
     CHECK(StartJournal(world, journal, capacity), "tiny journal starts");
@@ -404,7 +404,7 @@ static void TestRollbackWhileRecording(void)
     {
         Step(world, 1.0f / 60.0f, 4);
     }
-    int64_t snapSize = m2World_GetSnapshotSize(world);
+    int64_t snapSize = SnapshotBytes(world);
     void* snap = malloc((size_t)snapSize);
     CHECK(Snapshot(world, snap, snapSize) == snapSize, "mid-recording snapshot");
 
@@ -697,7 +697,7 @@ static void TestRefusedVoidOpsFailTheTape(void)
 
     // The record: an op byte, the body's id, then the velocity.
     CHECK(tape != NULL && StartJournal(world, tape, capacity), "the journal starts");
-    int64_t recordStart = m2World_GetJournalBaseSize(world);
+    int64_t recordStart = FirstRecord(world);
     m2Body_SetLinearVelocity(world, body, (m2Vec2){1.5f, 0.0f});
     int64_t bytes = StopJournal(world);
     CHECK(ReplayJournal(world, tape, bytes), "the recorded tape replays");
@@ -706,7 +706,7 @@ static void TestRefusedVoidOpsFailTheTape(void)
 
     // The record: an op byte, then the step's dt.
     CHECK(StartJournal(world, tape, capacity), "the journal starts again");
-    recordStart = m2World_GetJournalBaseSize(world);
+    recordStart = FirstRecord(world);
     Step(world, 0.25f, 1);
     bytes = StopJournal(world);
     CHECK(ReplayJournal(world, tape, bytes), "the recorded step replays");
@@ -718,7 +718,7 @@ static void TestRefusedVoidOpsFailTheTape(void)
     // recording never writes one, so a tape that names one is refused.
     m2ParticleId particle = EmitParticle(world, (m2Pos2){0.0, 5.0}, (m2Vec2){0.0f, 0.0f}, 0);
     CHECK(StartJournal(world, tape, capacity), "the journal starts a third time");
-    recordStart = m2World_GetJournalBaseSize(world);
+    recordStart = FirstRecord(world);
     m2Particle_SetVelocity(world, particle, (m2Vec2){0.5f, 0.0f});
     bytes = StopJournal(world);
     CHECK(ReplayJournal(world, tape, bytes), "the recorded particle velocity replays");
@@ -838,7 +838,7 @@ static void TestTapeKindsAreRefused(void)
     // The particle record holds the def's position, velocity and flags, in
     // that order.
     CHECK(StartJournal(world, tape, capacity), "the journal starts a third time");
-    recordStart = m2World_GetJournalBaseSize(world);
+    recordStart = FirstRecord(world);
     m2ParticleDef particleDef = m2DefaultParticleDef();
     particleDef.flags = m2_tensileParticle;
     m2ParticleId particle = m2_nullParticleId;
@@ -890,7 +890,7 @@ static void TestTapeBoolsAreZeroOrOne(void)
     pin.bodyIdA = body;
     pin.bodyIdB = other;
     CHECK(StartJournal(world, tape, capacity), "the journal starts a third time");
-    recordStart = m2World_GetJournalBaseSize(world);
+    recordStart = FirstRecord(world);
     NewRevoluteJoint(world, &pin);
     bytes = StopJournal(world);
     ExpectByteRefused(world, tape, bytes, recordStart, offsetof(m2RevoluteJointDef, enableMotor),
@@ -901,7 +901,7 @@ static void TestTapeBoolsAreZeroOrOne(void)
     slide.bodyIdA = body;
     slide.bodyIdB = other;
     CHECK(StartJournal(world, tape, capacity), "the journal starts a fourth time");
-    recordStart = m2World_GetJournalBaseSize(world);
+    recordStart = FirstRecord(world);
     NewPrismaticJoint(world, &slide);
     bytes = StopJournal(world);
     ExpectByteRefused(world, tape, bytes, recordStart, offsetof(m2PrismaticJointDef, enableSpring),
@@ -1396,7 +1396,7 @@ static void TestBusyStopKeepsBytes(void)
     free(tape);
 }
 
-// Each journal call refuses out of turn: a start below the base size or
+// Each journal call refuses out of turn: a start with no room for its snapshot or
 // while recording, a stop with nowhere to write its size or with nothing
 // recording, and a replay of no data or while recording. A refusal that
 // is not m2_errorCapacity counts one misuse, and none of them changes the
@@ -1411,8 +1411,8 @@ static void TestJournalCallsRefuseOutOfTurn(void)
     m2Circle ball = {{0.0f, 0.0f}, 0.5f};
     m2ShapeDef sd = m2DefaultShapeDef();
     NewCircleShape(world, body, &sd, &ball);
-    int64_t base = m2World_GetJournalBaseSize(world);
-    int64_t capacity = base + 4096;
+    int64_t base = FirstRecord(world);
+    int64_t capacity = m2World_GetJournalBaseSize(world) + 4096;
     uint8_t* tape = malloc((size_t)capacity);
     uint8_t* other = malloc((size_t)capacity);
     CHECK(tape != NULL && other != NULL, "the buffers exist");
@@ -1420,7 +1420,7 @@ static void TestJournalCallsRefuseOutOfTurn(void)
     uint64_t misuse = m2World_GetCounters(world).misuseCount;
 
     CHECK(m2World_StartJournal(world, tape, base - 1) == m2_errorCapacity,
-          "a buffer below the base size is m2_errorCapacity");
+          "a buffer too short for the snapshot is m2_errorCapacity");
     CHECK(m2World_GetCounters(world).misuseCount == misuse, "which counts no misuse");
     int64_t bytes = 7;
     CHECK(m2World_StopJournal(world, &bytes) == m2_errorState && bytes == 0,

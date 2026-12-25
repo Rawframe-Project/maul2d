@@ -8,6 +8,7 @@
 #ifndef MAUL2D_SRC_SNAPSHOT_CHECK_H
 #define MAUL2D_SRC_SNAPSHOT_CHECK_H
 
+#include "state_block.h"
 #include "world_internal.h"
 
 #include <stdbool.h>
@@ -18,6 +19,6 @@
 // owner lists, the broadphase trees, the moved list and the pairs all
 // agree. Reads the block in place and writes only world->restoreMarks and
 // world->contacts.pairScratch.
-M2_NODISCARD bool m2SnapshotCheck(m2World* world, const uint8_t* in);
+M2_NODISCARD bool m2SnapshotCheck(m2World* world, const m2StateBlock* in);
 
 #endif // MAUL2D_SRC_SNAPSHOT_CHECK_H

@@ -157,6 +157,18 @@ int64_t m2World_GetJournalBaseSize(const m2World* world)
     return result;
 }
 
+// What a snapshot of the world takes now: a snapshot into no room says it
+// and writes nothing.
+static int64_t SnapshotBytesNow(const m2World* world)
+{
+    uint8_t none = 0;
+    int64_t size = 0;
+    m2Result result = m2World_Snapshot(world, &none, 0, &size);
+    M2_ASSERT(result == m2_errorCapacity && size > 0);
+    (void)result;
+    return size;
+}
+
 static M2_NOINLINE m2Result WorldStartJournalWorker(m2World* world, void* buffer, int64_t capacity)
 {
     m2Result writer = m2CheckWriter(world);
@@ -172,7 +184,7 @@ static M2_NOINLINE m2Result WorldStartJournalWorker(m2World* world, void* buffer
     {
         return m2Refuse(world, m2_errorState);
     }
-    int64_t snapshotSize = m2World_GetSnapshotSize(world);
+    int64_t snapshotSize = SnapshotBytesNow(world);
     if (capacity < (int64_t)sizeof(m2JournalHeader) + snapshotSize)
     {
         return m2Refuse(world, m2_errorCapacity);
@@ -457,7 +469,7 @@ static M2_NOINLINE m2Result WorldReplayJournalWorker(m2World* world, const void*
     // taken first, and copies of the event streams and the observer counts
     // after it, back out a replay that fails part way, so a corrupt or
     // truncated tape never leaves a half-built world behind.
-    int64_t backupSize = m2World_GetSnapshotSize(world);
+    int64_t backupSize = SnapshotBytesNow(world);
     m2EventStream streams[M2_EVENT_STREAMS];
     int32_t eventCounts[M2_EVENT_STREAMS];
     EventStreams(world, streams);

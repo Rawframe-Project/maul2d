@@ -26,7 +26,7 @@ CI is the full check: before a push, run the tests the change reaches, not a who
 
 - **A moved golden line is a determinism bug** until the pull request says which change moved it and why, and the scalar and AVX2 builds agree. [release.md](docs/operations/release.md) says which release may carry one.
 - **Order.** Every pass walks slots in ascending order, pairs stay sorted by key, ties break to the lower index, freed slots are reused first in, first out. Parallel work writes only per-item slots, or a set the calling thread sorts before reading.
-- **State.** A new array a world owns goes into `src/world_state.c` with its check, and with `M2_STATE_HASH` when the step reads it. Otherwise rollback or the hash silently breaks.
+- **State.** A new array a world owns goes into `src/world_state.c` with its check, and with `M2_STATE_HASH` when the step reads it. Otherwise rollback or the hash silently breaks. A snapshot leaves out the rows of dead slots, so a create writes every state array of its slot, and nothing reads a dead one.
 - **Floating point.** No contraction; fused multiply-add only through `src/simd.h`, and min, max and abs through `m2MinF`, `m2MaxF` and `m2AbsF`.
 - **Formats.** A change to the snapshot's bytes raises `M2_SNAPSHOT_VERSION`, to a tape's `M2_JOURNAL_VERSION`. Every public writer records itself in the journal after its checks pass, and replays through `src/journal_replay.c`.
 - **Misuse.** A stale id counts one misuse, except a particle's; untrusted bytes and full pools count none. A writer checks `m2CheckWriter` first, so host code the world runs cannot change it.

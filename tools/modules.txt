@@ -66,14 +66,15 @@ shape: broadphase distance fpenv island journal mass object_ids proxies world_in
 shape_read: fpenv object_ids shape world_internal
 simd:
 simd_f64: simd
-snapshot: fpenv joint joint_edges journal snapshot_check world_internal world_state
-snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read world_internal world_state
-snapshot_pairs: broadphase contact geometry snapshot_read world_internal world_state
-snapshot_read: dynamic_tree world_internal world_state
+snapshot: fpenv joint joint_edges journal snapshot_check state_block world_internal
+snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read state_block world_internal
+snapshot_pairs: broadphase contact geometry snapshot_read state_block world_internal
+snapshot_read: dynamic_tree state_block world_internal
 solver: ccd contact_solver graph_color integrate joint joint_solver parallel world_internal
 solver_base: core
+state_block: dynamic_tree state_checks world_internal world_state
 state_checks: core dynamic_tree geometry
-world: allocator broadphase buoyancy contact cpu fpenv island journal parallel particle proxies snapshot solver world_internal world_state
+world: allocator broadphase buoyancy contact cpu fpenv island journal parallel particle proxies snapshot solver state_block world_internal world_state
 world_hash: dynamic_tree world_internal
 world_internal: allocator core dynamic_tree geometry
 world_state: contact_solver joint_solver state_checks world_hash world_internal

@@ -138,7 +138,7 @@ M2_PIN_AT(m2TreeNode, pad, 52);
 M2_PIN_SIZE(m2DynamicTree, 16);
 M2_PIN_AT(m2DynamicTree, root, 0);
 M2_PIN_AT(m2DynamicTree, nodeCount, 4);
-M2_PIN_AT(m2DynamicTree, nodeCapacity, 8);
+M2_PIN_AT(m2DynamicTree, nodesUsed, 8);
 M2_PIN_AT(m2DynamicTree, freeList, 12);
 
 // The end events queued between steps.

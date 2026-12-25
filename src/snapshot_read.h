@@ -8,8 +8,8 @@
 #define MAUL2D_SRC_SNAPSHOT_READ_H
 
 #include "dynamic_tree.h"
+#include "state_block.h"
 #include "world_internal.h"
-#include "world_state.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,50 +21,77 @@ M2_NODISCARD static inline bool InPool(int32_t index, int32_t capacity)
     return index >= 0 && index < capacity;
 }
 
-static inline int32_t ReadI32(const uint8_t* array, int32_t index)
+// One slot's element of an array, or a list's or a tree's at an index.
+static inline void ReadCell(m2StateColumn column, int32_t slot, void* out, size_t size)
+{
+    memcpy(out, m2StateCell(column, slot, size), size);
+}
+
+static inline uint8_t ReadU8(m2StateColumn column, int32_t slot)
+{
+    return *m2StateCell(column, slot, sizeof(uint8_t));
+}
+
+static inline int32_t ReadI32(m2StateColumn column, int32_t slot)
 {
     int32_t value;
-    memcpy(&value, array + (size_t)index * sizeof(value), sizeof(value));
+    ReadCell(column, slot, &value, sizeof(value));
     return value;
 }
 
-static inline float ReadF32(const uint8_t* array, int32_t index)
+static inline float ReadF32(m2StateColumn column, int32_t slot)
 {
     float value;
-    memcpy(&value, array + (size_t)index * sizeof(value), sizeof(value));
+    ReadCell(column, slot, &value, sizeof(value));
     return value;
 }
 
-static inline uint32_t ReadU32(const uint8_t* array, int32_t index)
+static inline uint32_t ReadU32(m2StateColumn column, int32_t slot)
 {
     uint32_t value;
-    memcpy(&value, array + (size_t)index * sizeof(value), sizeof(value));
+    ReadCell(column, slot, &value, sizeof(value));
     return value;
 }
 
-static inline uint64_t ReadU64(const uint8_t* array, int32_t index)
+static inline uint64_t ReadU64(m2StateColumn column, int32_t slot)
 {
     uint64_t value;
-    memcpy(&value, array + (size_t)index * sizeof(value), sizeof(value));
+    ReadCell(column, slot, &value, sizeof(value));
     return value;
 }
 
-static inline m2TreeNode ReadNode(const uint8_t* nodes, int32_t index)
+static inline m2Vec2 ReadVec2(m2StateColumn column, int32_t slot)
+{
+    m2Vec2 value;
+    ReadCell(column, slot, &value, sizeof(value));
+    return value;
+}
+
+static inline m2TreeNode ReadNode(m2StateColumn nodes, int32_t index)
 {
     m2TreeNode node;
-    memcpy(&node, nodes + (size_t)index * sizeof(node), sizeof(node));
+    ReadCell(nodes, index, &node, sizeof(node));
     return node;
 }
 
-static inline int32_t InlineI32(const m2World* world, const uint8_t* in, const void* field)
+// The slots of a pool ever used, or the elements of a list or a tree, below
+// which every one an array names must lie.
+static inline int32_t Held(const m2StateBlock* in, m2Extent extent)
 {
-    return ReadI32(m2StateIncoming(world, in, field), 0);
+    return in->counts.at[(int32_t)extent < M2_STATE_POOLS ? m2SlotsOf(extent) : extent];
+}
+
+static inline int32_t InlineI32(const m2World* world, const m2StateBlock* in, const void* field)
+{
+    int32_t value;
+    memcpy(&value, m2StateIncoming(world, in, field), sizeof(value));
+    return value;
 }
 
 // The incoming copy of a field, in a function that names the world
 // `world` and the block `in`; every field the checks read is snapshot
 // state in every world that has its pool. Each file that uses it undefines
 // it at its end.
-#define M2_IN(field) m2StateIncoming(world, in, (const void*)&world->field)
+#define M2_IN(field) m2StateIncomingColumn(world, in, (const void*)&world->field)
 
 #endif // MAUL2D_SRC_SNAPSHOT_READ_H

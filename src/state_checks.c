@@ -115,7 +115,7 @@ M2_NODISCARD static bool CheckTrees(const uint8_t* data, size_t bytes, int64_t n
         m2DynamicTree tree;
         memcpy(&tree, data + at, sizeof(tree));
         if (!InRange(tree.root, -1, nodes - 1) || !InRange(tree.freeList, -1, nodes - 1) ||
-            !InRange(tree.nodeCount, 0, nodes) || tree.nodeCapacity != nodes)
+            !InRange(tree.nodeCount, 0, nodes) || !InRange(tree.nodesUsed, 0, nodes))
         {
             return false;
         }

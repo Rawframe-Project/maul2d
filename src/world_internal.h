@@ -420,6 +420,9 @@ typedef struct m2World
     // (snapshot_check.c) uses to prove a free queue holds each dead slot
     // once. Scratch, cleared by every check, never walked.
     uint8_t* restoreMarks;
+    // Restore scratch: which row of an incoming snapshot holds a slot, by
+    // the id pools in the order of m2Extent; -1 for a dead slot.
+    int32_t* restoreRows[6];
 
     // Host hooks and diagnostics (never snapshot state).
     m2Allocator allocator;              // the def's, or the C library's; kept for the world's life
