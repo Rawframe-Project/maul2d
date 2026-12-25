@@ -298,11 +298,15 @@ typedef struct m2Contacts
     int32_t pairCapacity;
     uint64_t* pairScratch; // step-transient; not hashed, snapshot-benign
     m2Manifold* manifolds;
+    m2KeptContact* keptContacts; // what a contact goes on by over steps
     int32_t oldPairCount;        // step-transient
     uint64_t* oldPairScratch;    // step-transient
     uint64_t* pairMergeScratch;  // step-transient: the merged pair list before it lands
     int32_t pairsDropped;        // candidate pairs dropped by the last update (table full)
-    m2Manifold* manifoldScratch; // step-transient
+    // The last step's manifolds and kept contacts, which m2StashContacts
+    // swaps with the arrays above; step-transient.
+    m2Manifold* manifoldScratch;
+    m2KeptContact* keptScratch;
 } m2Contacts;
 
 // A dynamic body's velocity change for each substep, the same in every

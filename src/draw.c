@@ -8,6 +8,7 @@
 // camera before dropping to floats.
 
 #include "fpenv.h"
+#include "kept_contact.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -229,8 +230,7 @@ static void DrawContactForces(const m2World* world, const m2DebugDraw* draw)
         {
             continue;
         }
-        m2Vec2 n = {xfA.q.c * manifold->normal.x - xfA.q.s * manifold->normal.y,
-                    xfA.q.s * manifold->normal.x + xfA.q.c * manifold->normal.y};
+        m2Vec2 n = m2ContactNormal(world, i);
         m2Vec2 t = {-n.y, n.x};
         for (int32_t k = 0; k < manifold->pointCount; ++k)
         {

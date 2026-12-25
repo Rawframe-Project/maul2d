@@ -12,6 +12,7 @@
 #include "contact_kernel.h"
 #include "graph_color.h"
 #include "joint_solver.h"
+#include "kept_contact.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -79,12 +80,11 @@ static m2Vec2 PointVelocity(const m2World* world, int32_t body, m2Vec2 arm)
     return (m2Vec2){v.x - w * arm.y, v.y + w * arm.x};
 }
 
-// Fills point k of a lane from its manifold point.
-static void PreparePoint(const m2World* world, const m2ContactConstraint* c, m2Vec2 n,
-                         const m2ManifoldPoint* mp, m2LanePoint* point, int32_t lane)
+// Fills point k of a lane from its manifold point, whose arms qA and qB
+// turn into the world.
+static void PreparePoint(const m2World* world, const m2ContactConstraint* c, m2Vec2 n, m2Rot qA,
+                         m2Rot qB, const m2ManifoldPoint* mp, m2LanePoint* point, int32_t lane)
 {
-    m2Rot qA = world->bodies.transforms[c->bodyA].q;
-    m2Rot qB = world->bodies.transforms[c->bodyB].q;
     m2Vec2 centerA = world->bodies.localCenters[c->bodyA];
     m2Vec2 centerB = world->bodies.localCenters[c->bodyB];
     m2Vec2 armA = m2RotateVec2(qA, (m2Vec2){mp->anchorA.x - centerA.x, mp->anchorA.y - centerA.y});
@@ -210,7 +210,9 @@ static void PrepareLane(const m2World* world, const m2ContactConstraint* c,
     block->invMassB[lane] = c->invMassB;
     block->invIB[lane] = c->invIB;
     PrepareMaterial(world, c, shapeA, shapeB, soft, block, lane);
-    m2Vec2 n = m2RotateVec2(world->bodies.transforms[c->bodyA].q, manifold->normal);
+    m2Rot qA = m2ContactRotationA(world, c->pairIndex, c->bodyA);
+    m2Rot qB = m2ContactRotationB(world, c->pairIndex, c->bodyB);
+    m2Vec2 n = m2RotateVec2(qA, manifold->normal);
     block->normalX[lane] = n.x;
     block->normalY[lane] = n.y;
     float spin = c->invIA + c->invIB;
@@ -219,7 +221,7 @@ static void PrepareLane(const m2World* world, const m2ContactConstraint* c,
         block->rollingResistance[lane] > 0.0f ? manifold->rollingImpulse : 0.0f;
     for (int32_t k = 0; k < c->pointCount; ++k)
     {
-        PreparePoint(world, c, n, &manifold->points[k], &block->points[k], lane);
+        PreparePoint(world, c, n, qA, qB, &manifold->points[k], &block->points[k], lane);
     }
 }
 

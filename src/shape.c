@@ -594,13 +594,15 @@ static void SetGeometryInternal(m2World* world, m2ShapeId shapeId, int32_t index
     int32_t body = world->shapes.shapeBody[index];
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
-        if (world->contacts.pairTouching[i] == 0)
-        {
-            continue;
-        }
         int32_t sa = (int32_t)(world->contacts.pairKeys[i] >> 32);
         int32_t sb = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
         if (sa != index && sb != index)
+        {
+            continue;
+        }
+        // A kept contact is the old geometry's: the next step tests the new.
+        memset(&world->contacts.keptContacts[i], 0, sizeof(m2KeptContact));
+        if (world->contacts.pairTouching[i] == 0)
         {
             continue;
         }

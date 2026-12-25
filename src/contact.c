@@ -7,6 +7,7 @@
 #include "contact.h"
 
 #include "fpenv.h"
+#include "kept_contact.h"
 #include "math_functions.h"
 #include "object_ids.h"
 #include "parallel.h"
@@ -301,14 +302,19 @@ static m2Manifold ComputeManifoldRaw(const m2ShapeGeometry* ga, const m2ShapeGeo
     return m2CollidePolygons(pa, pb, pose);
 }
 
-// Stash old (key, manifold) rows, then rebuild aligned to the new pair
-// array, carrying warm-start impulses across by pair key and point id.
+// Puts the last step's contacts aside, for m2UpdateContacts to carry over:
+// it writes a contact for every pair of the new list, so the two sets of
+// arrays only change places. The pair update still reads the old keys.
 void m2StashContacts(m2World* world)
 {
     memcpy(world->contacts.oldPairScratch, world->contacts.pairKeys,
            (size_t)world->contacts.pairCount * sizeof(uint64_t));
-    memcpy(world->contacts.manifoldScratch, world->contacts.manifolds,
-           (size_t)world->contacts.pairCount * sizeof(m2Manifold));
+    m2Manifold* manifolds = world->contacts.manifolds;
+    world->contacts.manifolds = world->contacts.manifoldScratch;
+    world->contacts.manifoldScratch = manifolds;
+    m2KeptContact* kept = world->contacts.keptContacts;
+    world->contacts.keptContacts = world->contacts.keptScratch;
+    world->contacts.keptScratch = kept;
 }
 
 typedef struct m2UpdateContactsCtx
@@ -330,103 +336,112 @@ M2_NODISCARD static bool ShapeIsFrozen(const m2World* world, int32_t shape)
              world->bodies.asleep[body] != 0 && world->bodies.sleepStreak[body] >= 2));
 }
 
-// Each pair writes only its own manifold slot, so the range splits
-// freely across workers without touching the arithmetic.
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): per-pair manifold kernel
+// The first of the last step's pairs whose key is not below this one.
+static int32_t FirstOldPair(const m2World* world, uint64_t key)
+{
+    int32_t first = 0;
+    int32_t last = world->contacts.oldPairCount;
+    while (first < last)
+    {
+        int32_t mid = first + (last - first) / 2;
+        if (world->contacts.oldPairScratch[mid] < key)
+        {
+            first = mid + 1;
+        }
+        else
+        {
+            last = mid;
+        }
+    }
+    return first;
+}
+
+// Carries the warm start over to the points of the same features.
+static void InheritImpulses(m2Manifold* fresh, const m2Manifold* previous)
+{
+    fresh->rollingImpulse = fresh->pointCount > 0 ? previous->rollingImpulse : 0.0f;
+    for (int32_t k = 0; k < fresh->pointCount; ++k)
+    {
+        for (int32_t o = 0; o < previous->pointCount; ++o)
+        {
+            if (previous->points[o].id == fresh->points[k].id)
+            {
+                fresh->points[k].normalImpulse = previous->points[o].normalImpulse;
+                fresh->points[k].tangentImpulse = previous->points[o].tangentImpulse;
+                fresh->points[k].flags |= 1; // persisted
+                break;
+            }
+        }
+    }
+}
+
+// Pair i's contact, from the last step's in place `old`, -1 for a new pair.
+static void UpdateContact(m2World* world, int32_t i, int32_t old)
+{
+    int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
+    int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): allocated at creation
+    m2Manifold* manifold = &world->contacts.manifolds[i];
+    m2KeptContact* kept = &world->contacts.keptContacts[i];
+    m2Keeping keeping = m2_keepNothing;
+    if (old >= 0 && m2IsKept(&world->contacts.keptScratch[old]))
+    {
+        *manifold = world->contacts.manifoldScratch[old];
+        *kept = world->contacts.keptScratch[old];
+        keeping = m2ContactGoesOn(world, shapeA, shapeB, kept, manifold);
+        if (keeping == m2_keepContact)
+        {
+            return;
+        }
+    }
+    else if (old >= 0 && ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
+    {
+        // Frozen pair: the stored manifold is exactly what
+        // m2ComputeManifold would return - skip the arithmetic, keep the
+        // bits. A new pair between frozen bodies (restore edges) is
+        // computed once. Recompute would match every id against itself and
+        // set the persisted bit; the copy owes the same.
+        *manifold = world->contacts.manifoldScratch[old];
+        *kept = world->contacts.keptScratch[old];
+        for (int32_t k = 0; k < manifold->pointCount; ++k)
+        {
+            manifold->points[k].flags |= 1;
+        }
+        return;
+    }
+    m2RelativePose pose =
+        m2MakeRelativePose(world->bodies.transforms[world->shapes.shapeBody[shapeA]],
+                           world->bodies.transforms[world->shapes.shapeBody[shapeB]]);
+    m2Manifold fresh = m2ComputeManifold(&world->shapes.shapeGeometry[shapeA],
+                                         &world->shapes.shapeGeometry[shapeB], pose);
+    if (keeping == m2_keepArms && m2RenewNormal(world, shapeA, shapeB, &fresh, kept, manifold))
+    {
+        return;
+    }
+    if (old >= 0)
+    {
+        InheritImpulses(&fresh, &world->contacts.manifoldScratch[old]);
+    }
+    *manifold = fresh;
+    *kept = m2KeepContact(world, shapeA, shapeB, manifold);
+}
+
+// Each pair writes only its own contact, so the range splits freely across
+// workers without touching the arithmetic. Both lists are sorted by key.
 static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
 {
     m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
+    int32_t old = begin < end ? FirstOldPair(world, world->contacts.pairKeys[begin]) : 0;
     for (int32_t i = begin; i < end; ++i)
     {
-        int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
-        int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-
-        // Frozen pair: the stored manifold is exactly what
-        // m2ComputeManifold would return - skip the arithmetic, keep the
-        // bits.
-        if (ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
+        uint64_t key = world->contacts.pairKeys[i];
+        while (old < world->contacts.oldPairCount && world->contacts.oldPairScratch[old] < key)
         {
-            int32_t flo = 0;
-            int32_t fhi = world->contacts.oldPairCount - 1;
-            while (flo <= fhi)
-            {
-                int32_t mid = (flo + fhi) / 2;
-                if (world->contacts.oldPairScratch[mid] == world->contacts.pairKeys[i])
-                {
-                    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): allocated at creation
-                    world->contacts.manifolds[i] = world->contacts.manifoldScratch[mid];
-                    // Recompute would match every id against itself and
-                    // set the persisted bit; the copy owes the same.
-                    for (int32_t k = 0; k < world->contacts.manifolds[i].pointCount; ++k)
-                    {
-                        world->contacts.manifolds[i].points[k].flags |= 1;
-                    }
-                    break;
-                }
-                if (world->contacts.oldPairScratch[mid] < world->contacts.pairKeys[i])
-                {
-                    flo = mid + 1;
-                }
-                else
-                {
-                    fhi = mid - 1;
-                }
-            }
-            if (flo <= fhi)
-            {
-                continue; // found and copied
-            }
-            // Brand-new pair between frozen bodies (restore edges):
-            // fall through and compute once.
+            old += 1;
         }
-
-        m2RelativePose pose =
-            m2MakeRelativePose(world->bodies.transforms[world->shapes.shapeBody[shapeA]],
-                               world->bodies.transforms[world->shapes.shapeBody[shapeB]]);
-        m2Manifold fresh = m2ComputeManifold(&world->shapes.shapeGeometry[shapeA],
-                                             &world->shapes.shapeGeometry[shapeB], pose);
-
-        // Locate the previous manifold for this pair (both lists sorted;
-        // binary search keeps this O(P log P) worst case).
-        const m2Manifold* previous = NULL;
-        int32_t lo = 0;
-        int32_t hi = world->contacts.oldPairCount - 1;
-        while (lo <= hi)
-        {
-            int32_t mid = (lo + hi) / 2;
-            if (world->contacts.oldPairScratch[mid] == world->contacts.pairKeys[i])
-            {
-                previous = &world->contacts.manifoldScratch[mid];
-                break;
-            }
-            if (world->contacts.oldPairScratch[mid] < world->contacts.pairKeys[i])
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-
-        if (previous != NULL)
-        {
-            fresh.rollingImpulse = fresh.pointCount > 0 ? previous->rollingImpulse : 0.0f;
-            for (int32_t k = 0; k < fresh.pointCount; ++k)
-            {
-                for (int32_t o = 0; o < previous->pointCount; ++o)
-                {
-                    if (previous->points[o].id == fresh.points[k].id)
-                    {
-                        fresh.points[k].normalImpulse = previous->points[o].normalImpulse;
-                        fresh.points[k].tangentImpulse = previous->points[o].tangentImpulse;
-                        fresh.points[k].flags |= 1; // persisted
-                        break;
-                    }
-                }
-            }
-        }
-        world->contacts.manifolds[i] = fresh;
+        bool held =
+            old < world->contacts.oldPairCount && world->contacts.oldPairScratch[old] == key;
+        UpdateContact(world, i, held ? old : -1);
     }
 }
 
@@ -559,9 +574,7 @@ static void FillContactData(const m2World* world, int32_t i, m2ContactData* out)
     out->shapeIdB = m2MakeShapeId(world, shapeB);
     out->materialIdA = world->shapes.shapeMaterialId[shapeA];
     out->materialIdB = world->shapes.shapeMaterialId[shapeB];
-    m2Rot qA = world->bodies.transforms[world->shapes.shapeBody[shapeA]].q;
-    out->normal = (m2Vec2){qA.c * manifold->normal.x - qA.s * manifold->normal.y,
-                           qA.s * manifold->normal.x + qA.c * manifold->normal.y};
+    out->normal = m2ContactNormal(world, i);
     out->pointCount = manifold->pointCount;
     for (int32_t k = 0; k < 2; ++k)
     {

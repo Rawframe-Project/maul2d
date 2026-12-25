@@ -7,18 +7,18 @@ body_read: body fpenv object_ids shape world_internal
 body_rows: simd world_internal
 broadphase: contact island joint_edges parallel proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: broadphase contact distance joint_edges math_functions rotation solver_base world_internal
+ccd: broadphase contact distance joint_edges kept_contact math_functions rotation solver_base world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
-contact: fpenv math_functions object_ids parallel world_internal
+contact: fpenv kept_contact math_functions object_ids parallel world_internal
 contact_constraint: solver_base
 contact_kernel: body_rows contact_constraint simd world_internal
-contact_solver: contact_constraint contact_kernel graph_color joint_solver solver_base world_internal
+contact_solver: contact_constraint contact_kernel graph_color joint_solver kept_contact solver_base world_internal
 core:
 cpu:
 decompose: core fpenv geometry
 destruction: body distance fpenv geometry journal object_ids world_internal
 distance: world_internal
-draw: fpenv world_internal
+draw: fpenv kept_contact world_internal
 dynamic_tree: core
 format_layout: dynamic_tree geometry journal
 fpenv:
@@ -46,6 +46,7 @@ joint_weld: body broadphase fpenv joint joint_solver journal object_ids solver_b
 joint_wheel: body broadphase fpenv joint joint_solver journal object_ids solver_base world_internal
 journal: fpenv geometry world_internal
 journal_replay: body joint journal shape world_internal
+kept_contact: geometry solver_base world_internal
 manifold: core geometry
 mass: geometry world_internal
 math_functions: core fpenv rotation
@@ -68,7 +69,7 @@ simd:
 simd_f64: simd
 snapshot: fpenv joint joint_edges journal snapshot_check state_block world_internal
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read state_block world_internal
-snapshot_pairs: broadphase contact geometry snapshot_read state_block world_internal
+snapshot_pairs: broadphase contact geometry kept_contact snapshot_read state_block world_internal
 snapshot_read: dynamic_tree state_block world_internal
 solver: ccd contact_solver graph_color integrate joint joint_solver parallel world_internal
 solver_base: core

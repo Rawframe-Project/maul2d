@@ -95,6 +95,17 @@ these descriptions, never copied from other implementations (see
   soft step schedule compared there against other solvers: per substep
   a warm start, a biased pass with soft constraints, integration, and
   an unbiased relax pass, with restitution after the substeps.
+- E. Catto, Box2D v3.2, 2026, contact recycling (`physics_world.c`, whose
+  comment asks to be cited): while two shapes have moved little against
+  each other, a contact goes on with its normal and anchors and only its
+  separation is brought up to date. maul2d keeps the normal by a tighter
+  turn than the arms, and by a tenth of the distance.
+- L. Euler, *Methodus inveniendi lineas curvas*, 1744, appendix on
+  elastic curves; and S. P. Timoshenko and J. M. Gere, *Theory of Elastic
+  Stability*, McGraw-Hill, 1961: the buckling of a column under its own
+  weight, at 7.84 times its bending stiffness over the square of its
+  height, which foretells how high a column of boxes on soft contacts
+  stands.
 - M. P. Allen and D. J. Tildesley, *Computer Simulation of Liquids*,
   Oxford, 1987. Cell lists: space cut into cells one interaction range
   wide, each cell paired with itself and half of its neighbors so that

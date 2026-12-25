@@ -538,6 +538,7 @@ void m2PrunePairsOfShape(m2World* world, int32_t shapeIndex)
             world->contacts.pairKeys[kept] = world->contacts.pairKeys[i];
             world->contacts.pairTouching[kept] = world->contacts.pairTouching[i];
             world->contacts.manifolds[kept] = world->contacts.manifolds[i];
+            world->contacts.keptContacts[kept] = world->contacts.keptContacts[i];
             kept += 1;
         }
     }

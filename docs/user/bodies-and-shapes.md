@@ -18,6 +18,28 @@ Bodies that come to rest sleep in islands: everything connected by contacts or j
 
 `m2Body_EnableSleep(world, body, false)` keeps one body awake for good, and `m2World_EnableSleep(world, false)` wakes everyone and keeps them awake.
 
+## Stacks
+
+Contacts are soft: a box sinks a little into the one it rests on, by about 0.6 mm for each box above it, whatever their size. So a column of loose boxes behaves like a column on springs. Up to a certain height it pushes itself back upright. Above that it would buckle under its own weight, and what holds it is that boxes which hardly move against each other keep their contact as it is. It then stands as long as nothing disturbs it. For boxes of one size at 9.81 m/s²:
+
+| Side of a box | Pushes itself upright, up to | Stands for a minute undisturbed, up to about |
+|---|---|---|
+| 1 m | 14 boxes | 70 |
+| 50 cm | 11 | 50 |
+| 20 cm | 8 | 40 |
+| 10 cm | 7 | 40 |
+| 5 cm | 5 | 25 |
+
+The first column follows a rule for other shapes: N boxes of width w and height h right themselves while N³ is below 3300 w² / h, in meters. Stronger gravity lowers it.
+
+Still falling, with sleep off: 100 boxes of 1 m, 30 of 5 cm and 30 of 2 cm; ten of 10 cm on a floor that moves to and fro at 0.3 m/s; and ten of 1 m that each stand 8 % of their side further out than the one below. What helps past the limits:
+
+- Fewer, taller boxes: 50 boxes of 1 by 2 m stand where 100 of 1 by 1 m fall.
+- Boxes that cannot turn (`m2Body_SetMotionLocks` with `angularZ`): all three kinds of column above then stand.
+- One body with a shape for each box, for a column that need not come apart.
+
+More substeps do not help, since the contacts stay as soft, and neither do weld joints between the boxes.
+
 ## Dominance
 
 A body with a higher dominance (`m2Body_SetDominance`) cannot be pushed by a lower one: in a contact, the higher side acts as if it were static, and static bodies outrank everything. Enemies stop shoving the player, and the boss stands firm in an avalanche of crates. Dominance changes contacts only; joints stay symmetric.

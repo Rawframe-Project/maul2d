@@ -102,6 +102,19 @@ typedef struct m2Manifold
 _Static_assert(sizeof(m2ManifoldPoint) == 32, "manifold point must be padding-free");
 _Static_assert(sizeof(m2Manifold) == 80, "manifold must be padding-free");
 
+// What a kept contact (kept_contact.h) holds of its last full test beside
+// its manifold, whose points and normal are that test's: both bodies'
+// rotations then, and the separations then. All zeros when the contact is
+// not kept.
+typedef struct m2KeptContact
+{
+    m2Rot rotationA;
+    m2Rot rotationB;
+    float separations[2];
+} m2KeptContact;
+
+_Static_assert(sizeof(m2KeptContact) == 24, "kept contact must be padding-free");
+
 // Relative pose of B in A's frame. Built by the world (owns the single
 // f64 crossing); kernels never see world coordinates.
 typedef struct m2RelativePose
