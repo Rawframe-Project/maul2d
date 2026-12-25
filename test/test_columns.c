@@ -180,17 +180,17 @@ static void TestColumnsStand(void)
 // while they stand, so a column of them needs its arms kept past that.
 static void TestSmallColumnsStand(void)
 {
-    static const Column small[] = {{0.01f, 5}, {0.01f, 10}, {0.02f, 10}, {0.02f, 15}};
+    static const Column columns[] = {{0.01f, 5}, {0.01f, 10}, {0.02f, 10}, {0.02f, 15}};
     m2BodyId tops[4];
     m2WorldDef def = AwakeDef();
-    m2World* world = BuildColumns(&def, small, 4, tops);
+    m2World* world = BuildColumns(&def, columns, 4, tops);
     for (int32_t i = 0; i < COLUMN_STEPS / 2; ++i)
     {
         Step(world, DT, 4);
     }
     for (int32_t c = 0; c < 4; ++c)
     {
-        CHECK(Stands(world, tops[c], c, small[c], 0.45), "a small column stands");
+        CHECK(Stands(world, tops[c], c, columns[c], 0.45), "a small column stands");
     }
     m2DestroyWorld(world);
 }
@@ -198,8 +198,8 @@ static void TestSmallColumnsStand(void)
 // --- The rules ----------------------------------------------------------------
 
 // A box on a platform that tilts by 0.1 rad/s: at how many degrees it has
-// slid `far` along it, or 0 for not within ten seconds.
-static float SlidesAt(float side, double far)
+// slid a distance along it, or 0 for not within ten seconds.
+static float SlidesAt(float side, double distance)
 {
     m2WorldDef def = AwakeDef();
     m2World* world = NewWorld(&def);
@@ -217,7 +217,7 @@ static float SlidesAt(float side, double far)
         m2Pos2 p = m2Body_GetPosition(world, box);
         m2Pos2 o = m2Body_GetPosition(world, platform);
         double along = (p.x - o.x) * (double)q.c + (p.y - o.y) * (double)q.s;
-        degrees = fabs(along) > far ? atan2f(q.s, q.c) * 57.29578f : 0.0f;
+        degrees = fabs(along) > distance ? atan2f(q.s, q.c) * 57.29578f : 0.0f;
     }
     m2DestroyWorld(world);
     return degrees;
@@ -228,10 +228,10 @@ static float SlidesAt(float side, double far)
 // with arms of ten degrees ago one of 1 m creeps from the start.
 static void TestTiltingPlatformLetsGo(void)
 {
-    float small = SlidesAt(0.02f, 0.002);
-    CHECK(small > 30.0f && small < 34.0f, "a small box slides off where friction lets go");
-    float large = SlidesAt(1.0f, 0.002);
-    CHECK(large > 30.0f && large < 36.0f, "a large box does not creep before");
+    float ofSmall = SlidesAt(0.02f, 0.002);
+    CHECK(ofSmall > 30.0f && ofSmall < 34.0f, "a small box slides off where friction lets go");
+    float ofLarge = SlidesAt(1.0f, 0.002);
+    CHECK(ofLarge > 30.0f && ofLarge < 36.0f, "a large box does not creep before");
 }
 
 // Points close together: a box of 1 cm pushed over a floor of separate
