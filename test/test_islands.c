@@ -573,8 +573,38 @@ static void TestPushOnSleeperIsRefusedInATape(void)
     m2DestroyWorld(twin);
 }
 
+// The step drops what a disabled body was given, also while everything
+// else sleeps, so nothing adds up for the step after it is enabled.
+static void TestDisabledBodyKeepsNoForce(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyId crate = AddBox(world, 0.0, 0.0);
+    m2Body_SetAwake(world, AddBox(world, 5.0, 0.0), false);
+    m2Body_Enable(world, crate, false);
+    uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        m2Body_ApplyForceKeepAsleep(world, crate, (m2Vec2){10.0f, 0.0f});
+        m2Body_ApplyForce(world, crate, (m2Vec2){0.0f, 10.0f});
+        m2Body_ApplyTorque(world, crate, 10.0f);
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_GetCounters(world).misuseCount == misuse, "a disabled body takes a force");
+    m2Body_Enable(world, crate, true);
+    Step(world, 1.0f / 60.0f, 4);
+    m2Vec2 v = m2Body_GetLinearVelocity(world, crate);
+    CHECK(v.x == 0.0f && v.y == 0.0f && m2Body_GetAngularVelocity(world, crate) == 0.0f,
+          "enabled, it has none left");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestDisabledBodyKeepsNoForce();
     TestPushOnSleeperIsRefusedInATape();
     TestSteadyPushLetsABodySleep();
     TestSleepThreshold();

@@ -316,7 +316,8 @@ static void OpenEventWindow(m2World* world)
 // Hibernation: when every dynamic body sleeps, no kinematic moves and
 // nothing was teleported, the pipeline provably changes no state (frozen
 // pairs copy themselves, islands rebuild to the same roots, the solver
-// has no constraints), so the step can skip it bit-identically.
+// has no constraints), so the step can skip it bit-identically. Only a
+// disabled body may hold a force then, and the step still clears it.
 M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
 {
     if (world->broadphase.movedCount != 0 || world->particles.particleCount != 0)
@@ -565,6 +566,7 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
         world->profile.narrowphase = 0.0f;
         world->profile.solve = 0.0f;
         world->profile.sleep = 0.0f;
+        ClearForces(world); // a disabled body may have been given some
         world->stepCount += 1;
         return;
     }

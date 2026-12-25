@@ -58,7 +58,7 @@ The world calls host code in three places: the task hooks during a step, the deb
 4. **Solve.** Contacts are planned into graph-colored blocks and solved with the joints in substeps: forces in, warm start, a biased pass that pushes overlap and joint error out, integration, continuous collision for bullets, then an unbiased relax pass. Restitution, the stored impulses for the next step's warm start, a sweep of the other fast dynamic bodies against static shapes, and the break check run once per step after the substeps.
 5. **Sleep.** Each island accounts its members' rest time; one that has rested long enough sleeps whole.
 
-When every dynamic body sleeps and nothing kinematic moves, the world hibernates: the step only counts itself.
+When every dynamic body sleeps and nothing kinematic moves, the world hibernates: the step only counts itself and drops the forces a disabled body was given.
 
 ## How the parts fit
 

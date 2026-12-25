@@ -593,10 +593,11 @@ extern "C"
     /// Adds a force at a world point for the next step. Forces accumulate
     /// across calls, saturating at M2_FORCE_LIMIT per axis (and torque), act
     /// during the step and clear when it ends. The lever arm is clamped as
-    /// m2Body_ApplyLinearImpulseAtPoint clamps it. The body wakes. A stale
-    /// id, a body that is not dynamic, a non-finite point or a force beyond
-    /// M2_FORCE_LIMIT on either axis changes nothing and counts one misuse.
-    /// Journaled.
+    /// m2Body_ApplyLinearImpulseAtPoint clamps it. The body wakes. A disabled
+    /// body takes the call, but the step does not move it and drops the
+    /// force; that is no misuse. A stale id, a body that is not dynamic, a
+    /// non-finite point or a force beyond M2_FORCE_LIMIT on either axis
+    /// changes nothing and counts one misuse. Journaled.
     ///
     /// @param world       The world.
     /// @param bodyId      The dynamic body.
