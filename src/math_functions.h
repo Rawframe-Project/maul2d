@@ -20,4 +20,14 @@ M2_NOINLINE float m2Atan2Work(float y, float x);
 M2_NOINLINE m2Rot m2NormalizeRotWork(m2Rot q);
 M2_NOINLINE m2Rot m2MulRotWork(m2Rot q, m2Rot r);
 
+// A caller's rotation, near unit length (m2UnitRot), at unit length: half a
+// thousandth off would put a corner 100 m out five centimeters away. One
+// that is off by a rounding alone keeps its bits, so that what a getter
+// gives sets the same rotation again.
+static inline m2Rot m2TakeRot(m2Rot q)
+{
+    float off = q.c * q.c + q.s * q.s - 1.0f;
+    return off > -5.0e-7f && off < 5.0e-7f ? q : m2NormalizeRotWork(q);
+}
+
 #endif // MAUL2D_SRC_MATH_FUNCTIONS_H

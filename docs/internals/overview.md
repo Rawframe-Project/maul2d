@@ -52,7 +52,7 @@ The world calls host code in three places: the task hooks during a step, the deb
 
 `m2World_Step` checks its arguments and returns a status when it refuses, records the step when a journal is running, and runs the step with the host-code count raised:
 
-1. **Collide.** Moved shapes update their broadphase trees, the pair list is rebuilt in key order, and every pair's manifold is computed again from the current positions. Begin and end events are emitted from the difference.
+1. **Collide.** Moved shapes update their broadphase trees, the pair list is rebuilt in key order, and every pair's manifold is computed again from the current positions, but for two: a frozen pair, whose ends are static or asleep, copies its own forward, and two polygons that hardly moved against each other keep their contact ([Kept contacts](#kept-contacts)). Begin and end events are emitted from the difference.
 2. **Fluids and fields.** Particles solve once per step against frozen pairs and age; water volumes and wind add their forces to the same accumulators gravity uses.
 3. **Islands.** Bodies joined by touching contacts and joints are unioned into islands; an island with an awake member or a moving kinematic neighbor wakes whole.
 4. **Solve.** Contacts are planned into graph-colored blocks and solved with the joints in substeps: forces in, warm start, a biased pass that pushes overlap and joint error out, integration, continuous collision for bullets, then an unbiased relax pass. Restitution, the stored impulses for the next step's warm start, a sweep of the other fast dynamic bodies against static shapes, and the break check run once per step after the substeps.
@@ -66,11 +66,26 @@ When every dynamic body sleeps and nothing kinematic moves, the world hibernates
 
 - **World and state:** `world.c` (creation, the step, settings), `world_state.c` (the pools and the state table, which also drives the hash), `world_hash.c` (the id pools' share of the hash), `world_internal.c` (refusals, host code, the bracketed allocator), `allocator.c` (the one file that reaches `malloc`).
 - **Objects:** `body*.c`, `shape.c`, `chain.c`, `joint*.c` (one file per joint type), `particle*.c`, `buoyancy.c`, `destruction.c` (shatter and explosions), `object_ids.c`.
-- **Collision:** `dynamic_tree.c` and `broadphase.c`, `contact.c` (pairs and events), `manifold.c`, `distance.c`, `geometry.c` (shape math, hulls, mass), `decompose.c` (an outline into convex pieces), `ccd.c`.
+- **Collision:** `dynamic_tree.c` and `broadphase.c`, `contact.c` (pairs and events), `kept_contact.c` (which contacts go on over steps), `manifold.c`, `distance.c`, `geometry.c` (shape math, hulls, mass), `decompose.c` (an outline into convex pieces), `ccd.c`.
 - **Solver:** `solver.c` (the substep order), `integrate.c` (forces, damping and motion; a body with no locked axis goes through SIMD lanes with the scalar functions' bits; change them together), `contact_solver.c`, `contact_kernel.c` (the SIMD lanes), `graph_color.c`, `joint_solver.c`, `joint_row.c`, `joint_kernel.c` (plain revolute joints in SIMD lanes, bit for bit what `joint_revolute.c` and `joint_row.c` give; change them together), `island.c`, `parallel.c` (the task hooks).
 - **Queries:** `query*.c`, `ray_cast.c`, `mover.c`.
 - **Recording:** `snapshot.c`, `snapshot_check.c` and `snapshot_pairs.c` (how an incoming snapshot's arrays fit together), `journal.c`, `journal_replay.c`. See [snapshots-and-journal.md](snapshots-and-journal.md).
 - **Family files:** `cpu.c` and `cpu.h`, `hash.c`, `simd.h`, synced from the organization's `.github` repository and never edited here.
+
+## Kept contacts
+
+A contact is soft, and its points follow the boxes' lean when it is made anew at every step. The weight above then presses further out on the side a column leans to, and past a certain height the contacts are too soft to push it back: the column buckles, as Euler's sum foretells to within a box. So a contact goes on over steps as it does over substeps, with its normal and its arms as they were in the world at its last full test, and only its separations follow the bodies (`src/kept_contact.c`).
+
+| The contact | is made anew when | Without the rule |
+|---|---|---|
+| Whole | a corner of the smaller shape can have moved 5 mm against the other shape | A box that slides over an edge never tips |
+| Whole | a point has left the speculative margin | Touches end some steps late |
+| Its normal and separations, at every step | a body has turned by 1° since | A small box clings to a tilting platform far past its friction |
+| Its arms too | past that, their ends have turned by 5 mm, or a body by 10° | A large box creeps on a tilting platform |
+
+Only polygons with two points further than 5 mm apart keep a contact: a small box pushed over a floor of separate boxes would stop for good on the side of the next one, which it touches by the little it has sunk in. A sensor's pair keeps none, since nothing solves it. Nor does a pair with a sleeping body, so a frozen manifold is still the one its shapes give, and a new geometry drops what is kept. `test_columns` has a scene for each rule. The bound of 5 mm is a balance: at 50 mm, Box2D's, wheels made of polygons lose a tenth of their way, and at 2 mm the smallest columns lean.
+
+What is kept is state: both bodies' rotations and the two separations at the full test, 24 bytes a pair beside its manifold. The two anchors of a point were one place in the world then, so how far they lie apart is how far the bodies have moved.
 
 ## Assertions
 

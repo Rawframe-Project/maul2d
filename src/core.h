@@ -437,12 +437,20 @@ M2_NODISCARD static inline bool m2ValidWorldAabb(m2WorldAabb box)
            box.lowerBound.x <= box.upperBound.x && box.lowerBound.y <= box.upperBound.y;
 }
 
-// A caller rotation that is stored or used as given must already be a
-// unit rotation (m2MakeRot builds one); anything else would shear.
+// Whether a caller's rotation is near enough to unit length to be meant as
+// one (m2MakeRot builds one). m2TakeRot then takes it at unit length.
 M2_NODISCARD static inline bool m2UnitRot(m2Rot q)
 {
     float length2 = q.c * q.c + q.s * q.s;
     return m2FiniteF(q.c) && m2FiniteF(q.s) && length2 > 0.999f && length2 < 1.001f;
+}
+
+// Whether a rotation a world holds is of unit length but for its rounding,
+// as every call leaves it.
+M2_NODISCARD static inline bool m2HeldRot(m2Rot q)
+{
+    float off = q.c * q.c + q.s * q.s - 1.0f;
+    return off > -1.0e-5f && off < 1.0e-5f;
 }
 
 // Monotonic profile clock (observer only, never a hash input).

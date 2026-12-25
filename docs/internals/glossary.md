@@ -28,6 +28,8 @@
 
 **Journal.** The record of the calls made to a world, as a tape in caller memory; see [snapshots-and-journal.md](snapshots-and-journal.md).
 
+**Kept contact.** A contact between two polygons that goes on over steps as it was at its last full test, while the two hardly move against each other.
+
 **Manifold.** The contact points, normal and separations between two touching shapes.
 
 **Misuse.** A call a correct program never makes: an invalid argument, a stale id, a writer called from host code. Counted in `m2Counters.misuseCount`. Untrusted bytes and full pools are not misuse.

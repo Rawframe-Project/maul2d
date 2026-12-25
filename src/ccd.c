@@ -24,6 +24,7 @@
 #include "contact.h"
 #include "distance.h"
 #include "joint_edges.h"
+#include "kept_contact.h"
 #include "math_functions.h"
 #include "rotation.h"
 #include "solver_base.h"
@@ -298,10 +299,8 @@ static float ShapeImpact(const m2World* world, const BulletMove* m, int32_t bull
     return minT;
 }
 
-// The manifold of two shapes' pair this step, when it has points. Its
-// normal points from the lower shape toward the higher, in the lower
-// shape's body frame.
-static const m2Manifold* PairManifold(const m2World* world, int32_t a, int32_t b)
+// The place of two shapes' pair whose contact has points this step, or -1.
+static int32_t TouchingPair(const m2World* world, int32_t a, int32_t b)
 {
     uint64_t lo = (uint64_t)(a < b ? a : b);
     uint64_t hi = (uint64_t)(a < b ? b : a);
@@ -323,9 +322,9 @@ static const m2Manifold* PairManifold(const m2World* world, int32_t a, int32_t b
     if (first == world->contacts.pairCount || world->contacts.pairKeys[first] != key ||
         world->contacts.manifolds[first].pointCount == 0)
     {
-        return NULL;
+        return -1;
     }
-    return &world->contacts.manifolds[first];
+    return first;
 }
 
 // Whether one of the bullet's shapes has a contact with a shape this step.
@@ -334,15 +333,12 @@ static const m2Manifold* PairManifold(const m2World* world, int32_t a, int32_t b
 M2_NODISCARD static bool ContactInto(const m2World* world, const BulletMove* m, int32_t bulletShape,
                                      int32_t shape, float* into)
 {
-    const m2Manifold* manifold = PairManifold(world, bulletShape, shape);
-    if (manifold == NULL)
+    int32_t pair = TouchingPair(world, bulletShape, shape);
+    if (pair < 0)
     {
         return false;
     }
-    int32_t lower = bulletShape < shape ? bulletShape : shape;
-    m2Rot q = world->bodies.transforms[world->shapes.shapeBody[lower]].q;
-    m2Vec2 local = manifold->normal;
-    m2Vec2 n = {q.c * local.x - q.s * local.y, q.s * local.x + q.c * local.y};
+    m2Vec2 n = m2ContactNormal(world, pair); // from the lower shape
     float along = (float)m->mx * n.x + (float)m->my * n.y;
     *into = bulletShape < shape ? along : -along;
     return true;
@@ -642,16 +638,20 @@ static float FastEndDeeper(const m2World* world, const FastSweep* s, int32_t sha
 M2_NODISCARD static bool FastContactInto(const m2World* world, const FastSweep* s, int32_t shape,
                                          int32_t target, float* into)
 {
-    const m2Manifold* manifold = PairManifold(world, shape, target);
-    if (manifold == NULL)
+    int32_t pair = TouchingPair(world, shape, target);
+    if (pair < 0)
     {
         return false;
     }
+    const m2Manifold* manifold = &world->contacts.manifolds[pair];
     // The normal points from the pair's lower shape toward the higher, in
-    // the lower shape's body frame, as the step began; the anchors are in
-    // each body's frame.
+    // the lower shape's body frame, as the step began or, for a kept
+    // contact, at its last full test; the anchors are in each body's frame.
     bool lower = shape < target;
-    m2Rot q = lower ? s->q0 : world->bodies.transforms[world->shapes.shapeBody[target]].q;
+    const m2KeptContact* kept = &world->contacts.keptContacts[pair];
+    m2Rot q = m2IsKept(kept) ? kept->rotationA
+              : lower        ? s->q0
+                             : world->bodies.transforms[world->shapes.shapeBody[target]].q;
     m2Vec2 n = m2RotateVec2(q, manifold->normal);
     if (!lower)
     {

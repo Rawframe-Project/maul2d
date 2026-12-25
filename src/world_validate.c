@@ -25,7 +25,7 @@ M2_NODISCARD static bool ValidBody(const m2World* world, int32_t i)
 {
     m2Transform xf = world->bodies.transforms[i];
     M2_CHECK_INVARIANT(m2FinitePos2(xf.p));
-    M2_CHECK_INVARIANT(m2UnitRot(xf.q));
+    M2_CHECK_INVARIANT(m2HeldRot(xf.q));
     m2Vec2 v = world->bodies.linearVelocities[i];
     M2_CHECK_INVARIANT(m2FiniteVec2(v));
     M2_CHECK_INVARIANT(m2FiniteF(world->bodies.angularVelocities[i]));

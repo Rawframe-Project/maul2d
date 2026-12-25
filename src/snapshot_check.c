@@ -6,8 +6,7 @@
 // alone (every index within its pool, every flag a flag); this checks how
 // the arrays fit together, so that no later call or step can index past
 // a pool, loop forever or overflow a fixed stack:
-//   - each free queue holds every dead slot that is not retired, once, the
-//     ones never used first;
+//   - each free queue holds every freed slot that is not retired, once;
 //   - each body's shape list holds exactly its live shapes, with no cycle;
 //   - shapes, chains and joints point at live owners, and particle
 //     springs and triads at live particles;
@@ -64,8 +63,8 @@
 // One pool's places in use and its ring of free ones, as the incoming
 // bytes have them. A slot whose generation is exhausted retires: it stays
 // out of the ring and is counted. The places above the highest one used
-// were never handed out: m2StateOpen has checked that the ring starts with
-// them, so only the freed places after them are read here.
+// were never handed out, and a snapshot leaves them out: the bytes hold the
+// freed places alone.
 typedef struct Pool
 {
     m2StateColumn alive;       // uint8 per slot

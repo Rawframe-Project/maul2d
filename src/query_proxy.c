@@ -4,6 +4,7 @@
 // Distance proxies for shapes and query geometry, and the frame change
 // every convex cast and overlap shares.
 
+#include "math_functions.h"
 #include "query.h"
 
 #include "maul2d/base.h"
@@ -105,7 +106,8 @@ m2DistanceProxy m2PolygonProxy(const m2Polygon* polygon)
                            : none;
 }
 
-// A query pose and sweep: finite, with a unit rotation.
+// A query pose and sweep: finite, with a rotation near unit length, which
+// m2MakeProxyQuery takes at unit length.
 bool m2QueryMotionValid(m2Transform pose, m2Vec2 translation)
 {
     return m2FinitePos2(pose.p) && m2UnitRot(pose.q) && m2FiniteVec2(translation);
@@ -116,7 +118,7 @@ m2ProxyQuery m2MakeProxyQuery(const m2DistanceProxy* castLocal, m2Transform pose
 {
     m2ProxyQuery q;
     q.castLocal = *castLocal;
-    q.pose = pose;
+    q.pose = (m2Transform){pose.p, m2TakeRot(pose.q)};
     q.translation = translation;
     float ext = 0.0f;
     for (int32_t i = 0; i < castLocal->count; ++i)

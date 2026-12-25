@@ -94,6 +94,29 @@ M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
     return true;
 }
 
+// Zeros where no contact is kept, else rotations and separations a full
+// test can give.
+M2_NODISCARD static bool CheckKeptContacts(const uint8_t* data, size_t count)
+{
+    static const m2KeptContact none = {{0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}};
+    for (size_t i = 0; i < count; ++i)
+    {
+        m2KeptContact k;
+        memcpy(&k, data + i * sizeof(k), sizeof(k));
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bit-exact compare
+        if (memcmp(&k, &none, sizeof(k)) == 0)
+        {
+            continue;
+        }
+        if (!m2HeldRot(k.rotationA) || !m2HeldRot(k.rotationB) || !m2FiniteF(k.separations[0]) ||
+            !m2FiniteF(k.separations[1]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 M2_NODISCARD static bool CheckPairKeys(const uint8_t* data, size_t count, int64_t shapes)
 {
     for (size_t i = 0; i < count; ++i)
@@ -249,7 +272,7 @@ M2_NODISCARD static bool CheckTransforms(const uint8_t* data, size_t count)
     {
         m2Transform xf;
         memcpy(&xf, data + i * sizeof(xf), sizeof(xf));
-        if (!m2FinitePos2(xf.p) || !m2UnitRot(xf.q))
+        if (!m2FinitePos2(xf.p) || !m2HeldRot(xf.q))
         {
             return false;
         }
@@ -283,6 +306,8 @@ bool m2StateCheckElements(const uint8_t* data, size_t count, size_t elementSize,
         return CheckGeometry(data, count);
     case m2_check_manifold:
         return CheckManifolds(data, count);
+    case m2_check_keptContact:
+        return CheckKeptContacts(data, count);
     case m2_check_pairKey:
         return CheckPairKeys(data, count, range);
     case m2_check_tree:

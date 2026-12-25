@@ -11,6 +11,7 @@
 #include "broadphase.h"
 #include "contact.h"
 #include "geometry.h"
+#include "kept_contact.h"
 #include "snapshot_read.h"
 #include "state_block.h"
 
@@ -55,7 +56,8 @@ enum
     SHAPE_MOVED = 2,
     SHAPE_FROZEN = 4,
     SHAPE_SENSOR = 8,
-    SHAPE_APART = 16 // on a body a joint without connected collision holds
+    SHAPE_APART = 16, // on a body a joint without connected collision holds
+    SHAPE_POLYGON = 32
 };
 
 // A frozen end, as the step's contact update reads one, is a shape not
@@ -72,6 +74,7 @@ static void MarkShapes(m2World* world, const m2StateBlock* in)
     m2StateColumn types = M2_IN(bodies.types);
     m2StateColumn asleep = M2_IN(bodies.asleep);
     m2StateColumn sleepStreak = M2_IN(bodies.sleepStreak);
+    m2StateColumn geometries = M2_IN(shapes.shapeGeometry);
     for (int32_t s = 0; s < Held(in, m2_extent_shape); ++s)
     {
         uint8_t mark = 0;
@@ -80,12 +83,16 @@ static void MarkShapes(m2World* world, const m2StateBlock* in)
             int32_t body = ReadI32(shapeBody, s);
             uint8_t type = ReadU8(types, body);
             bool moved = ReadU8(inMoved, s) != 0;
+            int32_t geometry; // its type, the first field
+            memcpy(&geometry, m2StateCell(geometries, s, sizeof(m2ShapeGeometry)),
+                   sizeof(geometry));
             bool frozen = !moved && (type == (uint8_t)m2_staticBody ||
                                      (type == (uint8_t)m2_dynamicBody &&
                                       ReadU8(asleep, body) != 0 && ReadU8(sleepStreak, body) >= 2));
             mark = (uint8_t)((ReadI32(proxyIds, s) != M2_NULL_NODE ? SHAPE_PROXIED : 0) |
                              (moved ? SHAPE_MOVED : 0) | (frozen ? SHAPE_FROZEN : 0) |
-                             (ReadU8(sensors, s) != 0 ? SHAPE_SENSOR : 0));
+                             (ReadU8(sensors, s) != 0 ? SHAPE_SENSOR : 0) |
+                             (geometry == (int32_t)m2_polygonShape ? SHAPE_POLYGON : 0));
         }
         world->restoreMarks[s] = mark;
     }
@@ -337,6 +344,33 @@ M2_NODISCARD static bool SameContact(const m2Manifold* x, const m2Manifold* y)
     return true;
 }
 
+M2_NODISCARD static bool WithinReach(m2Vec2 v)
+{
+    return m2AbsF(v.x) <= M2_KEPT_REACH && m2AbsF(v.y) <= M2_KEPT_REACH;
+}
+
+// Whether a kept contact is one a full test can have made. The next step
+// solves it as it is, so its normal must be of unit length but for the
+// rounding of the rotations it went through, and its points and separations
+// no further out than two shapes reach.
+M2_NODISCARD static bool KeptContactValid(const m2KeptContact* kept, const m2Manifold* m)
+{
+    float off = m->normal.x * m->normal.x + m->normal.y * m->normal.y - 1.0f;
+    if (m->pointCount != 2 || !(off > -1.0e-4f && off < 1.0e-4f))
+    {
+        return false;
+    }
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        if (!WithinReach(m->points[k].anchorA) || !WithinReach(m->points[k].anchorB) ||
+            !(m2AbsF(kept->separations[k]) <= M2_KEPT_REACH))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Each pair's touching flag is its manifold's: the step sets every flag
 // from the point count, and nothing between steps changes one without
 // the other. A frozen pair holds the manifold its shapes give at their
@@ -353,24 +387,34 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
     m2StateColumn keys = M2_IN(contacts.pairKeys);
     m2StateColumn touching = M2_IN(contacts.pairTouching);
     m2StateColumn manifolds = M2_IN(contacts.manifolds);
+    m2StateColumn keptContacts = M2_IN(contacts.keptContacts);
     const uint8_t* marks = world->restoreMarks;
     int32_t count = InlineI32(world, in, &world->contacts.pairCount);
     for (int32_t i = 0; i < count; ++i)
     {
-        int32_t points;
-        memcpy(&points,
-               m2StateCell(manifolds, i, sizeof(m2Manifold)) + offsetof(m2Manifold, pointCount),
-               sizeof(points));
         uint64_t key = ReadU64(keys, i);
         int32_t a = (int32_t)(key >> 32);
         int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+        m2Manifold stored;
+        ReadCell(manifolds, i, &stored, sizeof(stored));
+        // Only a pair of solid polygons keeps its contact, and a frozen one
+        // keeps none.
+        m2KeptContact kept;
+        ReadCell(keptContacts, i, &kept, sizeof(kept));
+        if (m2IsKept(&kept) &&
+            ((marks[a] & marks[b] & SHAPE_POLYGON) == 0 ||
+             ((marks[a] | marks[b]) & SHAPE_SENSOR) != 0 ||
+             (marks[a] & marks[b] & SHAPE_FROZEN) != 0 || !KeptContactValid(&kept, &stored)))
+        {
+            return false;
+        }
         // A solid pair touches exactly when its manifold has a point. A
         // sensor pair's flag is its overlap where the last step's solve
         // left the bodies, which neither the manifold, built before the
         // solve, nor the poses, which a teleport since may have moved,
         // can confirm; CheckPairs bounds it to 0 or 1.
         bool sensor = ((marks[a] | marks[b]) & SHAPE_SENSOR) != 0;
-        if (!sensor && (ReadU8(touching, i) != 0) != (points > 0))
+        if (!sensor && (ReadU8(touching, i) != 0) != (stored.pointCount > 0))
         {
             return false;
         }
@@ -378,8 +422,6 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
         {
             continue;
         }
-        m2Manifold stored;
-        ReadCell(manifolds, i, &stored, sizeof(stored));
         m2Manifold fresh = IncomingManifold(&ends, a, b);
         if (!SameContact(&stored, &fresh))
         {

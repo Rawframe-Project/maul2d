@@ -122,6 +122,11 @@ M2_PIN_AT(m2Manifold, normal, 64);
 M2_PIN_AT(m2Manifold, pointCount, 72);
 M2_PIN_AT(m2Manifold, rollingImpulse, 76);
 
+M2_PIN_SIZE(m2KeptContact, 24);
+M2_PIN_AT(m2KeptContact, rotationA, 0);
+M2_PIN_AT(m2KeptContact, rotationB, 8);
+M2_PIN_AT(m2KeptContact, separations, 16);
+
 M2_PIN_SIZE(m2Aabb, 32);
 M2_PIN_AT(m2Aabb, lowerBound, 0);
 M2_PIN_AT(m2Aabb, upperBound, 16);

@@ -30,6 +30,7 @@ typedef enum m2Check
     m2_check_jointType,   // uint8 elements below the joint type count
     m2_check_geometry,    // shape geometry: a known type, a polygon count that fits
     m2_check_manifold,    // manifolds: point counts that fit, impulses in range
+    m2_check_keptContact, // zeros, or two unit rotations and finite separations
     m2_check_pairKey,     // both shape indices of every pair key in range
     m2_check_tree,        // the inline tree headers
     m2_check_treeNode,    // tree node links and leaf payloads

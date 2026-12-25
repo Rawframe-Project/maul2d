@@ -2022,6 +2022,75 @@ static void LiftSunk(const Scene* scene, uint8_t* block)
     PutManifold(scene, block, s_liftPair, &m);
 }
 
+// Says that a pair keeps its contact, from two unturned bodies.
+static void KeepPair(const Scene* scene, uint8_t* block, int32_t pair, m2KeptContact kept)
+{
+    memcpy(At(scene, block, &scene->world->contacts.keptContacts) + (size_t)pair * sizeof(kept),
+           &kept, sizeof(kept));
+}
+
+static const m2KeptContact s_plainKept = {{1.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}};
+
+static void StackKept(const Scene* scene, uint8_t* block)
+{
+    KeepPair(scene, block, s_stackPair, s_plainKept);
+}
+
+static void BallKept(const Scene* scene, uint8_t* block)
+{
+    KeepPair(scene, block, s_ballPair, s_plainKept);
+}
+
+static void LiftKept(const Scene* scene, uint8_t* block)
+{
+    KeepPair(scene, block, s_liftPair, s_plainKept);
+}
+
+static void LiftKeptOnePoint(const Scene* scene, uint8_t* block)
+{
+    m2Manifold m = GetManifold(scene, block, s_liftPair);
+    m.pointCount = 1;
+    PutManifold(scene, block, s_liftPair, &m);
+    KeepPair(scene, block, s_liftPair, s_plainKept);
+}
+
+static void LiftKeptHalfTurned(const Scene* scene, uint8_t* block)
+{
+    m2KeptContact kept = s_plainKept;
+    kept.rotationB.c = 0.0f;
+    KeepPair(scene, block, s_liftPair, kept);
+}
+
+static void LiftKeptEndless(const Scene* scene, uint8_t* block)
+{
+    m2KeptContact kept = s_plainKept;
+    kept.separations[1] = -INFINITY;
+    KeepPair(scene, block, s_liftPair, kept);
+}
+
+static void LiftKeptLongNormal(const Scene* scene, uint8_t* block)
+{
+    m2Manifold m = GetManifold(scene, block, s_liftPair);
+    m.normal = (m2Vec2){1.0e30f, 0.0f};
+    PutManifold(scene, block, s_liftPair, &m);
+    KeepPair(scene, block, s_liftPair, s_plainKept);
+}
+
+static void LiftKeptFarPoint(const Scene* scene, uint8_t* block)
+{
+    m2Manifold m = GetManifold(scene, block, s_liftPair);
+    m.points[1].anchorB.x = 1.0e30f;
+    PutManifold(scene, block, s_liftPair, &m);
+    KeepPair(scene, block, s_liftPair, s_plainKept);
+}
+
+static void LiftKeptDeep(const Scene* scene, uint8_t* block)
+{
+    m2KeptContact kept = s_plainKept;
+    kept.separations[0] = -1.0e30f;
+    KeepPair(scene, block, s_liftPair, kept);
+}
+
 static void ExpectRestingRestores(const Scene* scene, Edit edit, const char* what)
 {
     uint8_t* bytes = (uint8_t*)malloc((size_t)scene->size);
@@ -2054,6 +2123,15 @@ static void TestFrozenContacts(void)
     ExpectRefused(&scene, BallShifted, "a ball on the chain at another point is refused");
     ExpectRefused(&scene, SensorLeft, "a sleeping ball that says it left its sensor is refused");
     ExpectRefused(&scene, LiftFlagLies, "a touching flag its contact does not give is refused");
+    ExpectRefused(&scene, StackKept, "a resting contact that says it is kept is refused");
+    ExpectRefused(&scene, BallKept, "a kept contact of a ball is refused");
+    ExpectRefused(&scene, LiftKeptOnePoint, "a kept contact of one point is refused");
+    ExpectRefused(&scene, LiftKeptHalfTurned, "a kept contact without a rotation is refused");
+    ExpectRefused(&scene, LiftKeptEndless, "a kept contact of no finite depth is refused");
+    ExpectRefused(&scene, LiftKeptLongNormal, "a kept normal of another length is refused");
+    ExpectRefused(&scene, LiftKeptFarPoint, "a kept point past every shape is refused");
+    ExpectRefused(&scene, LiftKeptDeep, "a kept contact deeper than any shape is refused");
+    ExpectRestingRestores(&scene, LiftKept, "a kept contact the next step may end restores");
     ExpectRestingRestores(&scene, StackImpulses,
                           "a resting contact restores with its own impulses and persisted bits");
     ExpectRestingRestores(&scene, LiftSunk,

@@ -540,7 +540,8 @@ extern "C"
     /// broadphase refreshes at once, and the body and everything it touched
     /// wake. A teleport is not a sweep: nothing keeps it from tunneling. A
     /// stale id, a non-finite position or a rotation that is not unit
-    /// length changes nothing and counts one misuse. Journaled.
+    /// length changes nothing and counts one misuse. A rotation within half
+    /// a thousandth of unit length is taken at unit length. Journaled.
     ///
     /// @param world     The world.
     /// @param bodyId    The body.
