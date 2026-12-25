@@ -112,7 +112,7 @@ static int32_t CheckPool(const m2World* world, const m2StateBlock* in, const Poo
     }
     uint8_t* marks = world->restoreMarks;
     memset(marks, 0, (size_t)used);
-    m2StateRing ring = m2StateFreed(world, in, pool->extent);
+    const uint8_t* ring = m2StateFreed(world, in, pool->extent);
     for (int32_t k = 0; k < freed; ++k)
     {
         int32_t slot = m2StateFreedSlot(ring, k);

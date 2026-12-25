@@ -16,9 +16,9 @@
 #include "joint.h"
 #include "joint_row.h"
 #include "journal.h"
-#include "old_snapshot.h"
 #include "snapshot_check.h"
 #include "state_block.h"
+#include "state_image.h"
 #include "test_harness.h"
 #include "world_internal.h"
 #include "world_state.h"
@@ -32,10 +32,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Where a snapshot's header holds the snapshot's own size and its counts.
+enum
+{
+    SIZE_AT = 56,
+    COUNTS_AT = SIZE_AT + 8,
+    HEADER_BYTES = COUNTS_AT + 4 * M2_STATE_EXTENTS + 4
+};
+
 typedef struct Scene
 {
     m2World* world;
-    uint8_t* valid; // the world's snapshot as 1.9 wrote it, all of its room
+    uint8_t* valid; // the world's state image, which the edits copy
     int64_t size;
     m2BodyId ground;
     m2BodyId boxA;
@@ -45,10 +53,10 @@ typedef struct Scene
 
 static void TakeValid(Scene* scene, const char* what)
 {
-    scene->size = OldSnapshotSize(scene->world);
+    scene->size = ImageSize(scene->world);
     scene->valid = (uint8_t*)malloc((size_t)scene->size);
     CHECK(scene->valid != NULL, what);
-    WriteOldSnapshot(scene->world, scene->valid);
+    CopyImage(scene->world, scene->valid, false);
 }
 
 // Makes a volume, which nothing touches, and takes two more slots each of
@@ -145,11 +153,19 @@ static void FreeScene(Scene* scene)
     m2DestroyWorld(scene->world);
 }
 
-// --- Reading and writing fields in a snapshot block -------------------------
+// --- Reading and writing fields in a state image ----------------------------
+
+// The open snapshot an edit writes into, when it writes into one: what is
+// kept for every slot or once lies there as it does in an image.
+static const m2StateBlock* s_packed;
 
 static uint8_t* At(const Scene* scene, uint8_t* block, const void* field)
 {
-    return OldField(scene->world, block, field);
+    if (s_packed != NULL)
+    {
+        return (uint8_t*)(uintptr_t)m2StateIncoming(scene->world, s_packed, field);
+    }
+    return ImageField(scene->world, block, field);
 }
 
 static int32_t GetI32(const uint8_t* array, int32_t index)
@@ -178,47 +194,28 @@ static void PutNode(uint8_t* nodes, int32_t index, m2TreeNode node)
 
 typedef void (*Edit)(const Scene* scene, uint8_t* block);
 
-// Writes what edited bytes in the form of 1.9 say in today's form: they are
-// landed unchecked in a world of the same shape, whose snapshot is taken.
-// Returns its size, or 0 when the edit broke the cursors that say how much
-// of each array there is; ExpectRefused's old form alone has such bytes,
-// and TestHeaderCounts breaks today's. The caller frees *out.
-static int64_t Repack(const Scene* scene, const uint8_t* bytes, uint8_t** out)
+// Restores an image of one world's state, packed into a snapshot, into a
+// world.
+static m2Result RestoreInto(m2World* world, const m2World* of, uint8_t* image)
 {
-    *out = NULL;
-    const m2World* w = scene->world;
-    m2WorldDef def = m2DefaultWorldDef();
-    def.bodyCapacity = w->bodies.bodyCapacity;
-    def.shapeCapacity = w->shapes.shapeCapacity;
-    def.jointCapacity = w->joints.jointCapacity;
-    def.particleCapacity = w->particles.particleCapacity;
-    def.particleRadius = w->particles.particleRadius;
-    def.waterVolumeCapacity = w->volumes.wvCapacity;
-    m2World* twin = NewWorld(&def);
-    m2StateBlock block;
-    size_t taken = 0;
-    if (!m2StateOpen(twin, bytes + OLD_HEADER_BYTES, (size_t)scene->size - OLD_HEADER_BYTES, NULL,
-                     &block, &taken))
-    {
-        m2DestroyWorld(twin);
-        return 0;
-    }
-    m2StateLoad(twin, &block);
-    int64_t size = m2World_GetSnapshotSize(twin);
-    int64_t written = 0;
-    *out = (uint8_t*)malloc((size_t)size);
-    CHECK(*out != NULL && m2World_Snapshot(twin, *out, size, &written) == m2_success,
-          "the edited state snapshots");
-    m2DestroyWorld(twin);
-    return written;
+    uint8_t* packed = NULL;
+    int64_t size = PackImage(of, image, &packed);
+    m2Result result = m2World_Restore(world, packed, size);
+    free(packed);
+    return result;
 }
 
-// Whether bytes of the form of 1.9, written in today's, differ from the
-// valid ones: an edit a snapshot leaves out would test nothing.
-static bool RepackDiffers(const Scene* scene, const uint8_t* packed, int64_t size)
+static m2Result RestoreImage(const Scene* scene, uint8_t* image)
+{
+    return RestoreInto(scene->world, scene->world, image);
+}
+
+// Whether a packed image differs from the packed valid one: an edit a
+// snapshot leaves out would test nothing.
+static bool PackDiffers(const Scene* scene, const uint8_t* packed, int64_t size)
 {
     uint8_t* valid = NULL;
-    int64_t validSize = Repack(scene, scene->valid, &valid);
+    int64_t validSize = PackImage(scene->world, scene->valid, &valid);
     bool differs = validSize != size || memcmp(valid, packed, (size_t)size) != 0;
     free(valid);
     return differs;
@@ -236,44 +233,55 @@ static void ExpectBytesRefused(const Scene* scene, const uint8_t* bytes, int64_t
           "a refused snapshot changes nothing and counts nothing");
 }
 
-// The edited snapshot is refused in the form of 1.9 and in today's.
+// Opens a snapshot's arrays by its header's counts.
+static bool OpenPacked(const Scene* scene, const uint8_t* packed, int64_t size, m2StateBlock* block)
+{
+    m2StateCounts counts;
+    memcpy(&counts, packed + COUNTS_AT, sizeof(counts));
+    size_t taken = 0;
+    return m2StateOpen(scene->world, packed + HEADER_BYTES, (size_t)size - HEADER_BYTES, &counts,
+                       block, &taken);
+}
+
+// The valid snapshot with an edit written into its bytes: for one that
+// breaks what says how much of each array there is, which no world with
+// such cursors could write. Returns its size; the caller frees *out.
+static int64_t EditPacked(const Scene* scene, Edit edit, uint8_t** out)
+{
+    int64_t size = PackImage(scene->world, scene->valid, out);
+    m2StateBlock block;
+    CHECK(size > 0 && OpenPacked(scene, *out, size, &block), "the valid snapshot opens");
+    s_packed = &block;
+    edit(scene, *out);
+    s_packed = NULL;
+    return size;
+}
+
+static void ExpectPackedRefused(const Scene* scene, Edit edit, const char* what)
+{
+    uint8_t* packed = NULL;
+    int64_t size = EditPacked(scene, edit, &packed);
+    CHECK(PackDiffers(scene, packed, size), "the edit is in the snapshot");
+    ExpectBytesRefused(scene, packed, size, what);
+    free(packed);
+}
+
 static void ExpectRefused(const Scene* scene, Edit edit, const char* what)
 {
-    uint8_t* bytes = (uint8_t*)malloc((size_t)scene->size);
-    CHECK(bytes != NULL, "a copy of the snapshot");
-    if (bytes == NULL)
+    uint8_t* image = (uint8_t*)malloc((size_t)scene->size);
+    CHECK(image != NULL, "a copy of the image");
+    if (image == NULL)
     {
         return;
     }
-    memcpy(bytes, scene->valid, (size_t)scene->size);
-    edit(scene, bytes + OLD_HEADER_BYTES);
-    ExpectBytesRefused(scene, bytes, scene->size, what);
+    memcpy(image, scene->valid, (size_t)scene->size);
+    edit(scene, image);
     uint8_t* packed = NULL;
-    int64_t size = Repack(scene, bytes, &packed);
-    if (packed != NULL)
-    {
-        CHECK(RepackDiffers(scene, packed, size), "the edit is in today's form too");
-        ExpectBytesRefused(scene, packed, size, what);
-    }
+    int64_t size = PackImage(scene->world, image, &packed);
+    CHECK(size > 0 && PackDiffers(scene, packed, size), "the edit is in the snapshot");
+    ExpectBytesRefused(scene, packed, size, what);
     free(packed);
-    free(bytes);
-}
-
-// Restores edited bytes of the form of 1.9, and the same state in today's
-// form: both must answer the same, and leave the same world.
-static m2Result RestoreEdited(const Scene* scene, const uint8_t* bytes)
-{
-    m2World* w = scene->world;
-    uint8_t* packed = NULL;
-    int64_t size = Repack(scene, bytes, &packed);
-    m2Result today = packed != NULL ? m2World_Restore(w, packed, size) : m2_errorFormat;
-    uint64_t hash = m2World_Hash(w);
-    CHECK(Restore(w, scene->valid, scene->size), "the valid snapshot restores");
-    m2Result old = m2World_Restore(w, bytes, scene->size);
-    CHECK(today == old && (old != m2_success || m2World_Hash(w) == hash),
-          "both forms of one state restore alike");
-    free(packed);
-    return old;
+    free(image);
 }
 
 // --- The edits ----------------------------------------------------------------
@@ -292,18 +300,6 @@ static void QueueRepeatsASlot(const Scene* scene, uint8_t* block)
     uint8_t* queue = At(scene, block, &b->freeQueue);
     int32_t first = FreedAt(b->freeHead, b->bodyCapacity, b->maxBodyIndex, 0);
     PutI32(queue, (first + 1) % b->bodyCapacity, GetI32(queue, first));
-}
-
-// The body queue hands out a slot never used before the ones below it,
-// which no world does and today's form cannot say.
-static void QueueSkipsASlot(const Scene* scene, uint8_t* block)
-{
-    const m2Bodies* b = &scene->world->bodies;
-    uint8_t* queue = At(scene, block, &b->freeQueue);
-    int32_t next = (b->freeHead + 1) % b->bodyCapacity;
-    int32_t slot = GetI32(queue, b->freeHead);
-    PutI32(queue, b->freeHead, GetI32(queue, next));
-    PutI32(queue, next, slot);
 }
 
 // The body queue hands out a live body.
@@ -698,23 +694,14 @@ static void UntreedShapeOfUnknownType(const Scene* scene, uint8_t* block)
     At(scene, block, &w->bodies.types)[scene->lift.index1 - 1] = 7;
 }
 
-static void ExpectCheckRefuses(const Scene* scene, Edit edit, const char* what)
+// The structural check refuses these bytes by itself, or opening does.
+static void ExpectCheckRefuses(const Scene* scene, uint8_t* packed, int64_t size, const char* what)
 {
-    uint8_t* bytes = (uint8_t*)malloc((size_t)scene->size);
-    CHECK(bytes != NULL, "a copy of the snapshot");
-    if (bytes == NULL)
-    {
-        return;
-    }
-    memcpy(bytes, scene->valid, (size_t)scene->size);
-    edit(scene, bytes + OLD_HEADER_BYTES);
     m2StateBlock block;
-    size_t taken = 0;
-    CHECK(!m2StateOpen(scene->world, bytes + OLD_HEADER_BYTES,
-                       (size_t)scene->size - OLD_HEADER_BYTES, NULL, &block, &taken) ||
-              !m2SnapshotCheck(scene->world, &block),
+    CHECK(size > 0 &&
+              (!OpenPacked(scene, packed, size, &block) || !m2SnapshotCheck(scene->world, &block)),
           what);
-    free(bytes);
+    free(packed);
 }
 
 // --- The fuzz finds ---------------------------------------------------------
@@ -866,8 +853,8 @@ static void ExpectSteps(const Scene* scene, Edit edit, const char* what)
         return;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    edit(scene, bytes + OLD_HEADER_BYTES);
-    bool valid = RestoreEdited(scene, bytes) == m2_success;
+    edit(scene, bytes);
+    bool valid = RestoreImage(scene, bytes) == m2_success;
     for (int32_t step = 0; step < 10 && valid; ++step)
     {
         Step(scene->world, 1.0f / 60.0f, 4);
@@ -875,7 +862,7 @@ static void ExpectSteps(const Scene* scene, Edit edit, const char* what)
                 SpeedsInRange(scene->world, scene->boxB);
     }
     CHECK(valid, what);
-    CHECK(Restore(scene->world, scene->valid, scene->size), "the valid snapshot restores again");
+    CHECK(RestoreImage(scene, scene->valid) == m2_success, "the valid snapshot restores again");
     free(bytes);
 }
 
@@ -929,11 +916,11 @@ static m2Result RestoreWithFloat(const Scene* scene, const void* field, size_t a
         return m2_errorCapacity;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    memcpy(At(scene, bytes + OLD_HEADER_BYTES, field) + at, &value, sizeof(value));
+    memcpy(At(scene, bytes, field) + at, &value, sizeof(value));
     uint64_t misuse = m2World_GetCounters(scene->world).misuseCount;
-    m2Result result = RestoreEdited(scene, bytes);
+    m2Result result = RestoreImage(scene, bytes);
     CHECK(m2World_GetCounters(scene->world).misuseCount == misuse, "a restore counts no misuse");
-    CHECK(Restore(scene->world, scene->valid, scene->size), "the valid snapshot restores again");
+    CHECK(RestoreImage(scene, scene->valid) == m2_success, "the valid snapshot restores again");
     free(bytes);
     return result;
 }
@@ -1193,7 +1180,7 @@ static void TestVanishingSpringsStep(void)
         return;
     }
     memcpy(bytes, scene.valid, (size_t)scene.size);
-    uint8_t* block = bytes + OLD_HEADER_BYTES;
+    uint8_t* block = bytes;
     const float hertz = FLT_TRUE_MIN;
     const float zeta = 0.0f;
     for (int32_t j = 0; j < w->joints.maxJointIndex; ++j)
@@ -1204,8 +1191,7 @@ static void TestVanishingSpringsStep(void)
         memcpy(At(&scene, block, &w->joints.jointHertz2) + at, &hertz, sizeof(hertz));
         memcpy(At(&scene, block, &w->joints.jointDamping2) + at, &zeta, sizeof(zeta));
     }
-    CHECK(RestoreEdited(&scene, bytes) == m2_success,
-          "the smallest hertz with no damping restores");
+    CHECK(RestoreImage(&scene, bytes) == m2_success, "the smallest hertz with no damping restores");
     for (int32_t i = 0; i < 4; ++i)
     {
         Step(w, 1.0f / 60.0f, 4);
@@ -1375,8 +1361,8 @@ static void TestRestingBoxes(void)
     if (bytes != NULL)
     {
         memcpy(bytes, scene.valid, (size_t)scene.size);
-        AwakeBoxMoved(&scene, bytes + OLD_HEADER_BYTES);
-        CHECK(RestoreEdited(&scene, bytes) == m2_success,
+        AwakeBoxMoved(&scene, bytes);
+        CHECK(RestoreImage(&scene, bytes) == m2_success,
               "an awake body away from its boxes restores: the next step refits them");
         free(bytes);
     }
@@ -1394,7 +1380,7 @@ static void TestRestingBoxes(void)
     sleeping.boxA = box;
     TakeValid(&sleeping, "the sleeping world snapshots");
     uint64_t hash = m2World_Hash(world);
-    CHECK(Restore(world, sleeping.valid, sleeping.size) && m2World_Hash(world) == hash,
+    CHECK(RestoreImage(&sleeping, sleeping.valid) == m2_success && m2World_Hash(world) == hash,
           "a body that fell asleep after moving past its margin restores its own snapshot");
     ExpectRefused(&sleeping, SleepingBoxFarAway, "a sleeping body far from its boxes is refused");
     FreeScene(&sleeping);
@@ -1551,7 +1537,7 @@ static void CountedSpringToADeadParticle(const Scene* scene, uint8_t* block)
 static void TestParticleLinksJoinLiveParticles(void)
 {
     Scene scene = MakeJellyScene();
-    CHECK(Restore(scene.world, scene.valid, scene.size), "the jelly snapshot restores");
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success, "the jelly snapshot restores");
     ExpectRefused(&scene, SpringToADeadParticle, "a spring to a dead particle is refused");
     ExpectRefused(&scene, TriadOnADeadParticle, "a triad on a dead particle is refused");
     ExpectRefused(&scene, CountedSpringToADeadParticle,
@@ -1702,10 +1688,10 @@ static void ExpectPairRestores(const Scene* scene, PairShape a, PairShape b, con
         return;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    OnlyPair(scene, bytes + OLD_HEADER_BYTES);
-    CHECK(RestoreEdited(scene, bytes) == m2_success && scene->world->contacts.pairCount == 1, what);
+    OnlyPair(scene, bytes);
+    CHECK(RestoreImage(scene, bytes) == m2_success && scene->world->contacts.pairCount == 1, what);
     free(bytes);
-    CHECK(Restore(scene->world, scene->valid, scene->size), "the pair scene restores again");
+    CHECK(RestoreImage(scene, scene->valid) == m2_success, "the pair scene restores again");
 }
 
 // A restore holds only pairs the broadphase would make: a pair it never
@@ -2045,10 +2031,10 @@ static void ExpectRestingRestores(const Scene* scene, Edit edit, const char* wha
         return;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    edit(scene, bytes + OLD_HEADER_BYTES);
-    CHECK(RestoreEdited(scene, bytes) == m2_success, what);
+    edit(scene, bytes);
+    CHECK(RestoreImage(scene, bytes) == m2_success, what);
     free(bytes);
-    CHECK(Restore(scene->world, scene->valid, scene->size), "the resting scene restores again");
+    CHECK(RestoreImage(scene, scene->valid) == m2_success, "the resting scene restores again");
 }
 
 // The step copies a frozen pair's manifold forward, and a host call wakes
@@ -2059,7 +2045,7 @@ static void ExpectRestingRestores(const Scene* scene, Edit edit, const char* wha
 static void TestFrozenContacts(void)
 {
     Scene scene = MakeRestingScene();
-    CHECK(Restore(scene.world, scene.valid, scene.size), "the resting scene restores");
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success, "the resting scene restores");
     ExpectRefused(&scene, StackApart, "a resting stack that says it does not touch is refused");
     ExpectRefused(&scene, StackSunk, "a resting contact at another depth is refused");
     ExpectRefused(&scene, StackTurned, "a resting contact with another normal is refused");
@@ -2225,10 +2211,10 @@ static void ExpectStillRestores(const Scene* scene, Edit edit, const char* what)
         return;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    edit(scene, bytes + OLD_HEADER_BYTES);
-    CHECK(RestoreEdited(scene, bytes) == m2_success, what);
+    edit(scene, bytes);
+    CHECK(RestoreImage(scene, bytes) == m2_success, what);
     free(bytes);
-    CHECK(Restore(scene->world, scene->valid, scene->size), "the still scene restores again");
+    CHECK(RestoreImage(scene, scene->valid) == m2_success, "the still scene restores again");
 }
 
 // A static body and a sleeping one are still, and only a dynamic body
@@ -2237,7 +2223,7 @@ static void ExpectStillRestores(const Scene* scene, Edit edit, const char* what)
 static void TestStillBodies(void)
 {
     Scene scene = MakeStillScene();
-    CHECK(Restore(scene.world, scene.valid, scene.size),
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success,
           "the still scene restores, its floor made with a velocity of -0");
     ExpectRefused(&scene, FloorSlides, "a static floor that slides is refused");
     ExpectRefused(&scene, FloorSpins, "a static floor that spins is refused");
@@ -2325,7 +2311,7 @@ static void PoolThinnest(const Scene* scene, uint8_t* block)
 static void TestWaterBoxes(void)
 {
     Scene scene = MakePoolScene();
-    CHECK(Restore(scene.world, scene.valid, scene.size),
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success,
           "the pools restore, the widest box among them and an unused slot beside");
     ExpectRefused(&scene, PoolInverted, "a pool whose corners are swapped is refused");
     ExpectRefused(&scene, PoolWithoutWidth, "a pool without width is refused");
@@ -2335,8 +2321,8 @@ static void TestWaterBoxes(void)
     if (bytes != NULL)
     {
         memcpy(bytes, scene.valid, (size_t)scene.size);
-        PoolThinnest(&scene, bytes + OLD_HEADER_BYTES);
-        CHECK(RestoreEdited(&scene, bytes) == m2_success, "the thinnest pool a def takes restores");
+        PoolThinnest(&scene, bytes);
+        CHECK(RestoreImage(&scene, bytes) == m2_success, "the thinnest pool a def takes restores");
         free(bytes);
     }
     FreeScene(&scene);
@@ -2359,19 +2345,32 @@ static void TestWaterBoxes(void)
 static void TestCheckStandsAlone(void)
 {
     Scene scene = MakeScene();
+    uint8_t* packed = NULL;
+    int64_t size = PackImage(scene.world, scene.valid, &packed);
     m2StateBlock block;
-    size_t taken = 0;
-    CHECK(m2StateOpen(scene.world, scene.valid + OLD_HEADER_BYTES,
-                      (size_t)scene.size - OLD_HEADER_BYTES, NULL, &block, &taken) &&
+    CHECK(size > 0 && OpenPacked(&scene, packed, size, &block) &&
               m2SnapshotCheck(scene.world, &block),
           "the structural check accepts the valid snapshot");
-    ExpectCheckRefuses(&scene, BodyTailNegative, "a negative tail is refused by the check alone");
-    ExpectCheckRefuses(&scene, BodyHighWaterPastCapacity,
+    free(packed);
+    size = EditPacked(&scene, BodyTailNegative, &packed);
+    ExpectCheckRefuses(&scene, packed, size, "a negative tail is refused by the check alone");
+    size = EditPacked(&scene, BodyHighWaterPastCapacity, &packed);
+    ExpectCheckRefuses(&scene, packed, size,
                        "a high-water mark past the pool is refused before the check");
-    ExpectCheckRefuses(&scene, BodyTypeUnknown,
-                       "an unknown body type is refused by the check alone");
-    ExpectCheckRefuses(&scene, UntreedShapeOfUnknownType,
-                       "an untreed shape of an unknown type is refused by the bound on its tree");
+    const Edit types[] = {BodyTypeUnknown, UntreedShapeOfUnknownType};
+    const char* const refusals[] = {
+        "an unknown body type is refused by the check alone",
+        "an untreed shape of an unknown type is refused by the bound on its tree"};
+    uint8_t* image = (uint8_t*)malloc((size_t)scene.size);
+    CHECK(image != NULL, "a copy of the image");
+    for (int32_t k = 0; k < 2 && image != NULL; ++k)
+    {
+        memcpy(image, scene.valid, (size_t)scene.size);
+        types[k](&scene, image);
+        size = PackImage(scene.world, image, &packed);
+        ExpectCheckRefuses(&scene, packed, size, refusals[k]);
+    }
+    free(image);
     FreeScene(&scene);
 }
 
@@ -2381,14 +2380,6 @@ static void FreedParticleAlive(const Scene* scene, uint8_t* block)
     const m2World* w = scene->world;
     int32_t highWater = GetI32(At(scene, block, &w->particles.maxParticleIndex), 0);
     At(scene, block, &w->particles.particleAlive)[highWater - 1] = 1;
-}
-
-// The last body slot ever used, dead now, claims the ground's first shape.
-static void DeadBodyListsAShape(const Scene* scene, uint8_t* block)
-{
-    const m2World* w = scene->world;
-    uint8_t* heads = At(scene, block, &w->bodies.bodyShapeHead);
-    PutI32(heads, w->bodies.maxBodyIndex - 1, GetI32(heads, (int32_t)scene->ground.index1 - 1));
 }
 
 // The first box's shape names the ground's chain, which sits on another
@@ -2411,68 +2402,20 @@ static void TreeRootHasAParent(const Scene* scene, uint8_t* block)
 }
 
 // The dynamic tree's first free node links back to itself: a free list
-// that never ends.
+// that never ends. The tree says it has used every node, so that the free
+// ones are in the snapshot.
 static void FreeListLoops(const Scene* scene, uint8_t* block)
 {
     const m2World* w = scene->world;
     m2DynamicTree tree;
-    memcpy(&tree, At(scene, block, &w->broadphase.trees) + sizeof(tree) * m2_dynamicBody,
-           sizeof(tree));
+    uint8_t* header = At(scene, block, &w->broadphase.trees) + sizeof(tree) * m2_dynamicBody;
+    memcpy(&tree, header, sizeof(tree));
+    tree.nodesUsed = w->broadphase.treeNodeCapacity;
+    memcpy(header, &tree, sizeof(tree));
     uint8_t* nodes = At(scene, block, &w->broadphase.treeNodes[m2_dynamicBody]);
     m2TreeNode first = GetNode(nodes, tree.freeList);
     first.parent = tree.freeList;
     PutNode(nodes, tree.freeList, first);
-}
-
-// The last shape slot ever used, dead now, keeps a proxy: the dynamic tree's root.
-static void DeadShapeKeepsAProxy(const Scene* scene, uint8_t* block)
-{
-    const m2World* w = scene->world;
-    int32_t root = 0;
-    (void)DynamicTreeNodes(scene, block, &root);
-    PutI32(At(scene, block, &w->broadphase.proxyIds), w->shapes.maxShapeIndex - 1, root);
-}
-
-// The last shape slot ever used, dead now, names a body slot never used,
-// which the snapshot does not hold.
-static void DeadShapeNamesAnUnusedBody(const Scene* scene, uint8_t* block)
-{
-    const m2World* w = scene->world;
-    CHECK(w->bodies.maxBodyIndex < w->bodies.bodyCapacity, "a body slot was never used");
-    PutI32(At(scene, block, &w->shapes.shapeBody), w->shapes.maxShapeIndex - 1,
-           w->bodies.maxBodyIndex);
-}
-
-// The rows of dead slots in a snapshot of 1.9 are not read: whatever they
-// say, the world lands as from the snapshot as written, and today's form
-// has no such rows.
-static void TestDeadRowsAreIgnored(void)
-{
-    Scene scene = MakeScene();
-    m2World* w = scene.world;
-    const Edit edits[] = {DeadShapeNamesAnUnusedBody, DeadBodyListsAShape, DeadShapeKeepsAProxy};
-    uint64_t hash = m2World_Hash(w);
-    int64_t size = SnapshotBytes(w);
-    uint8_t* bytes = (uint8_t*)malloc((size_t)scene.size);
-    uint8_t* as = (uint8_t*)malloc((size_t)size);
-    uint8_t* again = (uint8_t*)malloc((size_t)size);
-    CHECK(bytes != NULL && as != NULL && again != NULL && Snapshot(w, as, size) == size,
-          "the scene snapshots");
-    for (size_t k = 0; k < sizeof(edits) / sizeof(edits[0]); ++k)
-    {
-        memcpy(bytes, scene.valid, (size_t)scene.size);
-        edits[k](&scene, bytes + OLD_HEADER_BYTES);
-        CHECK(memcmp(bytes, scene.valid, (size_t)scene.size) != 0, "the edit changes a row");
-        Step(w, 1.0f / 60.0f, 4);
-        CHECK(Restore(w, bytes, scene.size) && m2World_Hash(w) == hash,
-              "a dead slot's row changes nothing");
-        CHECK(Snapshot(w, again, size) == size && memcmp(as, again, (size_t)size) == 0,
-              "nor the next snapshot");
-    }
-    free(bytes);
-    free(as);
-    free(again);
-    FreeScene(&scene);
 }
 
 static void TestHostileStructures(void)
@@ -2485,10 +2428,9 @@ static void TestHostileStructures(void)
     CHECK(root != M2_NULL_NODE &&
               scene.world->broadphase.treeNodes[m2_dynamicBody][root].height > 0,
           "the dynamic tree has an interior root");
-    CHECK(Restore(scene.world, scene.valid, scene.size), "the valid snapshot restores");
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success, "the valid snapshot restores");
 
     ExpectRefused(&scene, QueueRepeatsASlot, "a body queue that repeats a slot is refused");
-    ExpectRefused(&scene, QueueSkipsASlot, "a body queue that skips a slot never used is refused");
     ExpectRefused(&scene, QueueHoldsALiveSlot, "a body queue that holds a live body is refused");
     ExpectRefused(&scene, ParticleQueueRepeatsASlot,
                   "a particle queue that repeats a slot is refused");
@@ -2516,10 +2458,10 @@ static void TestHostileStructures(void)
                   "a queued end from a step that has not run is refused");
     ExpectRefused(&scene, QueuedEndPastThePool, "a queued end past the shape pool is refused");
     ExpectRefused(&scene, QueuedSensorEndSlotZero, "a queued sensor end on slot 0 is refused");
-    ExpectRefused(&scene, QueuedEndsPastThePairs, "more queued ends than pairs are refused");
+    ExpectPackedRefused(&scene, QueuedEndsPastThePairs, "more queued ends than pairs are refused");
     ExpectRefused(&scene, PolygonNormalLies, "a polygon whose normal lies is refused");
-    ExpectRefused(&scene, FreedParticleAlive,
-                  "a live particle at the pool's high-water mark is refused");
+    ExpectPackedRefused(&scene, FreedParticleAlive,
+                        "a live particle at the pool's high-water mark is refused");
     ExpectRefused(&scene, ShapeClaimsAnotherBodysChain,
                   "a shape that names another body's chain is refused");
     ExpectRefused(&scene, TreeRootHasAParent, "a tree root that names a parent is refused");
@@ -2532,7 +2474,7 @@ static void TestHostileStructures(void)
     ExpectRefused(&scene, JointFlagUndefined, "a joint flag the library never sets is refused");
     ExpectRefused(&scene, MotionLockUndefined, "a motion lock bit no lock has is refused");
 
-    CHECK(Restore(scene.world, scene.valid, scene.size) && m2World_Validate(scene.world),
+    CHECK(RestoreImage(&scene, scene.valid) == m2_success && m2World_Validate(scene.world),
           "the valid snapshot still restores");
     FreeScene(&scene);
 }
@@ -2730,43 +2672,37 @@ static void SpendPool(const SpentPool* pool)
 static void RestoreSpentPool(const SpentPool* pool, const void* freeQueue, const void* freeHead,
                              const void* freeCount)
 {
-    int64_t size = m2World_GetSnapshotSize(pool->world);
-    uint8_t* bytes = (uint8_t*)malloc((size_t)size);
-    uint8_t* edited = (uint8_t*)malloc((size_t)size);
-    CHECK(bytes != NULL && edited != NULL && Snapshot(pool->world, bytes, size) == size,
-          "the spent pool snapshots");
-    if (bytes == NULL || edited == NULL)
+    int64_t imageSize = ImageSize(pool->world);
+    uint8_t* image = (uint8_t*)malloc((size_t)imageSize);
+    uint8_t* packed = NULL;
+    CHECK(image != NULL, "a state image");
+    if (image == NULL)
     {
-        free(bytes);
-        free(edited);
         return;
     }
     uint64_t hash = m2World_Hash(pool->world);
-    CHECK(m2World_Restore(pool->world, bytes, size) == m2_success &&
+    CopyImage(pool->world, image, false);
+    int64_t size = PackImage(pool->world, image, &packed);
+    CHECK(size > 0 && m2World_Restore(pool->world, packed, size) == m2_success &&
               m2World_Hash(pool->world) == hash,
           "a spent pool round-trips");
-    uint8_t* block = edited + OLD_HEADER_BYTES;
-    size = OldSnapshotSize(pool->world);
-    WriteOldSnapshot(pool->world, bytes);
-    CHECK(m2World_Restore(pool->world, bytes, size) == m2_success &&
-              m2World_Hash(pool->world) == hash,
-          "in the form of 1.9 too");
+    free(packed);
 
-    memcpy(edited, bytes, (size_t)size);
-    PutI32(OldField(pool->world, block, pool->retired), 0, pool->capacity - 1);
-    CHECK(m2World_Restore(pool->world, edited, size) == m2_errorFormat,
+    PutI32(ImageField(pool->world, image, pool->retired), 0, pool->capacity - 1);
+    size = PackImage(pool->world, image, &packed);
+    CHECK(size > 0 && m2World_Restore(pool->world, packed, size) == m2_errorFormat,
           "a snapshot that hides a retired slot is refused");
+    free(packed);
 
-    memcpy(edited, bytes, (size_t)size);
-    int32_t head = GetI32(OldField(pool->world, block, freeHead), 0);
-    PutI32(OldField(pool->world, block, freeQueue), head, 0);
-    PutI32(OldField(pool->world, block, freeCount), 0, 1);
-    PutI32(OldField(pool->world, block, pool->retired), 0, pool->capacity - 1);
-    CHECK(m2World_Restore(pool->world, edited, size) == m2_errorFormat,
+    int32_t head = GetI32(ImageField(pool->world, image, freeHead), 0);
+    PutI32(ImageField(pool->world, image, freeQueue), head, 0);
+    PutI32(ImageField(pool->world, image, freeCount), 0, 1);
+    size = PackImage(pool->world, image, &packed);
+    CHECK(size > 0 && m2World_Restore(pool->world, packed, size) == m2_errorFormat,
           "a snapshot whose ring hands out a retired slot is refused");
     CHECK(m2World_Hash(pool->world) == hash, "and neither changes the world");
-    free(bytes);
-    free(edited);
+    free(packed);
+    free(image);
 }
 
 static m2World* SpentWorld(int32_t bodies, int32_t shapes, int32_t joints, int32_t particles,
@@ -3034,13 +2970,12 @@ static void TestJournalRecordRoom(void)
     CHECK(!m2ReplayTailFits(&cursor, -1, 8, &tail), "a negative count never fits");
 }
 
-// A snapshot of a world with the given particle radius holding one spring
-// and elastic fill, with the offset of its state block.
+// A world with the given particle radius holding one spring and elastic
+// fill, and its state image.
 typedef struct LinkScene
 {
     m2World* world;
-    uint8_t* bytes;
-    int64_t size;
+    uint8_t* image;
 } LinkScene;
 
 static LinkScene MakeLinkScene(float radius)
@@ -3057,17 +2992,16 @@ static LinkScene MakeLinkScene(float radius)
     CHECK(scene.world->particles.particleSpringCount > 0 &&
               scene.world->particles.particleTriadCount > 0,
           "with springs and triads");
-    scene.size = OldSnapshotSize(scene.world);
-    scene.bytes = (uint8_t*)malloc((size_t)scene.size);
-    CHECK(scene.bytes != NULL, "the world snapshots");
-    WriteOldSnapshot(scene.world, scene.bytes);
+    scene.image = (uint8_t*)malloc((size_t)ImageSize(scene.world));
+    CHECK(scene.image != NULL, "a state image");
+    CopyImage(scene.world, scene.image, false);
     return scene;
 }
 
-// Where the incoming copy of a field sits in the scene's snapshot.
+// Where the scene's image holds a field.
 static uint8_t* LinkField(const LinkScene* scene, const void* field)
 {
-    return OldField(scene->world, scene->bytes + OLD_HEADER_BYTES, field);
+    return ImageField(scene->world, scene->image, field);
 }
 
 // A restored particle 1e98 m from its spring and triad partners: the
@@ -3083,13 +3017,14 @@ static void TestDistantLinkEndStaysFinite(void)
     memcpy(&at, positions + (size_t)distant * sizeof(m2Pos2), sizeof(at));
     at.x = -1.0e98;
     memcpy(positions + (size_t)distant * sizeof(m2Pos2), &at, sizeof(at));
-    CHECK(Restore(world, scene.bytes, scene.size), "a particle at any finite position restores");
+    CHECK(RestoreInto(world, world, scene.image) == m2_success,
+          "a particle at any finite position restores");
     for (int32_t i = 0; i < 4; ++i)
     {
         Step(world, 1.0f / 60.0f, 4);
     }
     CHECK(m2World_Validate(world), "its springs and triads step it on finite");
-    free(scene.bytes);
+    free(scene.image);
     m2DestroyWorld(world);
 }
 
@@ -3105,24 +3040,23 @@ static void TestLinkShapesInRange(void)
     memcpy(&rest, rests, sizeof(rest));
     float huge = 1.0e30f;
     memcpy(rests, &huge, sizeof(huge));
-    CHECK(m2World_Restore(world, scene.bytes, scene.size) == m2_errorFormat,
+    CHECK(RestoreInto(world, world, scene.image) == m2_errorFormat,
           "a spring longer than a particle diameter is refused");
     float zero = 0.0f;
     memcpy(rests, &zero, sizeof(zero));
-    CHECK(m2World_Restore(world, scene.bytes, scene.size) == m2_errorFormat,
-          "and so is one of no length");
+    CHECK(RestoreInto(world, world, scene.image) == m2_errorFormat, "and so is one of no length");
     memcpy(rests, &rest, sizeof(rest));
     uint8_t* corners = LinkField(&scene, &world->particles.particleTriadPB);
     float corner;
     memcpy(&corner, corners + sizeof(float), sizeof(corner));
     memcpy(corners + sizeof(float), &huge, sizeof(huge));
-    CHECK(m2World_Restore(world, scene.bytes, scene.size) == m2_errorFormat,
+    CHECK(RestoreInto(world, world, scene.image) == m2_errorFormat,
           "a triad corner past one stride is refused");
     memcpy(corners + sizeof(float), &corner, sizeof(corner));
     CHECK(m2World_Hash(world) == hash && m2World_GetCounters(world).misuseCount == 0,
           "and the refusals change nothing, counting no misuse");
-    CHECK(Restore(world, scene.bytes, scene.size), "the snapshot as written restores");
-    free(scene.bytes);
+    CHECK(RestoreInto(world, world, scene.image) == m2_success, "the snapshot as written restores");
+    free(scene.image);
     m2DestroyWorld(world);
 }
 
@@ -3138,7 +3072,7 @@ static void TestRestoreKeepsTheParticleRadius(void)
     def.particleRadius = 0.05f;
     m2World* narrower = NewWorld(&def);
     uint64_t hash = m2World_Hash(narrower);
-    CHECK(m2World_Restore(narrower, scene.bytes, scene.size) == m2_errorFormat,
+    CHECK(RestoreInto(narrower, scene.world, scene.image) == m2_errorFormat,
           "a snapshot from a world of another particle radius is refused");
     def.particleRadius = 0.1f;
     m2World* same = NewWorld(&def);
@@ -3151,11 +3085,12 @@ static void TestRestoreKeepsTheParticleRadius(void)
     free(empty);
     CHECK(m2World_Hash(narrower) == hash && m2World_GetCounters(narrower).misuseCount == 0,
           "changing nothing and counting no misuse");
-    CHECK(Restore(same, scene.bytes, scene.size) && m2World_Hash(same) == m2World_Hash(scene.world),
+    CHECK(RestoreInto(same, scene.world, scene.image) == m2_success &&
+              m2World_Hash(same) == m2World_Hash(scene.world),
           "and restores into a world of its own radius");
     m2DestroyWorld(same);
     m2DestroyWorld(narrower);
-    free(scene.bytes);
+    free(scene.image);
     m2DestroyWorld(scene.world);
 }
 
@@ -3255,12 +3190,6 @@ static void TestFailedSnapshotClearsItsBuffer(void)
 
 // --- Size by content --------------------------------------------------------
 
-enum
-{
-    COUNTS_AT = OLD_HEADER_BYTES + 8, // behind the snapshot's own size
-    NEW_HEADER_BYTES = COUNTS_AT + 4 * M2_STATE_EXTENTS + 4
-};
-
 // Every count in the header is held to its pool and to the cursors behind
 // it before an array is read by it, and so is the size: a snapshot with
 // any of them changed is refused, whatever room the buffer has.
@@ -3297,13 +3226,13 @@ static void TestHeaderCounts(void)
     for (int32_t k = 0; k < 2; ++k)
     {
         // The size's two words, and the padding behind the counts.
-        PutI32(bytes + OLD_HEADER_BYTES, k, GetI32(bytes + OLD_HEADER_BYTES, k) + 1);
+        PutI32(bytes + SIZE_AT, k, GetI32(bytes + SIZE_AT, k) + 1);
         ExpectBytesRefused(&scene, bytes, most, "a size its counts do not give is refused");
-        PutI32(bytes + OLD_HEADER_BYTES, k, GetI32(bytes + OLD_HEADER_BYTES, k) - 1);
+        PutI32(bytes + SIZE_AT, k, GetI32(bytes + SIZE_AT, k) - 1);
     }
-    PutI32(bytes + NEW_HEADER_BYTES - 4, 0, 1);
+    PutI32(bytes + HEADER_BYTES - 4, 0, 1);
     ExpectBytesRefused(&scene, bytes, most, "a header padded with more than 0 is refused");
-    PutI32(bytes + NEW_HEADER_BYTES - 4, 0, 0);
+    PutI32(bytes + HEADER_BYTES - 4, 0, 0);
 
     // Each length short of the whole, in a buffer that ends there, so a
     // read past it is a sanitizer's finding.
@@ -3328,61 +3257,13 @@ static void TestHeaderCounts(void)
     uint64_t later = m2World_Hash(w);
     memset(bytes + size, 0xA5, (size_t)(most - size));
     CHECK(Restore(w, bytes, most) && m2World_Hash(w) == hash,
-          "and so does the whole buffer, whatever lies behind them, as a program of 1.9 hands it");
+          "and so does the whole buffer, whatever lies behind them");
     for (int32_t i = 0; i < 30; ++i)
     {
         Step(w, 1.0f / 60.0f, 4);
     }
     CHECK(m2World_Hash(w) == later, "and the world steps on to the same bits");
     free(bytes);
-    FreeScene(&scene);
-}
-
-// A snapshot of 1.9 has one size, and its trees' headers their capacity.
-static void TreeCapacityLies(const Scene* scene, uint8_t* block)
-{
-    PutI32(At(scene, block, &scene->world->broadphase.trees[0].nodesUsed), 0,
-           scene->world->broadphase.treeNodeCapacity - 1);
-}
-
-// The form of 1.9 as the tests write it is that of 1.9.0: the bytes of this
-// scene behind the ABI version hash to what 1.9.0's own did, and the world
-// goes on from them to the hash 1.9.0 reached.
-static void TestOldFormIsThatOf1_9(void)
-{
-    const uint64_t bytesOf1_9 = 0xd676f045861d4d78ull;
-    const uint64_t stateOf1_9 = 0x8ea7851128a64bb2ull;
-    Scene scene = MakeScene();
-    m2World* w = scene.world;
-    CHECK(m2Hash64(M2_HASH_INIT, scene.valid + 8, scene.size - 8) == bytesOf1_9,
-          "the bytes are those 1.9.0 wrote");
-    Step(w, 1.0f / 60.0f, 4);
-    CHECK(Restore(w, scene.valid, scene.size), "they restore");
-    for (int32_t i = 0; i < 60; ++i)
-    {
-        Step(w, 1.0f / 60.0f, 4);
-    }
-    CHECK(m2World_Hash(w) == stateOf1_9, "and the world steps on to the bits of 1.9.0");
-    FreeScene(&scene);
-}
-
-static void TestOldSnapshotSize(void)
-{
-    Scene scene = MakeScene();
-    uint8_t* longer = (uint8_t*)malloc((size_t)scene.size + 1);
-    CHECK(longer != NULL, "a longer buffer");
-    if (longer != NULL)
-    {
-        memcpy(longer, scene.valid, (size_t)scene.size);
-        longer[scene.size] = 0;
-        ExpectBytesRefused(&scene, longer, scene.size + 1,
-                           "a snapshot of 1.9 longer than its size is refused");
-        ExpectBytesRefused(&scene, longer, scene.size - 1,
-                           "a snapshot of 1.9 shorter than its size is refused");
-        CHECK(Restore(scene.world, longer, scene.size), "and at its size it restores");
-    }
-    free(longer);
-    ExpectRefused(&scene, TreeCapacityLies, "a tree of 1.9 of another capacity is refused");
     FreeScene(&scene);
 }
 
@@ -3433,7 +3314,7 @@ static m2World* RoomyWorld(void)
 
 // A rollback from a fuller world leaves nothing of it behind: the world
 // goes on as one that never held more, by its ids, its hash and the bytes
-// of its next snapshot, in both forms.
+// of its next snapshot.
 static void TestRollbackFromAFullerWorld(void)
 {
     enum
@@ -3453,56 +3334,48 @@ static void TestRollbackFromAFullerWorld(void)
     }
     int64_t most = m2World_GetSnapshotSize(world);
     int64_t small = SnapshotBytes(world);
-    int64_t oldSize = OldSnapshotSize(world);
     uint8_t* saved = (uint8_t*)malloc((size_t)most);
-    uint8_t* old = (uint8_t*)malloc((size_t)oldSize);
     uint8_t* a = (uint8_t*)malloc((size_t)most);
     uint8_t* b = (uint8_t*)malloc((size_t)most);
-    CHECK(saved != NULL && old != NULL && a != NULL && b != NULL, "the buffers");
+    CHECK(saved != NULL && a != NULL && b != NULL, "the buffers");
     CHECK(Snapshot(world, saved, most) == most, "the small state snapshots");
-    WriteOldSnapshot(world, old);
 
-    for (int32_t form = 0; form < 2; ++form)
+    m2BodyId more[MANY];
+    Populate(world, MANY, more);
+    for (int32_t i = 0; i < MANY; i += 7)
     {
-        m2BodyId more[MANY];
-        Populate(world, MANY, more);
-        for (int32_t i = 0; i < MANY; i += 7)
-        {
-            CHECK(m2DestroyBody(world, more[i]) == m2_success, "some go again");
-        }
-        for (int32_t i = 0; i < 20; ++i)
-        {
-            Step(world, 1.0f / 60.0f, 4);
-        }
-        CHECK(SnapshotBytes(world) > 2 * small, "more in the world is more in its snapshot");
-        CHECK(form == 0 ? Restore(world, saved, most) : Restore(world, old, oldSize),
-              "the world rolls back");
-        CHECK(SnapshotBytes(world) == small && Snapshot(world, a, most) == most &&
-                  memcmp(a, saved, (size_t)most) == 0,
-              "to a snapshot of the same bytes");
-
-        m2World* fresh = RoomyWorld();
-        CHECK(Restore(fresh, saved, small), "a world that never held more takes the snapshot");
-        m2BodyId next[2][MANY];
-        Populate(world, MANY, next[0]);
-        Populate(fresh, MANY, next[1]);
-        CHECK(memcmp(next[0], next[1], sizeof(next[0])) == 0, "both hand out the same ids");
-        CHECK(next[0][0].index1 == bodies[5].index1 + 1u,
-              "the places never used first, then the freed ones");
-        for (int32_t i = 0; i < 20; ++i)
-        {
-            Step(world, 1.0f / 60.0f, 4);
-            Step(fresh, 1.0f / 60.0f, 4);
-        }
-        CHECK(m2World_Hash(world) == m2World_Hash(fresh), "and step on to the same bits");
-        CHECK(Snapshot(world, a, most) == most && Snapshot(fresh, b, most) == most &&
-                  memcmp(a, b, (size_t)most) == 0,
-              "and to the same snapshot");
-        CHECK(m2World_Validate(world) && Restore(world, saved, most), "back for the other form");
-        m2DestroyWorld(fresh);
+        CHECK(m2DestroyBody(world, more[i]) == m2_success, "some go again");
     }
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(SnapshotBytes(world) > 2 * small, "more in the world is more in its snapshot");
+    CHECK(Restore(world, saved, most), "the world rolls back");
+    CHECK(SnapshotBytes(world) == small && Snapshot(world, a, most) == most &&
+              memcmp(a, saved, (size_t)most) == 0,
+          "to a snapshot of the same bytes");
+
+    m2World* fresh = RoomyWorld();
+    CHECK(Restore(fresh, saved, small), "a world that never held more takes the snapshot");
+    m2BodyId next[2][MANY];
+    Populate(world, MANY, next[0]);
+    Populate(fresh, MANY, next[1]);
+    CHECK(memcmp(next[0], next[1], sizeof(next[0])) == 0, "both hand out the same ids");
+    CHECK(next[0][0].index1 == bodies[5].index1 + 1u,
+          "the places never used first, then the freed ones");
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        Step(fresh, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_Hash(world) == m2World_Hash(fresh), "and step on to the same bits");
+    CHECK(Snapshot(world, a, most) == most && Snapshot(fresh, b, most) == most &&
+              memcmp(a, b, (size_t)most) == 0,
+          "and to the same snapshot");
+    CHECK(m2World_Validate(world), "a valid world");
+    m2DestroyWorld(fresh);
     free(saved);
-    free(old);
     free(a);
     free(b);
     m2DestroyWorld(world);
@@ -3694,11 +3567,8 @@ int main(void)
     TestRestoreKeepsTheParticleRadius();
     TestDropCountsStopAtInt32Max();
     TestFailedSnapshotClearsItsBuffer();
-    TestDeadRowsAreIgnored();
     TestDeadSlotsAreNeverRead();
     TestHeaderCounts();
-    TestOldFormIsThatOf1_9();
-    TestOldSnapshotSize();
     TestRollbackFromAFullerWorld();
     TestSizeGoesByContent();
     if (s_failures > 0)

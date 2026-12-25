@@ -506,9 +506,8 @@ extern "C"
     /// bodies, id pools and the step count included, returns to the
     /// snapshot's instant, bit for bit, and the event streams clear. End
     /// events a destroy or a disable queued for the next step are state:
-    /// the snapshot carries them, and the next step delivers them. The
-    /// minor version that wrote a snapshot reads it (M2_ABI_VERSION), and
-    /// this one reads those of 1.9 too.
+    /// the snapshot carries them, and the next step delivers them. Only
+    /// the minor version that wrote a snapshot reads it (M2_ABI_VERSION).
     /// The buffer is checked before any byte lands: a header from another
     /// minor version, build or world shape, an index or count out of range,
     /// flags that are not flags and non-finite state are refused, and the

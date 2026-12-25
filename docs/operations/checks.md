@@ -48,7 +48,7 @@ A failing test is never rerun to pass. One that fails without a fault in the cha
 
 Every fuzz target (`test/fuzz_<area>.c`) checks promises that must hold for any input, and crashes when one breaks:
 
-- `fuzz_snapshot` restores hostile snapshot bytes, raw or as edits to a valid snapshot of a fuzz scene, in today's form or that of 1.9. A refused snapshot changes nothing and counts no misuse; an accepted one validates, snapshots back to the same bytes and steps.
+- `fuzz_snapshot` restores hostile snapshot bytes, raw or as edits to a valid snapshot of a fuzz scene. A refused snapshot changes nothing and counts no misuse; an accepted one validates, snapshots back to the same bytes and steps.
 - `fuzz_journal` replays hostile tapes the same two ways. A refused tape changes nothing and counts no misuse; an accepted one leaves a world that validates and steps.
 - `fuzz_geometry` feeds points to `m2MakePolygon`, `m2ComputeHull` and `m2DecomposeOutline`. Every accepted polygon makes a shape, and an accepted outline gives at least one piece, with pieces that never cover more than its area.
 - `fuzz_walk` drives the seeded API walk from its input, with every promise of the walk: replay, rollback and the threaded twin. Once the input's bytes run out, the walk draws from a seed hashed from the input, so every input is a distinct full walk.
