@@ -31,7 +31,7 @@ free(frame);
 
 A snapshot takes as many bytes as the world has in it: ten boxes take about 6 KB, in a world with room for 16 as in one with room for 4096. An object that is gone leaves about ten bytes in it until its place is used again, since the ids handed out next depend on them. `m2World_GetSnapshotSize` is the most a snapshot of the world can take. It is fixed for the world's life, so one buffer per frame of history can be allocated up front; to store or send a snapshot, keep the bytes `m2World_Snapshot` wrote and no more. It zeroes the rest of the capacity it is given, up to `m2World_GetSnapshotSize` at most, so a buffer sent whole carries nothing else, and a host that names a capacity near the snapshot's size spares that work. `m2World_Restore` takes either length, and reads nothing past the snapshot itself.
 
-`m2World_Snapshot` with a buffer that is too small returns `m2_errorCapacity` and the size it needs now. A snapshot that fails leaves the buffer zeroed over its capacity, so an earlier snapshot in it is never taken for the new one.
+`m2World_Snapshot` with a buffer that is too small returns `m2_errorCapacity` and the size it needs now; a null buffer with capacity 0 asks for that size. A snapshot that fails leaves the buffer zeroed over its capacity, so an earlier snapshot in it is never taken for the new one.
 
 ## The journal
 

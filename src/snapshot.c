@@ -134,7 +134,8 @@ static void ClearSnapshotBuffer(void* buffer, int64_t capacity)
 static M2_NOINLINE m2Result WorldSnapshotWorker(const m2World* world, void* buffer,
                                                 int64_t capacity, int64_t* bytesOut)
 {
-    if (bytesOut == NULL || world == NULL || buffer == NULL || capacity < 0)
+    // No buffer of no capacity measures, as a list call does.
+    if (bytesOut == NULL || world == NULL || capacity < 0 || (buffer == NULL && capacity > 0))
     {
         ClearSnapshotBuffer(buffer, capacity);
         if (bytesOut != NULL)
@@ -148,7 +149,7 @@ static M2_NOINLINE m2Result WorldSnapshotWorker(const m2World* world, void* buff
     memset(&header, 0, sizeof(header));
     m2StateCount(world, &header.counts);
     int64_t size = (int64_t)(sizeof(header) + m2StateBytes(world, &header.counts));
-    if (capacity < size)
+    if (buffer == NULL || capacity < size)
     {
         ClearSnapshotBuffer(buffer, capacity);
         *bytesOut = size; // the size a buffer must have
@@ -278,8 +279,11 @@ static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffe
     {
         return m2_errorFormat;
     }
+    // The adjacency lists are derived: emptied while the world still says
+    // which slots they use, and linked again from the joints that landed.
+    m2ClearJointEdges(world);
     m2StateLoad(world, &block);
-    m2RebuildJointEdges(world);
+    m2LinkJoints(world);
 
     // Restores are first-class journal citizens: the tape carries the
     // snapshot itself, so rollback-heavy sessions replay bit-exactly.

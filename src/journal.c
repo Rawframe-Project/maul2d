@@ -157,13 +157,11 @@ int64_t m2World_GetJournalBaseSize(const m2World* world)
     return result;
 }
 
-// What a snapshot of the world takes now: a snapshot into no room says it
-// and writes nothing.
+// What a snapshot of the world takes now.
 static int64_t SnapshotBytesNow(const m2World* world)
 {
-    uint8_t none = 0;
     int64_t size = 0;
-    m2Result result = m2World_Snapshot(world, &none, 0, &size);
+    m2Result result = m2World_Snapshot(world, NULL, 0, &size);
     M2_ASSERT(result == m2_errorCapacity && size > 0);
     (void)result;
     return size;

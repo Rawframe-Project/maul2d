@@ -485,11 +485,14 @@ extern "C"
     /// @param bufferOut  Receives the snapshot, and zeros behind it up to
     ///                   the capacity or m2World_GetSnapshotSize, whichever
     ///                   is less; zeros over the whole capacity on failure.
-    /// @param capacity   The length of bufferOut, in bytes, not below 0.
+    /// @param capacity   The length of bufferOut, in bytes, not below 0. A
+    ///                   null bufferOut with capacity 0 measures: it returns
+    ///                   m2_errorCapacity and the size needed, and counts no
+    ///                   misuse.
     /// @param bytesOut   Receives the bytes written; with m2_errorCapacity,
     ///                   the size needed; 0 on any other failure.
-    /// @return m2_success; m2_errorInvalid for a null argument or a negative
-    ///         capacity;
+    /// @return m2_success; m2_errorInvalid for a null world or bytesOut, a
+    ///         null bufferOut with a capacity above 0 or a negative capacity;
     ///         m2_errorCapacity when capacity is below what the snapshot
     ///         takes now, which m2World_GetSnapshotSize never is.
     /// @par Thread safety

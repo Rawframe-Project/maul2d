@@ -263,13 +263,11 @@ static inline int64_t Snapshot(const m2World* world, void* buffer, int64_t capac
     return m2World_Snapshot(world, buffer, capacity, &bytes) == m2_success ? capacity : 0;
 }
 
-// The bytes a snapshot of the world takes now: what a snapshot into no room
-// at all asks for.
+// The bytes a snapshot of the world takes now, or 0 on a failure.
 static inline int64_t SnapshotBytes(const m2World* world)
 {
-    uint8_t none = 0;
     int64_t bytes = 0;
-    return m2World_Snapshot(world, &none, 0, &bytes) == m2_errorCapacity ? bytes : 0;
+    return m2World_Snapshot(world, NULL, 0, &bytes) == m2_errorCapacity ? bytes : 0;
 }
 
 // Where the first record of a tape started now will lie: behind the tape's
