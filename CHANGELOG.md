@@ -7,15 +7,23 @@ the project uses [Semantic Versioning](https://semver.org/). From
 fixes, and there is no 2.0.0. A release that changes results is a
 minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
-across minor versions.
+across minor versions, unless an entry says otherwise.
 
 ## [1.10.0](https://github.com/Rawframe-Project/maul2d/compare/v1.9.0...v1.10.0) (2026-12-25)
 
+This release sizes a snapshot by what is in the world instead of by its capacities. The simulation steps to the same bits as 1.9.0. Two golden lines move, both of format bytes: `ROLLBACK_SNAPSHOT`, and `JOURNAL_TAPE`, because a tape embeds a snapshot. `M2_SNAPSHOT_VERSION` goes from 11 to 12; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. **Snapshots written by 1.9 are still read**, and the world goes on from them to the same bits. Tapes written by 1.9 are refused with `m2_errorVersion`, as in every minor release.
 
-### Added
+### Changed
 
-* **snapshot:** measure a snapshot with no buffer ([#452](https://github.com/Rawframe-Project/maul2d/issues/452)) ([9cdaca2](https://github.com/Rawframe-Project/maul2d/commit/9cdaca20fdf2ee2d975e1094c5e16f1d7a392a5b))
-* **snapshot:** size a snapshot by what is in the world ([#450](https://github.com/Rawframe-Project/maul2d/issues/450)) ([f090781](https://github.com/Rawframe-Project/maul2d/commit/f09078106398914ff106ea5107f26d305c157935))
+- **Snapshot size:** a snapshot holds the live objects, the lists up to their count and the tree nodes in use, not the room beside them ([#449](https://github.com/Rawframe-Project/maul2d/issues/449), [#450](https://github.com/Rawframe-Project/maul2d/pull/450)).
+  - In a world with room for 4,096 bodies and shapes, 11 boxes take 5.7 KB instead of 7.5 MB, and 4,096 boxes take 3.3 MB. An object that is gone leaves about ten bytes until its slot is used again.
+  - `m2World_GetSnapshotSize` stays fixed for the world's life and is now the most a snapshot takes. **Store or send the bytes `m2World_Snapshot` returns in `bytesOut`**, not that many.
+  - `m2World_Snapshot` takes any buffer the snapshot fits in and zeroes the rest of it, up to `m2World_GetSnapshotSize`. `m2World_StartJournal` likewise needs only the room the tape's header and the snapshot take now.
+  - A null buffer with capacity 0 asks for the size a snapshot takes now: `m2World_Snapshot` returns `m2_errorCapacity` with it and counts no misuse ([#452](https://github.com/Rawframe-Project/maul2d/pull/452)). It was refused as `m2_errorInvalid`.
+  - `m2World_Restore` takes a buffer longer than the snapshot and does not read the rest, so a program that stores and restores `m2World_GetSnapshotSize` bytes goes on working.
+  - A restore is faster: 33 µs instead of 345 µs for the 11 boxes, and 746 µs instead of 876 µs for the 4,096 (x64 with AVX2, one thread).
+  - Writing the 11 boxes takes 1.1 µs instead of 92 µs into a buffer near the snapshot's size. Into a buffer of `m2World_GetSnapshotSize` bytes it takes 100 µs, since the rest is zeroed. Writing a world where every other body is gone got slower, 141 µs instead of 91 µs.
+  - A world takes four bytes more for every slot of its bodies, shapes, chains, joints, particles and water volumes.
 
 ## [1.9.0](https://github.com/Rawframe-Project/maul2d/compare/v1.8.2...v1.9.0) (2026-12-25)
 
