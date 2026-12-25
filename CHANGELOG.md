@@ -9,6 +9,13 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions.
 
+## [1.9.0](https://github.com/Rawframe-Project/maul2d/compare/v1.8.2...v1.9.0) (2026-12-25)
+
+
+### Added
+
+* **api:** a steady force lets a resting body sleep ([#447](https://github.com/Rawframe-Project/maul2d/issues/447)) ([d808c8d](https://github.com/Rawframe-Project/maul2d/commit/d808c8df11637e41a0be62e818a329d500f5754a))
+
 ## [1.8.2](https://github.com/Rawframe-Project/maul2d/compare/v1.8.1...v1.8.2) (2026-12-22)
 
 This release makes the step cheaper, above all in worlds with many revolute joints. The simulation steps to the same bits as 1.8.1, no golden line moves, and snapshots and tapes written by 1.8.0 and 1.8.1 are read as before.
