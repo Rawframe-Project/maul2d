@@ -444,8 +444,139 @@ static void TestKinematicBelowItsThreshold(void)
     CHECK(!BeltWakesRider(0.3f), "a belt below its threshold lets it sleep");
 }
 
+// A sleeping crate under m2Body_ApplyForceKeepAsleep: nothing changes, not
+// even the tape, what m2Body_ApplyForce refuses counts, and no push is
+// left for the step that follows a wake.
+static void CheckPushOnSleeper(m2World* world, m2BodyId floor, m2BodyId crate)
+{
+    enum
+    {
+        CAPACITY = 1 << 20
+    };
+    uint8_t* tape = malloc(CAPACITY);
+    CHECK(tape != NULL && StartJournal(world, tape, CAPACITY), "an empty tape starts");
+    int64_t empty = StopJournal(world);
+    CHECK(StartJournal(world, tape, CAPACITY), "a second tape starts");
+    uint64_t hash = m2World_Hash(world);
+    uint64_t misuse = m2World_GetCounters(world).misuseCount;
+    m2Body_ApplyForceKeepAsleep(world, crate, (m2Vec2){500.0f, 0.0f});
+    CHECK(m2World_Hash(world) == hash && !m2Body_IsAwake(world, crate),
+          "a push leaves a sleeper as it was");
+    CHECK(m2World_GetCounters(world).misuseCount == misuse, "and is no misuse");
+    m2Body_ApplyForceKeepAsleep(world, crate, (m2Vec2){NAN, 0.0f});
+    m2Body_ApplyForceKeepAsleep(world, floor, (m2Vec2){1.0f, 0.0f});
+    m2Body_ApplyForceKeepAsleep(world, (m2BodyId){0}, (m2Vec2){1.0f, 0.0f});
+    CHECK(m2World_GetCounters(world).misuseCount == misuse + 3,
+          "a bad force, a static body and a null id each count one");
+    CHECK(empty > 0 && StopJournal(world) == empty, "none of it is on the tape");
+    free(tape);
+
+    m2Body_SetAwake(world, crate, true);
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(fabsf(m2Body_GetLinearVelocity(world, crate).x) < 0.001f,
+          "a woken crate has no push waiting for it");
+}
+
+// A crate that friction holds against a steady push falls asleep under
+// m2Body_ApplyForceKeepAsleep and never under m2Body_ApplyForce, and until
+// then both give it the same bits.
+static void TestSteadyPushLetsABodySleep(void)
+{
+    enum
+    {
+        CAPACITY = 1 << 20
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    m2World* worlds[2] = {NewWorld(&def), NewWorld(&def)};
+    m2BodyId floors[2];
+    m2BodyId crates[2];
+    for (int32_t w = 0; w < 2; ++w)
+    {
+        floors[w] = AddSlab(worlds[w], -0.5);
+        crates[w] = AddBox(worlds[w], 0.0, 0.5);
+    }
+    uint8_t* tape = malloc(CAPACITY);
+    CHECK(tape != NULL && StartJournal(worlds[0], tape, CAPACITY), "the tape starts");
+    m2Vec2 push = {2.0f, 0.0f}; // friction holds up to about 6 N
+    int32_t awake = 0;
+    bool same = true;
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        bool moves = m2Body_IsAwake(worlds[0], crates[0]);
+        m2Body_ApplyForceKeepAsleep(worlds[0], crates[0], push);
+        m2Body_ApplyForce(worlds[1], crates[1], push);
+        Step(worlds[0], 1.0f / 60.0f, 4);
+        Step(worlds[1], 1.0f / 60.0f, 4);
+        if (moves)
+        {
+            m2Transform a = m2Body_GetTransform(worlds[0], crates[0]);
+            m2Transform b = m2Body_GetTransform(worlds[1], crates[1]);
+            same = same && memcmp(&a, &b, sizeof(a)) == 0;
+            awake += 1;
+        }
+    }
+    CHECK(awake >= 30 && same, "both pushes move an awake crate to the same bits");
+    CHECK(!m2Body_IsAwake(worlds[0], crates[0]), "the crate sleeps in the push");
+    CHECK(m2Body_IsAwake(worlds[1], crates[1]), "m2Body_ApplyForce keeps it awake");
+    int64_t bytes = StopJournal(worlds[0]);
+    m2World* replayed = NewWorld(&def);
+    CHECK(bytes > 0 && ReplayJournal(replayed, tape, bytes), "the tape replays");
+    CHECK(m2World_Hash(replayed) == m2World_Hash(worlds[0]), "onto the same bits");
+    free(tape);
+
+    CheckPushOnSleeper(worlds[0], floors[0], crates[0]);
+    m2Body_ApplyForceKeepAsleep(worlds[0], crates[0], (m2Vec2){500.0f, 0.0f});
+    Step(worlds[0], 1.0f / 60.0f, 4);
+    CHECK(m2Body_GetLinearVelocity(worlds[0], crates[0]).x > 1.0f, "awake, it takes the push");
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+    m2DestroyWorld(replayed);
+}
+
+// A tape that gives a sleeping body such a push is refused: no world
+// writes that record.
+static void TestPushOnSleeperIsRefusedInATape(void)
+{
+    enum
+    {
+        CAPACITY = 1 << 20
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 8;
+    m2World* world = NewWorld(&def);
+    m2BodyId asleep = AddBox(world, 0.0, 0.0);
+    m2BodyId awake = AddBox(world, 5.0, 0.0);
+    m2Body_SetAwake(world, asleep, false);
+    uint8_t* tape = malloc(CAPACITY);
+    CHECK(tape != NULL && StartJournal(world, tape, CAPACITY), "the tape starts");
+    struct
+    {
+        m2BodyId body;
+        m2Vec2 force;
+    } record = {awake, {123.25f, -7.5f}};
+    m2Body_ApplyForceKeepAsleep(world, awake, record.force);
+    int64_t bytes = StopJournal(world);
+    int64_t at = bytes - (int64_t)sizeof(record);
+    CHECK(at > 0 && memcmp(tape + at, &record, sizeof(record)) == 0, "the tape ends in the push");
+    m2World* twin = NewWorld(&def);
+    CHECK(ReplayJournal(twin, tape, bytes) && m2World_Hash(twin) == m2World_Hash(world),
+          "as recorded it replays");
+    memcpy(tape + at, &asleep, sizeof(asleep));
+    CHECK(m2World_ReplayJournal(twin, tape, bytes) == m2_errorFormat,
+          "on the sleeper it is refused");
+    CHECK(m2World_Hash(twin) == m2World_Hash(world), "and changes nothing");
+    free(tape);
+    m2DestroyWorld(world);
+    m2DestroyWorld(twin);
+}
+
 int main(void)
 {
+    TestPushOnSleeperIsRefusedInATape();
+    TestSteadyPushLetsABodySleep();
     TestSleepThreshold();
     TestKinematicBelowItsThreshold();
     TestThresholdOnASleepingBody();

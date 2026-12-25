@@ -90,6 +90,7 @@ enum
     m2_opSetWind = 64,
     m2_opWaterUserData = 65,
     m2_opShapeMaterialId = 66,
+    m2_opApplyForceKeepAsleep = 67,
     m2_opCount
 };
 

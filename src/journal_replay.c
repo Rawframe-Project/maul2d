@@ -69,6 +69,18 @@ M2_NODISCARD static bool ApplyApplyForceCenter(m2ReplayCursor* r, const m2OpPayl
     return true;
 }
 
+M2_NODISCARD static bool ApplyApplyForceKeepAsleep(m2ReplayCursor* r, const m2OpPayload* p)
+{
+    // On a sleeping body the call does nothing and records nothing, so no
+    // world writes such a record.
+    if (!m2Body_IsAwake(r->world, p->bodyVec.body))
+    {
+        return false;
+    }
+    m2Body_ApplyForceKeepAsleep(r->world, p->bodyVec.body, p->bodyVec.value);
+    return true;
+}
+
 M2_NODISCARD static bool ApplyImpulseCenter(m2ReplayCursor* r, const m2OpPayload* p)
 {
     m2Body_ApplyLinearImpulse(r->world, p->bodyVec.body, p->bodyVec.value);
@@ -649,6 +661,7 @@ static const m2JournalCommand s_commands[m2_opCount] = {
     M2_COMMAND(m2_opSetWind, m2OpSetWind, ApplySetWind),
     M2_COMMAND(m2_opWaterUserData, m2OpWaterUserData, ApplyWaterUserData),
     M2_COMMAND(m2_opShapeMaterialId, m2OpShapeMaterialId, ApplyShapeMaterialId),
+    M2_COMMAND(m2_opApplyForceKeepAsleep, m2OpBodyVec, ApplyApplyForceKeepAsleep),
 };
 
 #undef M2_COMMAND
