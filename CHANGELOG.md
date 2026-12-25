@@ -9,6 +9,14 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.11.0](https://github.com/Rawframe-Project/maul2d/compare/v1.10.0...v1.11.0) (2026-12-25)
+
+
+### Added
+
+* **snapshot:** read only this version's snapshots ([#455](https://github.com/Rawframe-Project/maul2d/issues/455)) ([0f99596](https://github.com/Rawframe-Project/maul2d/commit/0f995960350c94152d7650cb7645a516279c4bb9))
+* **solver:** keep contacts over steps so that columns stand ([#457](https://github.com/Rawframe-Project/maul2d/issues/457)) ([b620e56](https://github.com/Rawframe-Project/maul2d/commit/b620e56fbd9f3fc1026f12157b1050bec35ebceb)), refs [#454](https://github.com/Rawframe-Project/maul2d/issues/454)
+
 ## [1.10.0](https://github.com/Rawframe-Project/maul2d/compare/v1.9.0...v1.10.0) (2026-12-25)
 
 This release sizes a snapshot by what is in the world instead of by its capacities. The simulation steps to the same bits as 1.9.0. Two golden lines move, both of format bytes: `ROLLBACK_SNAPSHOT`, and `JOURNAL_TAPE`, because a tape embeds a snapshot. `M2_SNAPSHOT_VERSION` goes from 11 to 12; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. **Snapshots written by 1.9 are still read**, and the world goes on from them to the same bits. Tapes written by 1.9 are refused with `m2_errorVersion`, as in every minor release.
