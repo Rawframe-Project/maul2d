@@ -2416,6 +2416,7 @@ static void SweepBodyWriters(Sweep* sw)
     M2_SWEEP_VOID(m2Body_ApplyLinearImpulse(w, b, (m2Vec2){1.0f, 0.0f}));
     M2_SWEEP_VOID(m2Body_ApplyForceAtPoint(w, b, (m2Vec2){1.0f, 0.0f}, at));
     M2_SWEEP_VOID(m2Body_ApplyForce(w, b, (m2Vec2){1.0f, 0.0f}));
+    M2_SWEEP_VOID(m2Body_ApplyForceKeepAsleep(w, b, (m2Vec2){1.0f, 0.0f}));
     M2_SWEEP_VOID(m2Body_ApplyTorque(w, b, 1.0f));
     M2_SWEEP_VOID(m2Body_ApplyAngularImpulse(w, b, 1.0f));
     M2_SWEEP_VOID(m2Body_SetLinearDamping(w, b, 0.5f));
@@ -2684,7 +2685,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     twin.control = true;
     uint64_t twinMisuse = m2World_GetCounters(twin.world).misuseCount;
     SweepWriters(&twin);
-    CHECK(twin.voidCalls == 73 && twin.statusCalls == 0,
+    CHECK(twin.voidCalls == 74 && twin.statusCalls == 0,
           "the control made every void call but the destroy");
     CHECK(m2World_GetCounters(twin.world).misuseCount == twinMisuse,
           "and the world accepted each one, counting no misuse");
@@ -2707,7 +2708,7 @@ static void TestEveryWriterRefusesInHostCode(void)
     draw.drawAabbs = true;
     draw.context = &sw;
     m2World_Draw(sw.world, &draw);
-    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 74,
+    CHECK(sw.calls > 0 && sw.statusCalls == 33 && sw.voidCalls == 75,
           "the draw swept every writer");
     CHECK(sw.busy == sw.statusCalls, "every status writer said m2_errorBusy");
     CHECK(m2World_GetCounters(sw.world).misuseCount ==

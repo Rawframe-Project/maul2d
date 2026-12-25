@@ -187,7 +187,8 @@ void m2Body_ApplyForceAtPoint(m2World* world, m2BodyId bodyId, m2Vec2 force, m2P
     m2FloatEnvLeave(env);
 }
 
-static M2_NOINLINE void BodyApplyForceWorker(m2World* world, m2BodyId bodyId, m2Vec2 force)
+static M2_NOINLINE void BodyApplyForceWorker(m2World* world, m2BodyId bodyId, m2Vec2 force,
+                                             bool wake)
 {
     if (m2CheckWriter(world) != m2_success)
     {
@@ -200,23 +201,38 @@ static M2_NOINLINE void BodyApplyForceWorker(m2World* world, m2BodyId bodyId, m2
         m2Refuse(world, m2_errorInvalid);
         return;
     }
+    if (!wake && world->bodies.asleep[index] != 0)
+    {
+        return; // no change: a no-op stays unjournaled
+    }
     if (world->recorder.journalActive != 0)
     {
         m2OpBodyVec record;
         memset(&record, 0, sizeof(record));
         record.body = bodyId;
         record.value = force;
-        m2JournalRecord(world, m2_opApplyForceCenter, &record, (int32_t)sizeof(record));
+        m2JournalRecord(world, wake ? m2_opApplyForceCenter : m2_opApplyForceKeepAsleep, &record,
+                        (int32_t)sizeof(record));
     }
     AddLoad(world, index, force, 0.0f);
-    world->bodies.asleep[index] = 0;
-    world->bodies.sleepTimes[index] = 0.0f;
+    if (wake)
+    {
+        world->bodies.asleep[index] = 0;
+        world->bodies.sleepTimes[index] = 0.0f;
+    }
 }
 
 void m2Body_ApplyForce(m2World* world, m2BodyId bodyId, m2Vec2 force)
 {
     uint64_t env = m2FloatEnvEnter();
-    BodyApplyForceWorker(world, bodyId, force);
+    BodyApplyForceWorker(world, bodyId, force, true);
+    m2FloatEnvLeave(env);
+}
+
+void m2Body_ApplyForceKeepAsleep(m2World* world, m2BodyId bodyId, m2Vec2 force)
+{
+    uint64_t env = m2FloatEnvEnter();
+    BodyApplyForceWorker(world, bodyId, force, false);
     m2FloatEnvLeave(env);
 }
 

@@ -18,7 +18,7 @@
 
 **Graph coloring.** The planning of contacts into groups whose members touch no common body, so a group solves in SIMD lanes and in parallel without changing the result.
 
-**Hibernation.** The state of a world where every dynamic body sleeps and nothing kinematic moves: a step only counts itself.
+**Hibernation.** The state of a world where every dynamic body sleeps and nothing kinematic moves: a step only counts itself and drops forces.
 
 **Host code.** Code of the program that the world calls: the task hooks, the debug draw callbacks, the allocator. It may read the world but not change it.
 

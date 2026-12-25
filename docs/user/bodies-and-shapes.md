@@ -4,7 +4,7 @@ A body has a pose and a velocity; its shapes give it collision and mass. Bodies 
 
 ## Moving bodies
 
-Impulses change the velocity at once (`m2Body_ApplyLinearImpulse`, `m2Body_ApplyLinearImpulseAtPoint`, `m2Body_ApplyAngularImpulse`). Forces (`m2Body_ApplyForce`, `m2Body_ApplyForceAtPoint`, `m2Body_ApplyTorque`) add up across calls, act during the next step and clear when it ends. Forces and impulses apply to dynamic bodies only, and velocities to kinematic and dynamic ones: a static body never moves, so a call that would move it changes nothing and counts one misuse, and a static body def with a velocity is refused.
+Impulses change the velocity at once (`m2Body_ApplyLinearImpulse`, `m2Body_ApplyLinearImpulseAtPoint`, `m2Body_ApplyAngularImpulse`). Forces (`m2Body_ApplyForce`, `m2Body_ApplyForceAtPoint`, `m2Body_ApplyTorque`) add up across calls, act during the next step and clear when it ends. A disabled body takes a force too, but the step does not move it and drops the force. Forces and impulses apply to dynamic bodies only, and velocities to kinematic and dynamic ones: a static body never moves, so a call that would move it changes nothing and counts one misuse, and a static body def with a velocity is refused.
 
 Linear and angular damping decay velocity as v / (1 + h d) per substep. Gravity scales per body. `m2Body_SetMotionLocks` holds a body still along world x, world y or in rotation, whatever pushes it; the rotation lock also makes the inertia infinite.
 
@@ -14,7 +14,7 @@ The frame helpers (`m2Body_GetWorldPoint`, `m2Body_GetLocalPoint`, the vector an
 
 ## Sleep
 
-Bodies that come to rest sleep in islands: everything connected by contacts or joints sleeps and wakes together. A body rests below 0.05 m/s and 0.12 rad/s; `sleepThreshold` in its def, or `m2Body_SetSleepThreshold`, sets another resting speed, and the spin limit scales with it. When every dynamic body sleeps and nothing kinematic moves, a step costs almost nothing and changes nothing. Everything that should wake a body does: impulses, forces, teleports, type, filter and mass changes, a gravity change, a destroyed neighbor, a broken joint, water, a conveyor that changes speed.
+Bodies that come to rest sleep in islands: everything connected by contacts or joints sleeps and wakes together. A body rests below 0.05 m/s and 0.12 rad/s; `sleepThreshold` in its def, or `m2Body_SetSleepThreshold`, sets another resting speed, and the spin limit scales with it. A push applied before each step, such as a wind, keeps its body awake for good with `m2Body_ApplyForce`; `m2Body_ApplyForceKeepAsleep` gives an awake body the same push and lets it fall asleep, and does nothing to a sleeping one, so call `m2Body_SetAwake` when the push grows enough to move it. When every dynamic body sleeps and nothing kinematic moves, a step costs almost nothing and changes nothing. Everything that should wake a body does: impulses, forces, teleports, type, filter and mass changes, a gravity change, a destroyed neighbor, a broken joint, water, a conveyor that changes speed.
 
 `m2Body_EnableSleep(world, body, false)` keeps one body awake for good, and `m2World_EnableSleep(world, false)` wakes everyone and keeps them awake.
 

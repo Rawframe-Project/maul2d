@@ -729,7 +729,14 @@ static void DoRandomOp(m2World* world)
             {
                 float fx = (float)((int32_t)Pick(9) - 4) * 3.0f;
                 float fy = (float)((int32_t)Pick(9) - 4) * 3.0f;
-                m2Body_ApplyForce(world, body, (m2Vec2){fx, fy});
+                if (fy < 0.0f)
+                {
+                    m2Body_ApplyForceKeepAsleep(world, body, (m2Vec2){fx, fy});
+                }
+                else
+                {
+                    m2Body_ApplyForce(world, body, (m2Vec2){fx, fy});
+                }
             }
         }
         else if (which == 6)

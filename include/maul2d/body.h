@@ -593,10 +593,11 @@ extern "C"
     /// Adds a force at a world point for the next step. Forces accumulate
     /// across calls, saturating at M2_FORCE_LIMIT per axis (and torque), act
     /// during the step and clear when it ends. The lever arm is clamped as
-    /// m2Body_ApplyLinearImpulseAtPoint clamps it. The body wakes. A stale
-    /// id, a body that is not dynamic, a non-finite point or a force beyond
-    /// M2_FORCE_LIMIT on either axis changes nothing and counts one misuse.
-    /// Journaled.
+    /// m2Body_ApplyLinearImpulseAtPoint clamps it. The body wakes. A disabled
+    /// body takes the call, but the step does not move it and drops the
+    /// force; that is no misuse. A stale id, a body that is not dynamic, a
+    /// non-finite point or a force beyond M2_FORCE_LIMIT on either axis
+    /// changes nothing and counts one misuse. Journaled.
     ///
     /// @param world       The world.
     /// @param bodyId      The dynamic body.
@@ -616,6 +617,23 @@ extern "C"
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time.
     M2_API void m2Body_ApplyForce(m2World* world, m2BodyId bodyId, m2Vec2 force);
+
+    /// Adds a force at the center of mass for the next step, as
+    /// m2Body_ApplyForce does, but wakes nothing and keeps nothing awake: for
+    /// a steady push applied before each step, such as a wind or a drag. An
+    /// awake body moves to the same bits as with m2Body_ApplyForce, and falls
+    /// asleep once it has rested long enough, also in a push too weak to
+    /// bring it past its sleep threshold in that time. On a sleeping body the
+    /// call does nothing, leaves nothing behind for later and is not
+    /// journaled; m2Body_SetAwake wakes a body the push should move. What
+    /// m2Body_ApplyForce refuses is refused here too, asleep or awake.
+    ///
+    /// @param world   The world.
+    /// @param bodyId  The dynamic body.
+    /// @param force   The force, N.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M2_API void m2Body_ApplyForceKeepAsleep(m2World* world, m2BodyId bodyId, m2Vec2 force);
 
     /// Adds a torque for the next step, as m2Body_ApplyForceAtPoint does.
     ///
