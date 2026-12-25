@@ -31,6 +31,10 @@
 #define M2_KEEP_TURN      0.017452406f // the sine of one degree
 #define M2_KEEP_ARMS_TURN 0.17364818f  // the sine of ten
 
+// Past every anchor and separation two shapes can give: their widths and
+// their radii come to less. A restore refuses a kept contact beyond it.
+#define M2_KEPT_REACH (8.0f * M2_LOCAL_LIMIT)
+
 M2_NODISCARD static inline bool m2IsKept(const m2KeptContact* kept)
 {
     return kept->rotationA.c != 0.0f || kept->rotationA.s != 0.0f;

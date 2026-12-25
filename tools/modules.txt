@@ -60,7 +60,7 @@ particle_solver: body dynamic_tree particle query world_internal
 platform_time: world_internal
 proxies: dynamic_tree geometry world_internal
 query: distance fpenv world_internal
-query_proxy: query
+query_proxy: math_functions query
 ray_cast: query
 rotation: core
 shape: broadphase distance fpenv island journal mass object_ids proxies world_internal

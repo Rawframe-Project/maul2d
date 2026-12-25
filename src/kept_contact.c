@@ -147,13 +147,23 @@ bool m2RenewNormal(const m2World* world, int32_t shapeA, int32_t shapeB, const m
     int32_t bodyA = world->shapes.shapeBody[shapeA];
     Drift d = MeasureDrift(world, bodyA, world->shapes.shapeBody[shapeB], kept, manifold);
     m2Vec2 normal = m2RotateVec2(world->bodies.transforms[bodyA].q, fresh->normal);
+    float separations[2];
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        separations[k] = fresh->points[k].separation - Dot(d.apart[k], normal);
+        // Only points of a crafted snapshot lie so far apart.
+        if (!(m2AbsF(separations[k]) <= M2_KEPT_REACH))
+        {
+            return false;
+        }
+    }
     m2Rot back = {kept->rotationA.c, -kept->rotationA.s};
     manifold->normal = m2RotateVec2(back, normal);
     for (int32_t k = 0; k < 2; ++k)
     {
         p[k].separation = fresh->points[k].separation;
         p[k].flags |= 1; // persisted
-        kept->separations[k] = p[k].separation - Dot(d.apart[k], normal);
+        kept->separations[k] = separations[k];
     }
     return true;
 }

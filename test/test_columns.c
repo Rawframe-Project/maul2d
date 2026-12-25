@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Contacts kept over steps (src/kept_contact.h): columns of boxes stand
-// with sleep off, on any number of workers and from a
-// snapshot, and each rule that ends a kept contact has a scene that goes
-// wrong without it.
+// with sleep off, on any number of workers and from a snapshot, and each
+// rule that ends a kept contact has a scene that goes wrong without it.
 
 #include "helpers.h"
 #include "kept_contact.h"
@@ -380,6 +379,71 @@ static void TestSensorKeepsNoContact(void)
     m2DestroyWorld(world);
 }
 
+// A 2 cm box on a floor, without gravity, so that nothing moves by itself.
+static m2World* BoxOnFloor(m2BodyId* ground, m2BodyId* box, m2Rot lean)
+{
+    m2WorldDef def = AwakeDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    *ground = BoxAt(world, m2_staticBody, (m2Pos2){0.0, 0.0}, 0.1f, 0.01f, NULL);
+    *box = BoxAt(world, m2_dynamicBody, (m2Pos2){0.0, 0.0}, 0.01f, 0.01f, NULL);
+    m2Body_SetTransform(world, *ground, (m2Pos2){0.0, 0.0}, lean);
+    m2Rot q = m2Body_GetRotation(world, *ground);
+    m2Body_SetTransform(world, *box, (m2Pos2){-0.02 * (double)q.s, 0.02 * (double)q.c}, q);
+    Step(world, DT, 4);
+    CHECK(m2IsKept(&world->contacts.keptContacts[0]), "the box keeps its contact");
+    return world;
+}
+
+static void ExpectOwnSnapshotRestores(m2World* world, const char* what)
+{
+    int64_t size = SnapshotBytes(world);
+    uint8_t* bytes = (uint8_t*)malloc((size_t)size);
+    CHECK(bytes != NULL && Snapshot(world, bytes, size) == size && Restore(world, bytes, size),
+          what);
+    free(bytes);
+}
+
+// A floor given a rotation at the edge of what a call takes for a unit one,
+// and a box that turns past the degree its normal is kept for.
+static void TestLooseRotationRestores(void)
+{
+    m2BodyId ground;
+    m2BodyId box;
+    m2World* world = BoxOnFloor(&ground, &box, (m2Rot){0.94f, 0.342f});
+    m2Rot turned = m2MulRot(m2Body_GetRotation(world, box), m2MakeRot(0.035f));
+    m2Body_SetTransform(world, box, m2Body_GetPosition(world, box), turned);
+    Step(world, DT, 4);
+    CHECK(m2IsKept(&world->contacts.keptContacts[0]) &&
+              world->contacts.keptContacts[0].rotationB.s != turned.s,
+          "the box keeps its arms and has its normal anew");
+    ExpectOwnSnapshotRestores(world, "and the world takes its own snapshot");
+    m2DestroyWorld(world);
+}
+
+// Two points as far out as a restore takes them, one to each side, whose
+// middle has not moved: their separations would come out past what a
+// restore takes, so the contact is made anew.
+static void TestFarPointsAreTestedAnew(void)
+{
+    m2BodyId ground;
+    m2BodyId box;
+    m2World* world = BoxOnFloor(&ground, &box, (m2Rot){1.0f, 0.0f});
+    const float out = 7.0e5f;
+    m2ManifoldPoint* p = world->contacts.manifolds[0].points;
+    p[0].anchorA.y += out;
+    p[0].anchorB.y -= out;
+    p[1].anchorA.y -= out;
+    p[1].anchorB.y += out;
+    world->contacts.keptContacts[0].rotationA = m2MakeRot(0.035f);
+    ExpectOwnSnapshotRestores(world, "far points on both sides restore");
+    Step(world, DT, 4);
+    CHECK(m2AbsF(world->contacts.manifolds[0].points[0].anchorA.y) < 1.0f,
+          "the next step tests the two shapes anew");
+    ExpectOwnSnapshotRestores(world, "and its snapshot restores");
+    m2DestroyWorld(world);
+}
+
 // What a contact is kept by decides later steps, so the hash holds it.
 static void TestHashHoldsKeptContacts(void)
 {
@@ -416,6 +480,8 @@ int main(void)
     TestSleepersKeepNoContact();
     TestNewGeometryEndsAKeptContact();
     TestSensorKeepsNoContact();
+    TestLooseRotationRestores();
+    TestFarPointsAreTestedAnew();
     TestHashHoldsKeptContacts();
 
     if (s_failures > 0)

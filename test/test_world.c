@@ -2127,6 +2127,51 @@ static void TestDefsMatchWhatARestoreAccepts(void)
     m2DestroyWorld(world);
 }
 
+// A rotation near unit length is taken at unit length by every call that
+// keeps or uses one, and what a getter gives sets the same bits again.
+static void TestRotationsAreTakenAtUnitLength(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.type = m2_kinematicBody;
+    m2BodyId body = NewBody(world, &bodyDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Circle wheel = {{1000.0f, 0.0f}, 1.0f};
+    NewCircleShape(world, body, &shapeDef, &wheel);
+    const m2Rot loose[] = {{0.94f, 0.342f}, {0.6f, 0.7997f}};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2Rot unit = m2NormalizeRot(loose[i]);
+        m2Body_SetTransform(world, body, (m2Pos2){0.0, 0.0}, loose[i]);
+        m2Rot held = m2Body_GetRotation(world, body);
+        CHECK(memcmp(&held, &unit, sizeof(held)) == 0, "a teleport takes a rotation at length one");
+        m2Circle ball = {{1000.0f, 0.0f}, 0.5f};
+        m2Vec2 aside = {-4.0f * unit.s, 4.0f * unit.c};
+        m2Pos2 from = {-(double)aside.x, -(double)aside.y};
+        CastResult exact =
+            CircleClosest(world, &ball, (m2Transform){from, unit}, aside, m2DefaultQueryFilter());
+        CastResult cast = CircleClosest(world, &ball, (m2Transform){from, loose[i]}, aside,
+                                        m2DefaultQueryFilter());
+        CHECK(exact.hit && cast.hit && cast.fraction == exact.fraction &&
+                  cast.point.x == exact.point.x && cast.point.y == exact.point.y,
+              "a cast from a loose rotation is the cast from the unit one");
+    }
+    // Normalizing twice moves the last bit of some of these.
+    int32_t moved = 0;
+    for (int32_t i = 0; i < 1000; ++i)
+    {
+        m2Body_SetTransform(world, body, (m2Pos2){0.0, 0.0}, m2MakeRot(0.003f * (float)i));
+        m2Rot held = m2Body_GetRotation(world, body);
+        m2Body_SetTransform(world, body, (m2Pos2){0.0, 0.0}, held);
+        m2Rot again = m2Body_GetRotation(world, body);
+        moved += memcmp(&held, &again, sizeof(held)) == 0 ? 0 : 1;
+    }
+    CHECK(moved == 0, "what a getter gives sets the same rotation");
+    m2DestroyWorld(world);
+}
+
 // A snapshot whose body rotation is not of unit length is refused like
 // any other bad bytes: no count, nothing changed. The body's transform is
 // found in the snapshot by its bytes.
@@ -2156,7 +2201,7 @@ static void TestRestoreRefusesANonUnitRotation(void)
 
     uint64_t hash = m2World_Hash(world);
     uint64_t misuse = m2World_GetCounters(world).misuseCount;
-    const m2Rot bad[] = {{0.0f, 0.0f}, {2.0f, 0.0f}, {0.6f, 0.6f}};
+    const m2Rot bad[] = {{0.0f, 0.0f}, {2.0f, 0.0f}, {0.6f, 0.6f}, {0.6f, 0.8002f}};
     for (size_t k = 0; at >= 0 && k < sizeof(bad) / sizeof(bad[0]); ++k)
     {
         memcpy(bytes + at + (int32_t)sizeof(m2Pos2), &bad[k], sizeof(bad[k]));
@@ -5144,6 +5189,7 @@ int main(void)
     TestInfiniteInputIsRefused();
     TestDefsMatchWhatARestoreAccepts();
     TestSubstepCap();
+    TestRotationsAreTakenAtUnitLength();
     TestRestoreRefusesANonUnitRotation();
     TestEveryRefusalHasAReason();
     TestHostCodeCannotWrite();

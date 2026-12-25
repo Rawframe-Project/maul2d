@@ -380,7 +380,7 @@ static M2_NOINLINE void BodySetTransformWorker(m2World* world, m2BodyId bodyId, 
     }
 
     world->bodies.transforms[index].p = position;
-    world->bodies.transforms[index].q = rotation;
+    world->bodies.transforms[index].q = m2TakeRot(rotation);
     m2WakeIfDynamic(world, index);
 
     // Broadphase refresh right now: the next step's pair update must
@@ -433,7 +433,7 @@ static M2_NOINLINE m2Result BodySetTargetTransformWorker(m2World* world, m2BodyI
     m2Transform xf = world->bodies.transforms[index];
     m2Vec2 v = {m2WorldOffset(position.x - xf.p.x) * invDt,
                 m2WorldOffset(position.y - xf.p.y) * invDt};
-    float w = m2UnwindAngleWork(m2RelativeJointAngle(xf.q, rotation)) * invDt;
+    float w = m2UnwindAngleWork(m2RelativeJointAngle(xf.q, m2TakeRot(rotation))) * invDt;
     if (!m2ValidVelocity(v) || !m2ValidSpeed(w))
     {
         return m2_errorLimit;

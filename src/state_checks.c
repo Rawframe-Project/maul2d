@@ -108,7 +108,7 @@ M2_NODISCARD static bool CheckKeptContacts(const uint8_t* data, size_t count)
         {
             continue;
         }
-        if (!m2UnitRot(k.rotationA) || !m2UnitRot(k.rotationB) || !m2FiniteF(k.separations[0]) ||
+        if (!m2HeldRot(k.rotationA) || !m2HeldRot(k.rotationB) || !m2FiniteF(k.separations[0]) ||
             !m2FiniteF(k.separations[1]))
         {
             return false;
@@ -272,7 +272,7 @@ M2_NODISCARD static bool CheckTransforms(const uint8_t* data, size_t count)
     {
         m2Transform xf;
         memcpy(&xf, data + i * sizeof(xf), sizeof(xf));
-        if (!m2FinitePos2(xf.p) || !m2UnitRot(xf.q))
+        if (!m2FinitePos2(xf.p) || !m2HeldRot(xf.q))
         {
             return false;
         }

@@ -344,24 +344,26 @@ M2_NODISCARD static bool SameContact(const m2Manifold* x, const m2Manifold* y)
     return true;
 }
 
-M2_NODISCARD static bool NearOrigin(m2Vec2 v)
+M2_NODISCARD static bool WithinReach(m2Vec2 v)
 {
-    return m2AbsF(v.x) <= 3.0f * M2_LOCAL_LIMIT && m2AbsF(v.y) <= 3.0f * M2_LOCAL_LIMIT;
+    return m2AbsF(v.x) <= M2_KEPT_REACH && m2AbsF(v.y) <= M2_KEPT_REACH;
 }
 
 // Whether a kept contact is one a full test can have made. The next step
-// solves it as it is, so its normal must be of unit length, and its points
-// and separations no further out than two shapes reach.
+// solves it as it is, so its normal must be of unit length but for the
+// rounding of the rotations it went through, and its points and separations
+// no further out than two shapes reach.
 M2_NODISCARD static bool KeptContactValid(const m2KeptContact* kept, const m2Manifold* m)
 {
-    if (m->pointCount != 2 || !m2UnitRot((m2Rot){m->normal.x, m->normal.y}))
+    float off = m->normal.x * m->normal.x + m->normal.y * m->normal.y - 1.0f;
+    if (m->pointCount != 2 || !(off > -1.0e-4f && off < 1.0e-4f))
     {
         return false;
     }
     for (int32_t k = 0; k < 2; ++k)
     {
-        if (!NearOrigin(m->points[k].anchorA) || !NearOrigin(m->points[k].anchorB) ||
-            m2AbsF(kept->separations[k]) > 4.0f * M2_LOCAL_LIMIT)
+        if (!WithinReach(m->points[k].anchorA) || !WithinReach(m->points[k].anchorB) ||
+            !(m2AbsF(kept->separations[k]) <= M2_KEPT_REACH))
         {
             return false;
         }
@@ -395,12 +397,13 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
         int32_t b = (int32_t)(key & 0xFFFFFFFFu);
         m2Manifold stored;
         ReadCell(manifolds, i, &stored, sizeof(stored));
-        // Only a pair of polygons keeps its contact, and a frozen one keeps
-        // none.
+        // Only a pair of solid polygons keeps its contact, and a frozen one
+        // keeps none.
         m2KeptContact kept;
         ReadCell(keptContacts, i, &kept, sizeof(kept));
         if (m2IsKept(&kept) &&
             ((marks[a] & marks[b] & SHAPE_POLYGON) == 0 ||
+             ((marks[a] | marks[b]) & SHAPE_SENSOR) != 0 ||
              (marks[a] & marks[b] & SHAPE_FROZEN) != 0 || !KeptContactValid(&kept, &stored)))
         {
             return false;
