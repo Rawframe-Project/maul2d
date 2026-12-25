@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// The world's state table and the three walks built on it: allocate,
-// free and snapshot. The table order is the snapshot byte order.
+// The world's state table and the walks that allocate, free and hash it.
+// The table order is the snapshot byte order; state_block.c writes and
+// reads the snapshot itself.
 
 #include "world_state.h"
 
@@ -17,47 +18,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-
-// How many elements an array holds, as a function of the capacities.
-typedef enum m2Extent
-{
-    m2_extent_one,
-    m2_extent_body,
-    m2_extent_shape,
-    m2_extent_chain, // chain slots: as many as shape slots
-    m2_extent_joint,
-    m2_extent_jointEdge,
-    m2_extent_pair,
-    m2_extent_treeNode,
-    m2_extent_particle,
-    m2_extent_particleStage,
-    m2_extent_particlePair,
-    m2_extent_particleSpring,
-    m2_extent_particleTriad,
-    m2_extent_particleBody,
-    m2_extent_waterVolume,
-    m2_extent_constraintBytes,
-    m2_extent_contactBlockBytes,
-    m2_extent_jointBlockBytes,
-    m2_extent_markBytes,
-} m2Extent;
-
-#define M2_STATE_SNAPSHOT  0x01u // walked by snapshots and restores
-#define M2_STATE_PARTICLES 0x02u // exists only when the world has particles
-#define M2_STATE_FLUIDS    0x04u // exists only when the world has water volumes
-#define M2_STATE_POINTER   0x08u // the field points at the array; else it is inline
-#define M2_STATE_HASH      0x10u // folded into m2World_Hash (m2StateHash)
-
-typedef struct m2StateArray
-{
-    uint32_t offset;      // of the field in m2World
-    uint32_t elementSize; // bytes per element (inline: bytes of the field)
-    uint8_t extent;       // m2Extent
-    uint8_t extra;        // elements allocated beyond the extent, never walked
-    uint8_t flags;
-    uint8_t check; // m2Check, validated on restore
-    uint8_t range; // m2Extent the checked values index into
-} m2StateArray;
 
 #define M2_STATE_ARRAY(field, type, ext, extraElements, stateFlags)                                \
     {(uint32_t)offsetof(m2World, field),                                                           \
@@ -142,11 +102,11 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(bodies.userData, uint64_t, body, 0, M2_STATE_SNAPSHOT),
     M2_STATE_CHECKED(bodies.types, uint8_t, body, 1, M2_STATE_SNAPSHOT | M2_STATE_HASH, bodyType,
                      one),
-    M2_STATE_CHECKED(bodies.alive, uint8_t, body, 0, M2_STATE_SNAPSHOT, bool, one),
-    M2_STATE_CHECKED(bodies.bodyShapeHead, int32_t, body, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
-                     indexOrNone, shape),
-    M2_STATE_ARRAY(bodies.generations, uint32_t, body, 0, M2_STATE_SNAPSHOT),
-    M2_STATE_CHECKED(bodies.freeQueue, int32_t, body, 0, M2_STATE_SNAPSHOT, index, body),
+    M2_STATE_CHECKED(bodies.alive, uint8_t, bodySlot, 0, M2_STATE_SNAPSHOT, bool, one),
+    M2_STATE_CHECKED(bodies.bodyShapeHead, int32_t, body, 0,
+                     M2_STATE_SNAPSHOT | M2_STATE_NONE | M2_STATE_HASH, indexOrNone, shape),
+    M2_STATE_ARRAY(bodies.generations, uint32_t, bodySlot, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_CHECKED(bodies.freeQueue, int32_t, bodyRing, 0, M2_STATE_SNAPSHOT, index, body),
     M2_STATE_CHECKED(shapes.shapeGeometry, m2ShapeGeometry, shape, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_HASH, geometry, one),
     M2_STATE_CHECKED(shapes.shapeDensity, float, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
@@ -163,21 +123,21 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(shapes.shapeMaterialId, uint64_t, shape, 0, M2_STATE_SNAPSHOT),
     M2_STATE_CHECKED(shapes.shapeBody, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      indexOrNone, body),
-    M2_STATE_CHECKED(shapes.shapeNext, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
-                     indexOrNone, shape),
-    M2_STATE_CHECKED(shapes.shapeAlive, uint8_t, shape, 0, M2_STATE_SNAPSHOT, bool, one),
-    M2_STATE_ARRAY(shapes.shapeGenerations, uint32_t, shape, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_CHECKED(shapes.shapeNext, int32_t, shape, 0,
+                     M2_STATE_SNAPSHOT | M2_STATE_NONE | M2_STATE_HASH, indexOrNone, shape),
+    M2_STATE_CHECKED(shapes.shapeAlive, uint8_t, shapeSlot, 0, M2_STATE_SNAPSHOT, bool, one),
+    M2_STATE_ARRAY(shapes.shapeGenerations, uint32_t, shapeSlot, 0, M2_STATE_SNAPSHOT),
     M2_STATE_ARRAY(shapes.shapeCategory, uint64_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH),
     M2_STATE_ARRAY(shapes.shapeMask, uint64_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH),
     M2_STATE_ARRAY(shapes.shapeGroup, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH),
     M2_STATE_CHECKED(shapes.shapeSensor, uint8_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH, bool,
                      one),
-    M2_STATE_CHECKED(shapes.shapeFreeQueue, int32_t, shape, 0, M2_STATE_SNAPSHOT, index, shape),
-    M2_STATE_CHECKED(broadphase.proxyIds, int32_t, shape, 0, M2_STATE_SNAPSHOT, indexOrNone,
-                     treeNode),
-    M2_STATE_CHECKED(broadphase.inMoved, uint8_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH, bool,
-                     one),
-    M2_STATE_CHECKED(broadphase.moved, int32_t, shape, 0, M2_STATE_SNAPSHOT, index, shape),
+    M2_STATE_CHECKED(shapes.shapeFreeQueue, int32_t, shapeRing, 0, M2_STATE_SNAPSHOT, index, shape),
+    M2_STATE_CHECKED(broadphase.proxyIds, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_NONE,
+                     indexOrNone, treeNode),
+    M2_STATE_CHECKED(broadphase.inMoved, uint8_t, shapeSlot, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
+                     bool, one),
+    M2_STATE_CHECKED(broadphase.moved, int32_t, moved, 0, M2_STATE_SNAPSHOT, index, shape),
     M2_STATE_INLINE_CHECKED(joints.maxJointIndex, M2_STATE_SNAPSHOT, count, joint),
     M2_STATE_INLINE_CHECKED(joints.jointFreeHead, M2_STATE_SNAPSHOT, cursor, joint),
     M2_STATE_INLINE_CHECKED(joints.jointFreeTail, M2_STATE_SNAPSHOT, cursor, joint),
@@ -185,7 +145,7 @@ static const m2StateArray s_state[] = {
     M2_STATE_INLINE_CHECKED(joints.jointRetiredCount, M2_STATE_SNAPSHOT, count, joint),
     M2_STATE_CHECKED(joints.jointType, uint8_t, joint, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      jointType, one),
-    M2_STATE_CHECKED(joints.jointAlive, uint8_t, joint, 0, M2_STATE_SNAPSHOT, bool, one),
+    M2_STATE_CHECKED(joints.jointAlive, uint8_t, jointSlot, 0, M2_STATE_SNAPSHOT, bool, one),
     M2_STATE_CHECKED(joints.jointBodyA, int32_t, joint, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      indexOrNone, body),
     M2_STATE_CHECKED(joints.jointBodyB, int32_t, joint, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
@@ -242,8 +202,8 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(joints.jointUserData, uint64_t, joint, 0, M2_STATE_SNAPSHOT),
     M2_STATE_CHECKED(joints.jointBreakTorque, float, joint, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      breakLimit, one),
-    M2_STATE_ARRAY(joints.jointGenerations, uint32_t, joint, 0, M2_STATE_SNAPSHOT),
-    M2_STATE_CHECKED(joints.jointFreeQueue, int32_t, joint, 0, M2_STATE_SNAPSHOT, index, joint),
+    M2_STATE_ARRAY(joints.jointGenerations, uint32_t, jointSlot, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_CHECKED(joints.jointFreeQueue, int32_t, jointRing, 0, M2_STATE_SNAPSHOT, index, joint),
     M2_STATE_INLINE_CHECKED(chains.maxChainIndex, M2_STATE_SNAPSHOT, count, shape),
     M2_STATE_INLINE_CHECKED(chains.chainFreeHead, M2_STATE_SNAPSHOT, cursor, shape),
     M2_STATE_INLINE_CHECKED(chains.chainFreeTail, M2_STATE_SNAPSHOT, cursor, shape),
@@ -268,37 +228,37 @@ static const m2StateArray s_state[] = {
                      one),
     M2_STATE_ARRAY(bodies.dominances, int8_t, body, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH),
     M2_STATE_CHECKED(bodies.massOverrides, uint8_t, body, 0, M2_STATE_SNAPSHOT, bool, one),
-    M2_STATE_CHECKED(shapes.shapeChain, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
-                     indexOrNone, shape),
-    M2_STATE_CHECKED(chains.chainAlive, uint8_t, chain, 0, M2_STATE_SNAPSHOT, bool, one),
+    M2_STATE_CHECKED(shapes.shapeChain, int32_t, shape, 0,
+                     M2_STATE_SNAPSHOT | M2_STATE_NONE | M2_STATE_HASH, indexOrNone, chain),
+    M2_STATE_CHECKED(chains.chainAlive, uint8_t, chainSlot, 0, M2_STATE_SNAPSHOT, bool, one),
     M2_STATE_CHECKED(chains.chainBody, int32_t, chain, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      indexOrNone, body),
     M2_STATE_CHECKED(chains.chainLoop, uint8_t, chain, 0, M2_STATE_SNAPSHOT, bool, one),
     M2_STATE_CHECKED(chains.chainFriction, float, chain, 0, M2_STATE_SNAPSHOT, coefficient, one),
     M2_STATE_CHECKED(chains.chainRestitution, float, chain, 0, M2_STATE_SNAPSHOT, restitution, one),
-    M2_STATE_ARRAY(chains.chainGenerations, uint32_t, chain, 0, M2_STATE_SNAPSHOT),
-    M2_STATE_CHECKED(chains.chainFreeQueue, int32_t, chain, 0, M2_STATE_SNAPSHOT, index, shape),
+    M2_STATE_ARRAY(chains.chainGenerations, uint32_t, chainSlot, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_CHECKED(chains.chainFreeQueue, int32_t, chainRing, 0, M2_STATE_SNAPSHOT, index, chain),
     M2_STATE_INLINE_CHECKED(broadphase.trees, M2_STATE_SNAPSHOT, tree, treeNode),
-    M2_STATE_CHECKED(broadphase.treeNodes[0], m2TreeNode, treeNode, 0, M2_STATE_SNAPSHOT, treeNode,
+    M2_STATE_CHECKED(broadphase.treeNodes[0], m2TreeNode, treeNode0, 0, M2_STATE_SNAPSHOT, treeNode,
                      treeNode),
-    M2_STATE_CHECKED(broadphase.treeNodes[1], m2TreeNode, treeNode, 0, M2_STATE_SNAPSHOT, treeNode,
+    M2_STATE_CHECKED(broadphase.treeNodes[1], m2TreeNode, treeNode1, 0, M2_STATE_SNAPSHOT, treeNode,
                      treeNode),
-    M2_STATE_CHECKED(broadphase.treeNodes[2], m2TreeNode, treeNode, 0, M2_STATE_SNAPSHOT, treeNode,
+    M2_STATE_CHECKED(broadphase.treeNodes[2], m2TreeNode, treeNode2, 0, M2_STATE_SNAPSHOT, treeNode,
                      treeNode),
     M2_STATE_CHECKED(contacts.pairKeys, uint64_t, pair, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      pairKey, shape),
     M2_STATE_ARRAY(contacts.pairTouching, uint8_t, pair, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH),
     M2_STATE_CHECKED(contacts.manifolds, m2Manifold, pair, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
                      manifold, one),
-    M2_STATE_ARRAY(events.pendingEndEvents, m2ContactEndEvent, pair, 0, M2_STATE_SNAPSHOT),
-    M2_STATE_ARRAY(events.pendingSensorEnd, m2SensorEndEvent, pair, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_ARRAY(events.pendingEndEvents, m2ContactEndEvent, contactEnd, 0, M2_STATE_SNAPSHOT),
+    M2_STATE_ARRAY(events.pendingSensorEnd, m2SensorEndEvent, sensorEnd, 0, M2_STATE_SNAPSHOT),
     M2_STATE_CHECKED(particles.particlePositions, m2Pos2, particle, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_HASH | M2_STATE_PARTICLES, finite64, one),
     M2_STATE_CHECKED(particles.particleVelocities, m2Vec2, particle, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_HASH | M2_STATE_PARTICLES, speed, one),
-    M2_STATE_CHECKED(particles.particleAlive, uint8_t, particle, 0,
+    M2_STATE_CHECKED(particles.particleAlive, uint8_t, particleSlot, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_PARTICLES, bool, one),
-    M2_STATE_ARRAY(particles.particleGenerations, uint32_t, particle, 0,
+    M2_STATE_ARRAY(particles.particleGenerations, uint32_t, particleSlot, 0,
                    M2_STATE_SNAPSHOT | M2_STATE_PARTICLES),
     M2_STATE_ARRAY(particles.particleFlags, uint32_t, particle, 0,
                    M2_STATE_SNAPSHOT | M2_STATE_HASH | M2_STATE_PARTICLES),
@@ -306,7 +266,7 @@ static const m2StateArray s_state[] = {
                      M2_STATE_SNAPSHOT | M2_STATE_HASH | M2_STATE_PARTICLES, finite32, one),
     M2_STATE_ARRAY(particles.particleUserData, uint64_t, particle, 0,
                    M2_STATE_SNAPSHOT | M2_STATE_PARTICLES),
-    M2_STATE_CHECKED(particles.particleFreeQueue, int32_t, particle, 0,
+    M2_STATE_CHECKED(particles.particleFreeQueue, int32_t, particleRing, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_PARTICLES, index, particle),
     M2_STATE_INLINE_CHECKED(particles.particleFreeHead, M2_STATE_SNAPSHOT | M2_STATE_PARTICLES,
                             cursor, particle),
@@ -356,11 +316,11 @@ static const m2StateArray s_state[] = {
                      M2_STATE_SNAPSHOT | M2_STATE_HASH | M2_STATE_FLUIDS, speed, one),
     M2_STATE_ARRAY(volumes.wvUserData, uint64_t, waterVolume, 0,
                    M2_STATE_SNAPSHOT | M2_STATE_FLUIDS),
-    M2_STATE_CHECKED(volumes.wvAlive, uint8_t, waterVolume, 0, M2_STATE_SNAPSHOT | M2_STATE_FLUIDS,
-                     bool, one),
-    M2_STATE_ARRAY(volumes.wvGenerations, uint32_t, waterVolume, 0,
+    M2_STATE_CHECKED(volumes.wvAlive, uint8_t, waterVolumeSlot, 0,
+                     M2_STATE_SNAPSHOT | M2_STATE_FLUIDS, bool, one),
+    M2_STATE_ARRAY(volumes.wvGenerations, uint32_t, waterVolumeSlot, 0,
                    M2_STATE_SNAPSHOT | M2_STATE_FLUIDS),
-    M2_STATE_CHECKED(volumes.wvFreeQueue, int32_t, waterVolume, 0,
+    M2_STATE_CHECKED(volumes.wvFreeQueue, int32_t, waterVolumeRing, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_FLUIDS, index, waterVolume),
     M2_STATE_INLINE_CHECKED(volumes.wvFreeHead, M2_STATE_SNAPSHOT | M2_STATE_FLUIDS, cursor,
                             waterVolume),
@@ -375,8 +335,8 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(solver.ccdPrevPositions, m2Pos2, body, 0, 0),
     M2_STATE_ARRAY(solver.islandParent, int32_t, body, 0, 0),
     M2_STATE_ARRAY(solver.islandDisturbed, uint8_t, body, 0, 0),
-    M2_STATE_ARRAY(joints.bodyJointHead, int32_t, body, 0, 0),
-    M2_STATE_ARRAY(joints.jointEdgeNext, int32_t, jointEdge, 0, 0),
+    M2_STATE_ARRAY(joints.bodyJointHead, int32_t, body, 0, M2_STATE_NONE),
+    M2_STATE_ARRAY(joints.jointEdgeNext, int32_t, jointEdge, 0, M2_STATE_NONE),
     M2_STATE_ARRAY(particles.particlePairA, int32_t, particlePair, 0, M2_STATE_PARTICLES),
     M2_STATE_ARRAY(particles.particlePairB, int32_t, particlePair, 0, M2_STATE_PARTICLES),
     M2_STATE_ARRAY(particles.particlePairWeight, float, particlePair, 0, M2_STATE_PARTICLES),
@@ -420,28 +380,50 @@ static const m2StateArray s_state[] = {
     M2_STATE_BYTES(solver.contactBlocks, 1, contactBlockBytes, 0),
     M2_STATE_BYTES(solver.jointBlocks, 1, jointBlockBytes, 0),
     M2_STATE_BYTES(restoreMarks, 1, markBytes, 0),
+    M2_STATE_ARRAY(restoreRows[0], int32_t, body, 0, 0),
+    M2_STATE_ARRAY(restoreRows[1], int32_t, shape, 0, 0),
+    M2_STATE_ARRAY(restoreRows[2], int32_t, chain, 0, 0),
+    M2_STATE_ARRAY(restoreRows[3], int32_t, joint, 0, 0),
+    M2_STATE_ARRAY(restoreRows[4], int32_t, particle, 0, M2_STATE_PARTICLES),
+    M2_STATE_ARRAY(restoreRows[5], int32_t, waterVolume, 0, M2_STATE_FLUIDS),
 };
 
-static size_t ExtentCount(const m2World* world, uint8_t extent)
+size_t m2StateExtent(const m2World* world, uint8_t extent)
 {
     switch ((m2Extent)extent)
     {
     case m2_extent_one:
         return 1;
     case m2_extent_body:
+    case m2_extent_bodySlot:
+    case m2_extent_bodyRing:
         return (size_t)world->bodies.bodyCapacity;
     case m2_extent_shape:
+    case m2_extent_shapeSlot:
+    case m2_extent_shapeRing:
     case m2_extent_chain:
+    case m2_extent_chainSlot:
+    case m2_extent_chainRing:
+    case m2_extent_moved:
         return (size_t)world->shapes.shapeCapacity;
     case m2_extent_joint:
+    case m2_extent_jointSlot:
+    case m2_extent_jointRing:
         return (size_t)world->joints.jointCapacity;
     case m2_extent_jointEdge:
         return 2 * (size_t)world->joints.jointCapacity;
     case m2_extent_pair:
+    case m2_extent_contactEnd:
+    case m2_extent_sensorEnd:
         return (size_t)world->contacts.pairCapacity;
+    case m2_extent_treeNode0:
+    case m2_extent_treeNode1:
+    case m2_extent_treeNode2:
     case m2_extent_treeNode:
         return (size_t)world->broadphase.treeNodeCapacity;
     case m2_extent_particle:
+    case m2_extent_particleSlot:
+    case m2_extent_particleRing:
         return (size_t)world->particles.particleCapacity;
     case m2_extent_particleStage:
         return 4 * (size_t)world->particles.particleCapacity;
@@ -454,6 +436,8 @@ static size_t ExtentCount(const m2World* world, uint8_t extent)
     case m2_extent_particleBody:
         return (size_t)world->particles.particleBodyCapacity;
     case m2_extent_waterVolume:
+    case m2_extent_waterVolumeSlot:
+    case m2_extent_waterVolumeRing:
         return (size_t)world->volumes.wvCapacity;
     case m2_extent_constraintBytes:
         return m2ConstraintScratchBytes(world->contacts.pairCapacity, world->joints.jointCapacity);
@@ -477,7 +461,7 @@ static size_t ExtentCount(const m2World* world, uint8_t extent)
     return 0;
 }
 
-M2_NODISCARD static bool Present(const m2World* world, uint8_t flags)
+bool m2StatePresent(const m2World* world, uint8_t flags)
 {
     if ((flags & M2_STATE_PARTICLES) != 0 && world->particles.particleCapacity == 0)
     {
@@ -500,8 +484,14 @@ static void** FieldPointer(m2World* world, const m2StateArray* array)
 M2_NODISCARD static bool ArrayBytes(const m2World* world, const m2StateArray* array, size_t* bytes)
 {
     size_t count = 0;
-    return !ckd_add(&count, ExtentCount(world, array->extent), (size_t)array->extra) &&
+    return !ckd_add(&count, m2StateExtent(world, array->extent), (size_t)array->extra) &&
            !ckd_mul(bytes, count, array->elementSize);
+}
+
+const m2StateArray* m2StateTable(size_t* countOut)
+{
+    *countOut = sizeof(s_state) / sizeof(s_state[0]);
+    return s_state;
 }
 
 bool m2StateAllocate(m2World* world)
@@ -510,7 +500,7 @@ bool m2StateAllocate(m2World* world)
     for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
     {
         const m2StateArray* array = &s_state[i];
-        if ((array->flags & M2_STATE_POINTER) == 0 || !Present(world, array->flags))
+        if ((array->flags & M2_STATE_POINTER) == 0 || !m2StatePresent(world, array->flags))
         {
             continue;
         }
@@ -553,145 +543,26 @@ void m2StateFree(m2World* world)
     }
 }
 
-// Whether an array is snapshot state in this world.
-M2_NODISCARD static bool InSnapshot(const m2World* world, const m2StateArray* array)
-{
-    return (array->flags & M2_STATE_SNAPSHOT) != 0 && Present(world, array->flags);
-}
-
-// The bytes one array takes in a snapshot: its element, or one element per
-// slot of its extent; false when that does not fit a size_t. The measure
-// and the walk size every array here, so a world measures to exactly the
-// bytes its walk copies.
-M2_NODISCARD static bool SnapshotArrayBytes(const m2World* world, const m2StateArray* array,
-                                            size_t* bytes)
-{
-    *bytes = array->elementSize;
-    return (array->flags & M2_STATE_POINTER) == 0 ||
-           !ckd_mul(bytes, ExtentCount(world, array->extent), array->elementSize);
-}
-
-bool m2StateSnapshotBytes(const m2World* world, size_t* bytesOut)
-{
-    size_t total = 0;
-    for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
-    {
-        const m2StateArray* array = &s_state[i];
-        size_t bytes = 0;
-        if (InSnapshot(world, array) &&
-            (!SnapshotArrayBytes(world, array, &bytes) || ckd_add(&total, total, bytes)))
-        {
-            return false;
-        }
-    }
-    *bytesOut = total;
-    return true;
-}
-
-size_t m2StateWalk(m2World* world, uint8_t* out, const uint8_t* in, int direction)
-{
-    size_t cursor = 0;
-    for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
-    {
-        const m2StateArray* array = &s_state[i];
-        if (!InSnapshot(world, array))
-        {
-            continue;
-        }
-        size_t bytes = 0;
-        bool sized = SnapshotArrayBytes(world, array, &bytes);
-        M2_ASSERT(sized); // m2CreateWorld measured every array
-        (void)sized;
-        bool pointer = (array->flags & M2_STATE_POINTER) != 0;
-        void* data = pointer ? *FieldPointer(world, array) : (void*)FieldPointer(world, array);
-        if (direction == 0)
-        {
-            memcpy(out + cursor, data, bytes);
-        }
-        else if (direction == 1)
-        {
-            memcpy(data, in + cursor, bytes);
-        }
-        cursor += bytes;
-    }
-    return cursor;
-}
-
-M2_NODISCARD static bool CheckBlock(const m2World* world, const m2StateArray* array,
-                                    const uint8_t* data, size_t count)
-{
-    m2StateBounds bounds = {(int64_t)ExtentCount(world, array->range),
-                            (int64_t)world->shapes.shapeCapacity};
-    return m2StateCheckElements(data, count, array->elementSize, (m2Check)array->check, bounds);
-}
-
-bool m2StateValidate(const m2World* world, const uint8_t* in)
-{
-    size_t cursor = 0;
-    for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
-    {
-        const m2StateArray* array = &s_state[i];
-        if (!InSnapshot(world, array))
-        {
-            continue;
-        }
-        size_t bytes = 0;
-        bool sized = SnapshotArrayBytes(world, array, &bytes);
-        M2_ASSERT(sized); // m2CreateWorld measured every array
-        (void)sized;
-        bool pointer = (array->flags & M2_STATE_POINTER) != 0;
-        size_t count = pointer ? ExtentCount(world, array->extent) : 1;
-        M2_ASSERT(count * array->elementSize == bytes);
-        if (!CheckBlock(world, array, in + cursor, count))
-        {
-            return false;
-        }
-        cursor += bytes;
-    }
-    return true;
-}
-
 bool m2StateBodyValid(const m2World* world, int32_t index)
 {
     for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
     {
         const m2StateArray* array = &s_state[i];
-        if (!InSnapshot(world, array) || (array->flags & M2_STATE_POINTER) == 0 ||
-            array->extent != m2_extent_body)
+        if ((array->flags & M2_STATE_SNAPSHOT) == 0 || (array->flags & M2_STATE_POINTER) == 0 ||
+            array->extent != (uint8_t)m2_extent_body)
         {
             continue;
         }
         const uint8_t* data = *(const uint8_t* const*)((const uint8_t*)world + array->offset);
-        if (!CheckBlock(world, array, data + (size_t)index * array->elementSize, 1))
+        m2StateBounds bounds = {(int64_t)m2StateExtent(world, array->range),
+                                world->shapes.shapeCapacity};
+        if (!m2StateCheckElements(data + (size_t)index * array->elementSize, 1, array->elementSize,
+                                  (m2Check)array->check, bounds))
         {
             return false;
         }
     }
     return true;
-}
-
-const uint8_t* m2StateIncoming(const m2World* world, const uint8_t* in, const void* field)
-{
-    size_t offset = (size_t)((const uint8_t*)field - (const uint8_t*)world);
-    size_t cursor = 0;
-    for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
-    {
-        const m2StateArray* array = &s_state[i];
-        if (!InSnapshot(world, array))
-        {
-            continue;
-        }
-        if (array->offset == offset)
-        {
-            return in + cursor;
-        }
-        size_t bytes = 0;
-        bool sized = SnapshotArrayBytes(world, array, &bytes);
-        M2_ASSERT(sized); // m2CreateWorld measured every array
-        (void)sized;
-        cursor += bytes;
-    }
-    return NULL;
 }
 
 // Which slots of an extent are hashed: the live ones below bound when
@@ -708,17 +579,23 @@ static m2HashSlots HashSlots(const m2World* world, uint8_t extent)
     switch ((m2Extent)extent)
     {
     case m2_extent_body:
+    case m2_extent_bodySlot:
         return (m2HashSlots){world->bodies.alive, world->bodies.maxBodyIndex, m2_hashBodies};
     case m2_extent_shape:
+    case m2_extent_shapeSlot: // whether a shape moved
         return (m2HashSlots){world->shapes.shapeAlive, world->shapes.maxShapeIndex, m2_hashBodies};
     case m2_extent_chain:
+    case m2_extent_chainSlot:
         return (m2HashSlots){world->chains.chainAlive, world->chains.maxChainIndex, m2_hashBodies};
     case m2_extent_joint:
+    case m2_extent_jointSlot:
         return (m2HashSlots){world->joints.jointAlive, world->joints.maxJointIndex, m2_hashJoints};
     case m2_extent_particle:
+    case m2_extent_particleSlot:
         return (m2HashSlots){world->particles.particleAlive, world->particles.maxParticleIndex,
                              m2_hashParticles};
     case m2_extent_waterVolume:
+    case m2_extent_waterVolumeSlot:
         return (m2HashSlots){world->volumes.wvAlive, world->volumes.maxWvIndex, m2_hashVolumes};
     case m2_extent_pair:
         return (m2HashSlots){NULL, world->contacts.pairCount, m2_hashContacts};
@@ -770,7 +647,7 @@ uint64_t m2StateHash(const m2World* world, m2HashPart part)
     for (size_t i = 0; i < sizeof(s_state) / sizeof(s_state[0]); ++i)
     {
         const m2StateArray* array = &s_state[i];
-        if ((array->flags & M2_STATE_HASH) != 0 && Present(world, array->flags))
+        if ((array->flags & M2_STATE_HASH) != 0 && m2StatePresent(world, array->flags))
         {
             h = HashArray(world, array, part, h);
         }

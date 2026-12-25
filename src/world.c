@@ -19,8 +19,8 @@
 #include "proxies.h"
 #include "snapshot.h"
 #include "solver.h"
+#include "state_block.h"
 #include "world_internal.h"
-#include "world_state.h"
 
 #include "maul2d/base.h"
 
@@ -141,59 +141,6 @@ M2_NODISCARD static bool ApplyWorldDef(m2World* world, const m2WorldDef* def)
     return true;
 }
 
-// Fills every free list and clears every link of freshly allocated state.
-static void SeedFreeLists(m2World* world)
-{
-    int32_t cap = world->bodies.bodyCapacity;
-    int32_t shapeCap = world->shapes.shapeCapacity;
-    int32_t jointCap = world->joints.jointCapacity;
-    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
-    {
-        m2TreeInit(&world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                   world->broadphase.treeNodeCapacity);
-    }
-    // Every body slot, live or not, holds a unit rotation, which is what
-    // a restore checks; a destroyed body leaves its last one behind.
-    m2Transform identity = {{0.0, 0.0}, {1.0f, 0.0f}};
-    for (int32_t i = 0; i < cap; ++i)
-    {
-        world->bodies.transforms[i] = identity;
-        world->bodies.freeQueue[i] = i;
-        world->bodies.bodyShapeHead[i] = -1;
-        world->joints.bodyJointHead[i] = -1;
-    }
-    for (int32_t i = 0; i < shapeCap; ++i)
-    {
-        world->shapes.shapeFreeQueue[i] = i;
-        world->shapes.shapeNext[i] = -1;
-        world->broadphase.proxyIds[i] = M2_NULL_NODE;
-        world->shapes.shapeChain[i] = -1;
-        world->chains.chainFreeQueue[i] = i;
-    }
-    for (int32_t i = 0; i < jointCap; ++i)
-    {
-        world->joints.jointFreeQueue[i] = i;
-    }
-    for (int32_t i = 0; i < 2 * jointCap; ++i)
-    {
-        world->joints.jointEdgeNext[i] = -1;
-    }
-    for (int32_t i = 0; i < world->particles.particleCapacity; ++i)
-    {
-        world->particles.particleFreeQueue[i] = i;
-    }
-    for (int32_t i = 0; i < world->volumes.wvCapacity; ++i)
-    {
-        world->volumes.wvFreeQueue[i] = i;
-    }
-    world->joints.jointFreeCount = jointCap;
-    world->particles.particleFreeCount = world->particles.particleCapacity;
-    world->volumes.wvFreeCount = world->volumes.wvCapacity;
-    world->bodies.freeCount = cap;
-    world->shapes.shapeFreeCount = shapeCap;
-    world->chains.chainFreeCount = shapeCap;
-}
-
 static M2_NOINLINE m2Result CreateWorldWorker(const m2WorldDef* def, m2World** worldOut)
 {
     if (worldOut == NULL)
@@ -242,7 +189,7 @@ static M2_NOINLINE m2Result CreateWorldWorker(const m2WorldDef* def, m2World** w
         m2Free(&allocator, world, sizeof(m2World));
         return m2_errorCapacity;
     }
-    SeedFreeLists(world);
+    m2StateSeed(world);
 
     world->sleepEnabled = def->enableSleep ? 1 : 0;
     *worldOut = world;

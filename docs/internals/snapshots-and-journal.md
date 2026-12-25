@@ -4,7 +4,7 @@ A snapshot is the whole simulation as one flat block; a journal tape is a snapsh
 
 ## The state table
 
-`src/world_state.c` lists every array a world owns, with its element size, its count (a capacity or a live cursor), whether it is state or step scratch, and the rule its values must follow. Creation allocates the pools from that table and destruction frees them, and one walk over the state entries sizes, writes, checks and restores a snapshot. A new array added to the table is therefore allocated, saved, checked and restored at once. The walk's measuring mode is the only definition of a snapshot's size. `m2World_Hash` comes from the same table: an entry marked `M2_STATE_HASH` is folded in, a per-object array by live slot keyed by the slot index, a counted array (pairs, springs, triads) up to its count. Each id pool's cursors, free queue in order and generations follow, since they decide where the next object lands and the id it gets. `m2World_GetHashParts` folds the same entries by part (world, bodies, contacts, joints, particles, volumes), each from its own seed. A new state array therefore states whether it is hashed. Each live shape's fat box and moved flag are hashed too, since pairs are found by querying the moved shapes' fat boxes. Left out on purpose: user data and surface types, which the step never reads; the tree's shape around the boxes, which decides only the order a query yields leaves in, so every capped query keeps the lowest shape slots ([determinism.md](determinism.md)); and the liveness arrays, which the slot keys already show.
+`src/world_state.c` lists every array a world owns, with its element size, its count (a capacity or a live cursor), whether it is state or step scratch, and the rule its values must follow. Creation allocates the pools from that table and destruction frees them, and `src/state_block.c` goes over the same entries to size, write, check and restore a snapshot. A new array added to the table is therefore allocated, saved, checked and restored at once. One count per kind of array (`m2StateCounts`) says how much of it a snapshot holds, and is the only definition of a snapshot's size. `m2World_Hash` comes from the same table: an entry marked `M2_STATE_HASH` is folded in, a per-object array by live slot keyed by the slot index, a counted array (pairs, springs, triads) up to its count. Each id pool's cursors, free queue in order and generations follow, since they decide where the next object lands and the id it gets. `m2World_GetHashParts` folds the same entries by part (world, bodies, contacts, joints, particles, volumes), each from its own seed. A new state array therefore states whether it is hashed. Each live shape's fat box and moved flag are hashed too, since pairs are found by querying the moved shapes' fat boxes. Left out on purpose: user data and surface types, which the step never reads; the tree's shape around the boxes, which decides only the order a query yields leaves in, so every capped query keeps the lowest shape slots ([determinism.md](determinism.md)); and the liveness arrays, which the slot keys already show.
 
 ## The state prefix
 
@@ -32,14 +32,34 @@ The golden lines that pin a format's bytes hash them from offset 8, with each em
 
 ## Snapshot format
 
-A snapshot is a 56-byte header followed by the arrays in table order, raw and little-endian, floats as their IEEE bits:
+A snapshot is a 176-byte header followed by the arrays in table order, raw and little-endian, floats as their IEEE bits:
 
 - the prefix, with `magic` `M2SN` and the snapshot format number `M2_SNAPSHOT_VERSION`;
 - `configHash` at offset 16: the format number and the settings that change what the bytes mean (float and position widths, the floating-point policy). The SIMD backend and the worker count are not in it, because the bytes are the same under all of them;
 - the six capacities of the world that wrote it, at offset 24;
-- its particle radius, widened to a double, at offset 48. A fill sets spring rest lengths and triad spawn corners from the radius, and the restore check bounds them by it, so a world with another radius is another world shape.
+- its particle radius, widened to a double, at offset 48. A fill sets spring rest lengths and triad spawn corners from the radius, and the restore check bounds them by it, so a world with another radius is another world shape;
+- the snapshot's own size, this header included, as a `uint64_t` at offset 56;
+- how many elements of each kind of array follow, 27 `int32_t` counts at offset 64 in the order of `m2Extent`, and four bytes of zero.
+
+Each array is as long as its count:
+
+| Arrays | Elements in the snapshot | What is left out |
+|---|---|---|
+| The rows of an id pool: everything about a body, a shape, a chain, a joint, a particle, a volume | The live objects', in slot order | Dead slots, whose rows nothing reads |
+| Of every slot: whether it lives, its generation, whether a shape moved | Up to the highest slot ever used | Slots never used, which hold what creation put there |
+| A pool's ring of free slots | The freed ones, in the order they are handed out | The slots never used. They come first in the ring, ascending, so the highest slot used says which they are |
+| Lists: moved shapes, pairs, queued end events, springs, triads | Up to the list's count | What is behind the count, which nothing reads |
+| A broadphase tree's nodes | Up to `nodesUsed` | Free nodes, each linked to the next, that end the free list |
+
+A pool hands out the slots it never used before the freed ones, so in a world that spawns and destroys, the highest slot used climbs to the capacity while few are live. That is why the rows go by the live slots and not up to the highest one: a dead slot costs its flag, its generation and its place in the ring. It needs that no row of a dead slot is ever read, so a create writes every state array of its slot. `test_restore` holds the library to it with a world whose dead rows are filled with nonsense beside a twin.
+
+The checks read the bytes in place, by slot, through `m2StateColumn`: it finds a live slot's row through `restoreRows`, which `m2StateOpen` fills, and gives what creation leaves for a dead one. Every index in the bytes must name a slot once used. A restore writes the live rows, and puts the flags, the generations and the tree nodes the snapshot leaves out back to what creation gives (`m2StateSeed` and `m2StateLoad` in `src/state_block.c` share one description of it), up to the highest the world itself used; past that they were never touched. So a rollback costs what the two worlds have used and not their room, and the world hands out the same ids, and takes the same next snapshot, as the original.
 
 Any change to the bytes bumps the format number.
+
+### The form of 1.9
+
+A snapshot of 1.9 (format 11) has the first 56 bytes of the header, and every array at its capacity. A restore still reads it, since no result has changed since: `m2StateBlock` says for either form where each array lies and how much of it is read, so one check and one copy serve both. From a snapshot of 1.9 the counts come from its own cursors, dead slots' rows are ignored, and each ring must start with them in order. Tapes of 1.9 are refused. `test/old_snapshot.h` writes this form for the tests, and `test_restore` holds it to the hash of the bytes 1.9.0 wrote for one scene. A release that changes a result must stop reading it, as the world would go on to other bits.
 
 ## Restoring untrusted bytes
 

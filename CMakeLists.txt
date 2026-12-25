@@ -130,6 +130,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/snapshot.c
     src/snapshot_check.c
     src/snapshot_pairs.c
+    src/state_block.c
     src/state_checks.c
     src/solver.c
     src/world.c
@@ -205,8 +206,10 @@ if(MAUL2D_FUZZ)
         target_link_options(fuzz_${area} PRIVATE -fsanitize=fuzzer,address,undefined
                             -fno-sanitize-recover=all)
     endforeach()
-    # fuzz_geometry reads the retire rule from src/world_internal.h.
+    # fuzz_geometry reads the retire rule from src/world_internal.h, and
+    # fuzz_snapshot writes the form of 1.9 from the state table.
     target_include_directories(fuzz_geometry PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    target_include_directories(fuzz_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endif()
 if(MAUL2D_BUILD_SAMPLES)
     add_subdirectory(samples)

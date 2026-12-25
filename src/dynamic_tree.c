@@ -50,20 +50,6 @@ static int32_t MaxHeight(const m2TreeNode* nodes, int32_t a, int32_t b)
     return nodes[a].height > nodes[b].height ? nodes[a].height : nodes[b].height;
 }
 
-void m2TreeInit(m2DynamicTree* tree, m2TreeNode* nodes, int32_t nodeCapacity)
-{
-    tree->root = M2_NULL_NODE;
-    tree->nodeCount = 0;
-    tree->nodeCapacity = nodeCapacity;
-    tree->freeList = nodeCapacity > 0 ? 0 : M2_NULL_NODE;
-    for (int32_t i = 0; i < nodeCapacity; ++i)
-    {
-        nodes[i] = (m2TreeNode){0};
-        nodes[i].parent = i + 1 < nodeCapacity ? i + 1 : M2_NULL_NODE;
-        nodes[i].height = -1;
-    }
-}
-
 static int32_t TakeNode(m2DynamicTree* tree, m2TreeNode* nodes)
 {
     int32_t node = tree->freeList;
@@ -73,6 +59,7 @@ static int32_t TakeNode(m2DynamicTree* tree, m2TreeNode* nodes)
     }
     tree->freeList = nodes[node].parent;
     tree->nodeCount += 1;
+    tree->nodesUsed = node + 1 > tree->nodesUsed ? node + 1 : tree->nodesUsed;
     nodes[node] = (m2TreeNode){0};
     nodes[node].parent = M2_NULL_NODE;
     nodes[node].child1 = M2_NULL_NODE;
@@ -83,6 +70,13 @@ static int32_t TakeNode(m2DynamicTree* tree, m2TreeNode* nodes)
 
 static void GiveNode(m2DynamicTree* tree, m2TreeNode* nodes, int32_t node)
 {
+    // The highest node in use, given back while no other is free, is again
+    // as it was before it was taken.
+    if (node + 1 == tree->nodesUsed &&
+        (tree->freeList == tree->nodesUsed || tree->freeList == M2_NULL_NODE))
+    {
+        tree->nodesUsed = node;
+    }
     nodes[node] = (m2TreeNode){0};
     nodes[node].parent = tree->freeList;
     nodes[node].height = -1;
@@ -272,7 +266,8 @@ int32_t m2TreeInsert(m2DynamicTree* tree, m2TreeNode* nodes, m2Aabb aabb, int32_
     // A non-empty tree needs a junction node besides the leaf; both are
     // taken up front so a full pool refuses with the tree untouched.
     bool empty = tree->root == M2_NULL_NODE;
-    if (tree->nodeCount + (empty ? 1 : 2) > tree->nodeCapacity)
+    int32_t first = tree->freeList;
+    if (first == M2_NULL_NODE || (!empty && nodes[first].parent == M2_NULL_NODE))
     {
         return M2_NULL_NODE;
     }
@@ -287,7 +282,7 @@ int32_t m2TreeInsert(m2DynamicTree* tree, m2TreeNode* nodes, m2Aabb aabb, int32_
 
 void m2TreeRemove(m2DynamicTree* tree, m2TreeNode* nodes, int32_t proxy)
 {
-    M2_ASSERT(proxy >= 0 && proxy < tree->nodeCapacity && nodes[proxy].height == 0);
+    M2_ASSERT(proxy >= 0 && proxy < tree->nodesUsed && nodes[proxy].height == 0);
     int32_t junction = Detach(tree, nodes, proxy);
     if (junction != M2_NULL_NODE)
     {

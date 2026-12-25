@@ -42,13 +42,21 @@ typedef struct m2DynamicTree
 {
     int32_t root;
     int32_t nodeCount;
-    int32_t nodeCapacity;
+    int32_t nodesUsed; // the lowest mark from which on every node is m2TreeFreshNode
     int32_t freeList;
 } m2DynamicTree;
 
 // Nodes are allocated by the world (snapshot block); the tree functions
 // take (tree, nodes) explicitly so the struct stays flat POD.
-void m2TreeInit(m2DynamicTree* tree, m2TreeNode* nodes, int32_t nodeCapacity);
+// A node never taken, as the world's creation leaves it: free, and linked
+// to the node after it. The free list ends in these, in ascending order.
+static inline m2TreeNode m2TreeFreshNode(int32_t index, int32_t nodeCapacity)
+{
+    m2TreeNode node = {0};
+    node.parent = index + 1 < nodeCapacity ? index + 1 : M2_NULL_NODE;
+    node.height = -1;
+    return node;
+}
 
 // Returns the new proxy (node) index, or M2_NULL_NODE when the pool is
 // exhausted. The caller owns fattening: aabb passed here is stored as-is.

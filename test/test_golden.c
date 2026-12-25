@@ -524,6 +524,7 @@ static void SceneRollback(void)
     uint8_t* snapshot = malloc((size_t)size);
     uint8_t* again = malloc((size_t)size);
     CHECK(Snapshot(world, snapshot, size) == size, "ROLLBACK: the snapshot writes");
+    int64_t written = SnapshotBytes(world);
 
     uint64_t first[60];
     for (int32_t i = 0; i < 60; ++i)
@@ -547,7 +548,7 @@ static void SceneRollback(void)
     }
     CHECK(same, "ROLLBACK: the restored world repeats its hash sequence");
     uint64_t hash = m2World_Hash(world);
-    uint64_t bytes = HashStateBytes(M2_HASH_INIT, snapshot, size, 0);
+    uint64_t bytes = HashStateBytes(M2_HASH_INIT, snapshot, written, 0);
     free(snapshot);
     free(again);
     m2DestroyWorld(world);

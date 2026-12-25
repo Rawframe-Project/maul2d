@@ -459,8 +459,10 @@ extern "C"
     /// several readers at once.
     M2_API uint64_t m2World_GetStepCount(const m2World* world);
 
-    /// Returns the size of this world's snapshot. It is fixed for the
-    /// world's life and fits a size_t.
+    /// Returns the most bytes a snapshot of this world can take. It goes by
+    /// the world's capacities, is fixed for the world's life and fits a
+    /// size_t. A snapshot takes less, by how much is in the world:
+    /// m2World_Snapshot says how much.
     ///
     /// @param world  The world.
     /// @return The size in bytes; 0 for a null world.
@@ -473,18 +475,23 @@ extern "C"
     /// snapshot zeroes the buffer, so it never holds what looks like part
     /// of a snapshot: a host that keeps a ring of snapshot buffers sizes
     /// them with m2World_GetSnapshotSize first, or snapshots into a spare
-    /// buffer and swaps it in on success.
+    /// buffer and swaps it in on success. A snapshot's size goes by
+    /// what is in the world, not by its capacities: store the bytes
+    /// written, not the whole buffer. The rest of the buffer is zeroed, up
+    /// to m2World_GetSnapshotSize at most, so a capacity near the
+    /// snapshot's size spares that work.
     ///
     /// @param world      The world.
-    /// @param bufferOut  Receives the snapshot; zeros over the whole
-    ///                   capacity on failure.
+    /// @param bufferOut  Receives the snapshot, and zeros behind it up to
+    ///                   the capacity or m2World_GetSnapshotSize, whichever
+    ///                   is less; zeros over the whole capacity on failure.
     /// @param capacity   The length of bufferOut, in bytes, not below 0.
     /// @param bytesOut   Receives the bytes written; with m2_errorCapacity,
     ///                   the size needed; 0 on any other failure.
     /// @return m2_success; m2_errorInvalid for a null argument or a negative
     ///         capacity;
-    ///         m2_errorCapacity when capacity is below
-    ///         m2World_GetSnapshotSize.
+    ///         m2_errorCapacity when capacity is below what the snapshot
+    ///         takes now, which m2World_GetSnapshotSize never is.
     /// @par Thread safety
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
@@ -496,8 +503,9 @@ extern "C"
     /// bodies, id pools and the step count included, returns to the
     /// snapshot's instant, bit for bit, and the event streams clear. End
     /// events a destroy or a disable queued for the next step are state:
-    /// the snapshot carries them, and the next step delivers them. Only
-    /// the minor version that wrote a snapshot reads it (M2_ABI_VERSION).
+    /// the snapshot carries them, and the next step delivers them. The
+    /// minor version that wrote a snapshot reads it (M2_ABI_VERSION), and
+    /// this one reads those of 1.9 too.
     /// The buffer is checked before any byte lands: a header from another
     /// minor version, build or world shape, an index or count out of range,
     /// flags that are not flags and non-finite state are refused, and the
@@ -508,7 +516,8 @@ extern "C"
     ///
     /// @param world   The world.
     /// @param buffer  The snapshot.
-    /// @param size    Its length, in bytes.
+    /// @param size    Its length, in bytes, or that of the buffer that holds
+    ///                it: what lies past the snapshot is not read.
     /// @return m2_success; m2_errorVersion for a snapshot another minor
     ///         version or build wrote, and m2_errorFormat for other bytes
     ///         that fail the checks, a world of another shape included,
@@ -698,8 +707,9 @@ extern "C"
     M2_API void m2WaterVolume_SetUserData(m2World* world, m2WaterVolumeId volumeId,
                                           uint64_t userData);
 
-    /// Returns a journal tape's fixed cost: its header and the snapshot it
-    /// embeds. Size a tape as this plus room for the operations.
+    /// Returns the most a journal tape can take before its first operation:
+    /// its header and the snapshot it embeds. Size a tape as this plus room
+    /// for the operations.
     ///
     /// @param world  The world.
     /// @return The size in bytes; 0 for a null world.
@@ -718,7 +728,8 @@ extern "C"
     /// @param capacity  The length of buffer, in bytes, not below 0.
     /// @return m2_success; m2_errorInvalid for a null buffer, a negative
     ///         capacity or one a size_t cannot hold; m2_errorCapacity when capacity is below
-    ///         m2World_GetJournalBaseSize; m2_errorState when the world is
+    ///         what the header and the snapshot take now, which
+    ///         m2World_GetJournalBaseSize never is; m2_errorState when the world is
     ///         already recording; m2_errorBusy from host code the world is
     ///         running.
     /// @par Thread safety

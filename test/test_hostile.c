@@ -673,7 +673,7 @@ static void TestOtherReleasesAreRefused(void)
     }
     int64_t tapeBytes = StopJournal(world);
     CHECK(tapeBytes > 0, "the tape is recorded");
-    int64_t size = m2World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* snap = (uint8_t*)malloc((size_t)size);
     CHECK(snap != NULL && Snapshot(world, snap, size) == size, "the snapshot is taken");
     if (snap == NULL || tapeBytes <= 0)
@@ -962,7 +962,7 @@ static void TestHostileSnapshotWords(void)
     NewRevoluteJoint(world, &rj);
     Step(world, 1.0f / 60.0f, 4);
 
-    int64_t size = m2World_GetSnapshotSize(world);
+    int64_t size = SnapshotBytes(world);
     uint8_t* clean = (uint8_t*)malloc((size_t)size);
     uint8_t* poisoned = (uint8_t*)malloc((size_t)size);
     CHECK(clean != NULL && poisoned != NULL, "snapshot buffers");
