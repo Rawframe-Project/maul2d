@@ -3345,25 +3345,64 @@ static void TestHeaderCounts(void)
     FreeScene(&scene);
 }
 
+// A joint of one of the eleven kinds, by its defaults.
+static m2JointId JoinByKind(m2World* world, int32_t kind, m2BodyId a, m2BodyId b)
+{
+#define M2_JOIN(at, Kind)                                                                          \
+    if (kind == (at))                                                                              \
+    {                                                                                              \
+        m2##Kind##JointDef def = m2Default##Kind##JointDef();                                      \
+        def.bodyIdA = a;                                                                           \
+        def.bodyIdB = b;                                                                           \
+        return New##Kind##Joint(world, &def);                                                      \
+    }
+    M2_JOIN(0, Revolute)
+    M2_JOIN(1, Distance)
+    M2_JOIN(2, Prismatic)
+    M2_JOIN(3, Weld)
+    M2_JOIN(4, Wheel)
+    M2_JOIN(5, Filter)
+    M2_JOIN(6, Gear)
+    M2_JOIN(7, Pulley)
+    M2_JOIN(8, Ratchet)
+    M2_JOIN(9, Motor)
+    M2_JOIN(10, Mouse)
+#undef M2_JOIN
+    return m2_nullJointId;
+}
+
+// A shape of one of the four kinds a body takes by itself.
+static void AddByKind(m2World* world, m2BodyId body, int32_t kind, bool sensor)
+{
+    m2ShapeDef def = m2DefaultShapeDef();
+    def.isSensor = sensor;
+    m2Polygon box = m2MakeBox(0.4f, 0.4f);
+    m2Circle ball = {{0.1f, 0.0f}, 0.4f};
+    m2Capsule log = {{-0.2f, 0.0f}, {0.2f, 0.0f}, 0.2f};
+    m2Segment edge = {{-0.4f, 0.4f}, {0.4f, 0.4f}};
+    m2ShapeId id = kind == 0   ? NewPolygonShape(world, body, &def, &box)
+                   : kind == 1 ? NewCircleShape(world, body, &def, &ball)
+                   : kind == 2 ? NewCapsuleShape(world, body, &def, &log)
+                               : NewSegmentShape(world, body, &def, &edge);
+    CHECK(id.index1 != 0, "every kind of shape is made");
+}
+
 // Some of every kind of object: `count` boxes, joined in pairs, a chain on
 // the first, particles joined by springs and triads, and a volume.
 static void Populate(m2World* world, int32_t count, m2BodyId* bodies)
 {
-    m2ShapeDef shapeDef = m2DefaultShapeDef();
-    m2Polygon box = m2MakeBox(0.4f, 0.4f);
     for (int32_t i = 0; i < count; ++i)
     {
         m2BodyDef def = m2DefaultBodyDef();
         def.type = i % 3 == 0 ? m2_staticBody : i % 3 == 1 ? m2_dynamicBody : m2_kinematicBody;
         def.position = (m2Pos2){0.7 * (double)i, 1.0};
+        def.enable = i % 5 != 3; // some of each type start disabled
         bodies[i] = NewBody(world, &def);
-        NewPolygonShape(world, bodies[i], &shapeDef, &box);
+        AddByKind(world, bodies[i], i % 4, i % 7 == 6);
         if (i % 3 == 2)
         {
-            m2RevoluteJointDef pin = m2DefaultRevoluteJointDef();
-            pin.bodyIdA = bodies[i - 1];
-            pin.bodyIdB = bodies[i];
-            NewRevoluteJoint(world, &pin);
+            m2JointId joint = JoinByKind(world, i / 3 % 11, bodies[i - 1], bodies[i]);
+            CHECK(joint.index1 != 0, "every kind of joint is made");
         }
     }
     m2Vec2 ridge[4] = {{-6.0f, 2.0f}, {-5.0f, 0.5f}, {-4.0f, 0.5f}, {-3.0f, 2.0f}};
