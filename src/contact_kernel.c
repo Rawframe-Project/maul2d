@@ -238,8 +238,11 @@ static void RollingRow(Pair* p, m2ContactBlock* b)
 // Re-applies last step's impulses.
 static void WarmStart(Pair* p, const m2ContactBlock* b)
 {
-    m2f8 roll = m2F8Load(b->rollingImpulse);
-    ApplySpin(p, m2F8GT(m2F8Load(b->rollingResistance), m2F8Zero()), roll);
+    if (b->rolls)
+    {
+        m2f8 roll = m2F8Load(b->rollingImpulse);
+        ApplySpin(p, m2F8GT(m2F8Load(b->rollingResistance), m2F8Zero()), roll);
+    }
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         const m2LanePoint* point = &b->points[k];
@@ -302,6 +305,10 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
         Store(world, block);
         return;
     }
+    if (stage == m2_stageRestitution && !block->bounces)
+    {
+        return;
+    }
     Pair p = GatherPair(world, block);
     if (stage == m2_stageWarmStart)
     {
@@ -316,7 +323,10 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
         Drift d = GatherDrift(world, block);
         NormalRows(&p, block, &d, stage == m2_stageSolve, invH, reversed);
         FrictionRows(&p, block, reversed);
-        RollingRow(&p, block);
+        if (block->rolls)
+        {
+            RollingRow(&p, block);
+        }
     }
     ScatterPair(world, block, &p);
 }
@@ -372,6 +382,19 @@ void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
     inert.points[0].gap = 1.0f; // separated: the row never acts
     inert.points[1].gap = 1.0f;
     m2PackContactLane(world, block, lane, &inert);
+}
+
+void m2MarkContactBlock(m2ContactBlock* block)
+{
+    float restitution = 0.0f;
+    float resistance = 0.0f;
+    for (int32_t lane = 0; lane < M2_LANES; ++lane)
+    {
+        restitution = m2MaxF(restitution, block->restitution[lane]);
+        resistance = m2MaxF(resistance, block->rollingResistance[lane]);
+    }
+    block->bounces = restitution > 0.0f;
+    block->rolls = resistance > 0.0f;
 }
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
