@@ -64,7 +64,7 @@ A line that moves unexpectedly is a determinism bug until proven otherwise. Comp
 
 ## The Box2D differential
 
-`test/differential/` steps the same scenes in Maul2D and in Box2D v3.1.1, which CMake fetches at a pinned commit, and compares what each measures. Each scene is written once in `differential.c` against a small backend; `maul_side.c` implements it on the public API and `box2d_side.c` on Box2D. Every measure has a tolerance, and a measure past it fails unless the `s_allowed` list gives the reason, usually an issue. A listed measure that matches again fails too, so the list goes when the difference does. It builds only in the `linux-differential` preset (`-DMAUL2D_DIFFERENTIAL=ON`) and runs in the nightly CI:
+`test/differential/` steps the same scenes in Maul2D and in Box2D v3.2.0, which CMake fetches at a pinned commit, and compares what each measures. Each scene is written once in `differential.c` against a small backend; `maul_side.c` implements it on the public API and `box2d_side.c` on Box2D. Every measure has a tolerance, and a measure past it fails unless the `s_allowed` list gives the reason, usually an issue. A listed measure that matches again fails too, so the list goes when the difference does. It builds only in the `linux-differential` preset (`-DMAUL2D_DIFFERENTIAL=ON`) and runs in the nightly CI:
 
 ```sh
 cmake --preset linux-differential && cmake --build --preset linux-differential
