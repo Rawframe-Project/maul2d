@@ -10,6 +10,15 @@
 
 m2Aabb m2Fatten(m2Aabb aabb);
 m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex);
+// Puts a shape without a proxy into its body's tree, at its body's pose.
+void m2InsertProxy(m2World* world, int32_t shapeIndex);
+// Sets a treed shape's reach box from its tight box.
+void m2SetReachBox(m2World* world, int32_t shapeIndex, m2Aabb tight);
+// Sets the reach boxes of the shapes no step moves, after a restore.
+void m2ReachBoxesAtRest(m2World* world);
+// Whether every treed shape lies inside its fat box and its reach box is the
+// one of its pose, for the assertion builds.
+M2_NODISCARD bool m2BoxesFit(const m2World* world);
 int32_t m2ShapeTreeIndex(const m2World* world, int32_t shapeIndex);
 // Refits a treed shape's fat box around its tight box at its body's pose
 // when the tight box has left it. Returns whether the box moved.

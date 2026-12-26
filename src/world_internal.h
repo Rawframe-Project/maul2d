@@ -282,8 +282,12 @@ typedef struct m2Broadphase
     // Per tree: two per shape slot, which no tree exhausts (ApplyWorldDef).
     int32_t treeNodeCapacity;
     int32_t* proxyIds; // per shape slot; M2_NULL_NODE when absent
-    uint8_t* inMoved;  // per shape slot dedup flag
-    int32_t* moved;    // shape indices, consumed and cleared by step
+    // Per shape slot with a proxy: its tight box at its body's pose, grown so
+    // that two shapes whose reach boxes are apart have no contact. Not state:
+    // it follows from the pose, and a restore leaves it to the next step.
+    m2Aabb* reachBoxes;
+    uint8_t* inMoved; // per shape slot dedup flag
+    int32_t* moved;   // shape indices, consumed and cleared by step
     int32_t movedCount;
     // Set by a restore, whose snapshot may leave a moving body outside its
     // boxes: the next step looks. Not state, since every step leaves each

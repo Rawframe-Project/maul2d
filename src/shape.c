@@ -203,11 +203,7 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
 // leaf, and the pool holds two nodes per shape slot (treeNodeCapacity).
 static void InsertShapeProxy(m2World* world, int32_t index)
 {
-    int32_t bodyIndex = world->shapes.shapeBody[index];
-    int32_t tree = world->bodies.types[bodyIndex];
-    world->broadphase.proxyIds[index] =
-        m2TreeInsert(&world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
-                     m2Fatten(m2ShapeTightAabb(world, index)), index);
+    m2InsertProxy(world, index);
     M2_ASSERT(world->broadphase.proxyIds[index] != M2_NULL_NODE);
     m2PushMoved(world, index);
 }
