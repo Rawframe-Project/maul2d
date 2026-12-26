@@ -602,8 +602,92 @@ static void TestDisabledBodyKeepsNoForce(void)
     m2DestroyWorld(world);
 }
 
+// Boxes in a row that hang together through one another. They are made in
+// such an order that the pass joins the row's two halves last, so one of
+// them reaches its island's first body only through another.
+static void ExpectRowSleepsTogether(bool restless)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    const double places[] = {-20.0, 0.0, 20.0, 4.0, 2.0, 1.0, 3.0};
+    m2BodyId boxes[7];
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        m2BodyDef bodyDef = m2DefaultBodyDef();
+        bodyDef.type = m2_dynamicBody;
+        bodyDef.position = (m2Pos2){places[i], 0.0};
+        bodyDef.enableSleep = i != 1 || !restless;
+        boxes[i] = NewBody(world, &bodyDef);
+        m2ShapeDef shapeDef = m2DefaultShapeDef();
+        m2Polygon unit = m2MakeBox(0.5f, 0.5f);
+        NewPolygonShape(world, boxes[i], &shapeDef, &unit);
+    }
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_GetCounters(world).touchingCount == 4, "the row's boxes touch");
+    int32_t awake = 0;
+    for (int32_t i = 0; i < 7; ++i)
+    {
+        awake += m2Body_IsAwake(world, boxes[i]) ? 1 : 0;
+    }
+    CHECK(awake == (restless ? 5 : 0),
+          restless ? "one that never sleeps keeps its row awake" : "a row at rest sleeps as one");
+    m2DestroyWorld(world);
+}
+
+// A body put to sleep by hand in a world with sleep off wakes with the
+// awake one it touches.
+static void TestSleeperWakesWithSleepOff(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    def.enableSleep = false;
+    m2World* world = NewWorld(&def);
+    m2BodyId box = AddBox(world, 0.0, 0.0);
+    m2BodyId other = AddBox(world, 1.0, 0.0);
+    Step(world, 1.0f / 60.0f, 4);
+    m2Body_SetAwake(world, box, false);
+    CHECK(!m2Body_IsAwake(world, box) && m2Body_IsAwake(world, other), "one of two sleeps");
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2Body_IsAwake(world, box), "and wakes with the other");
+    m2DestroyWorld(world);
+}
+
+// A sensor couples no islands: a spinning one does not keep the box inside
+// it awake.
+static void TestSensorKeepsNobodyAwake(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyId box = AddBox(world, 0.0, 0.0);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.angularVelocity = 1.0f;
+    m2BodyId spinner = NewBody(world, &bodyDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    shapeDef.isSensor = true;
+    m2Polygon zone = m2MakeBox(2.0f, 2.0f);
+    NewPolygonShape(world, spinner, &shapeDef, &zone);
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(m2World_GetCounters(world).touchingCount == 1, "the box is in the zone");
+    CHECK(!m2Body_IsAwake(world, box) && m2Body_IsAwake(world, spinner),
+          "the box sleeps while the zone spins on");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    ExpectRowSleepsTogether(true);
+    ExpectRowSleepsTogether(false);
+    TestSleeperWakesWithSleepOff();
+    TestSensorKeepsNobodyAwake();
     TestDisabledBodyKeepsNoForce();
     TestPushOnSleeperIsRefusedInATape();
     TestSteadyPushLetsABodySleep();
