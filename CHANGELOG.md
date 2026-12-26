@@ -9,6 +9,22 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.12.0](https://github.com/Rawframe-Project/maul2d/compare/v1.11.1...v1.12.0) (2026-12-26)
+
+This release mends capsules that passed through each other. **Results change where ends or corners meet: capsules, segments, balls in line with them, and polygons that come corner to corner. Snapshots and tapes written by 1.11 are refused** with `m2_errorVersion`. Restore old snapshots with the version that wrote them. One golden line moves, `M2_STACK_HASH`. The bytes of a snapshot and of a tape stay as they are, as do `M2_SNAPSHOT_VERSION` and `M2_JOURNAL_VERSION`.
+
+### Changed
+
+- **Speed:** the solver prepares eight contacts at once ([#466](https://github.com/Rawframe-Project/maul2d/pull/466)). With one worker and sleep off, a step of the large box pyramid and one of the scattered bodies take 6% less time (Ryzen 9 9950X under WSL2, Clang 20 with AVX2). The bits stay the same.
+
+### Fixed
+
+- **Capsules end to end** ([#467](https://github.com/Rawframe-Project/maul2d/issues/467), [#468](https://github.com/Rawframe-Project/maul2d/pull/468)): two capsules that met end to end in one line passed through each other.
+  - On a floor this was no rare case. In 600 meetings of two capsules lying there, they sank into each other in 35% with a friction of 0.6, and in all of them without friction. In the air they had to be in line within about a millimeter.
+  - A capsule at the end of a segment did the same.
+- **Touches that came too early** ([#468](https://github.com/Rawframe-Project/maul2d/pull/468)): a capsule that came at the end of another one or of a segment, a little out of line, touched it up to 20 cm before it was there. So did a ball in line with a capsule or a segment, and two pointed polygons that came tip to tip. Two boxes that came corner to corner touched less than a centimeter early. All of them now begin like every other contact, within 2 cm. A chain still stops nothing that comes at it from its ends.
+- **Sensors** ([#468](https://github.com/Rawframe-Project/maul2d/pull/468)): a sensor capsule or segment saw a capsule that came exactly in line with it only once it was in by both radii, 19 cm for two that are 20 cm thick, and saw a ball in line up to 20 cm early. Both begin at the touch now.
+
 ## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
 
 This release makes a step cheaper. The simulation steps to the same bits as 1.11.0, no golden line moves, and snapshots and tapes written by 1.11.0 are read as before.
