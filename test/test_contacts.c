@@ -874,8 +874,110 @@ static void TestStaticShapeMovedIntoASleeper(void)
                       "a wall made after the box, widened where it stands, touches it");
 }
 
+// A capsule or a ball moves toward the end of a capsule or of a segment,
+// both along one line or a little aside. They touch once the gap between them is
+// within the speculative distance, and never sink into each other.
+static void ExpectEndsMeet(bool ball, bool segment, double aside, m2Rot rotation)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    m2BodyId still = NewBody(world, &bodyDef);
+    m2Capsule log = {{-0.5f, 0.0f}, {0.5f, 0.0f}, 0.1f};
+    // Between the centers when they touch in line.
+    double reach = 0.5 + (segment ? 0.0 : 0.1) + (ball ? 0.1 : 0.6);
+    if (segment)
+    {
+        m2Segment line = {{-0.5f, 0.0f}, {0.5f, 0.0f}};
+        NewSegmentShape(world, still, &shapeDef, &line);
+    }
+    else
+    {
+        NewCapsuleShape(world, still, &shapeDef, &log);
+    }
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){reach + 0.4, aside};
+    bodyDef.rotation = rotation;
+    bodyDef.linearVelocity = (m2Vec2){-0.6f, 0.0f};
+    bodyDef.motionLocks.angularZ = true;
+    m2BodyId moving = NewBody(world, &bodyDef);
+    if (ball)
+    {
+        m2Circle circle = {{0.0f, 0.0f}, 0.1f};
+        NewCircleShape(world, moving, &shapeDef, &circle);
+    }
+    else
+    {
+        NewCapsuleShape(world, moving, &shapeDef, &log);
+    }
+
+    double gapAtTouch = 1.0;
+    double leastGap = 1.0;
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        double before = m2Body_GetPosition(world, moving).x - reach;
+        Step(world, 1.0f / 60.0f, 4);
+        double after = m2Body_GetPosition(world, moving).x - reach;
+        leastGap = after < leastGap ? after : leastGap;
+        if (m2World_GetContactEvents(world).beginCount > 0)
+        {
+            gapAtTouch = before;
+        }
+    }
+    CHECK(gapAtTouch < 0.021 && gapAtTouch > 0.0, "ends touch when they are near, not before");
+    CHECK(leastGap > -0.005, "and stop against each other");
+    double drift = m2Body_GetPosition(world, moving).y - aside;
+    CHECK(aside != 0.0 || (drift > -0.001 && drift < 0.001), "in line, neither is pushed aside");
+    m2DestroyWorld(world);
+}
+
+// A ball whose center lies on a capsule's line between its ends is inside:
+// it goes out sideways, not along the line to an end.
+static void TestBallOnACapsulesLine(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    m2Capsule log = {{-0.5f, 0.0f}, {0.5f, 0.0f}, 0.1f};
+    NewCapsuleShape(world, NewBody(world, &bodyDef), &shapeDef, &log);
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){0.25, 0.0};
+    m2BodyId ball = NewBody(world, &bodyDef);
+    m2Circle circle = {{0.0f, 0.0f}, 0.1f};
+    NewCircleShape(world, ball, &shapeDef, &circle);
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    m2Pos2 p = m2Body_GetPosition(world, ball);
+    CHECK_NEAR(p.x, 0.25, 0.01, "a ball inside a capsule stays where it is along it");
+    CHECK(p.y > 0.19 || p.y < -0.19, "and leaves it sideways");
+    m2DestroyWorld(world);
+}
+
+static void TestCapsulesMeetEndToEnd(void)
+{
+    const double asides[] = {0.0, 0.0004, 0.001, 0.01, -0.01};
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            bool ball = (k & 1) != 0;
+            bool segment = (k & 2) != 0;
+            ExpectEndsMeet(ball, segment, asides[i], (m2Rot){1.0f, 0.0f});
+            ExpectEndsMeet(ball, segment, asides[i], (m2Rot){-1.0f, 0.0f}); // the other end first
+        }
+    }
+}
+
 int main(void)
 {
+    TestCapsulesMeetEndToEnd();
+    TestBallOnACapsulesLine();
     TestCollisionFilters();
     TestEventEdgesAndSensorPairs();
     TestGroupIndex();

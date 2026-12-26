@@ -132,6 +132,29 @@ static float NearestFacingEdgePoint(const m2Polygon* a, const float* separations
     return best;
 }
 
+// Whether c lies in one line with a capsule or a segment, past an end of
+// it: neither normal shows a gap there, though c is not on the line. Sets
+// that end and how far c is from it.
+M2_NODISCARD static bool PastLineEnd(const m2Polygon* a, m2Vec2 c, m2Vec2* closest, uint16_t* id,
+                                     float* distance)
+{
+    if (a->count != 2)
+    {
+        return false;
+    }
+    m2Vec2 e = Sub(a->vertices[1], a->vertices[0]);
+    int32_t end = Dot(Sub(c, a->vertices[0]), e) < 0.0f ? 0 : 1;
+    m2Vec2 r = Sub(c, a->vertices[end]);
+    if (end == 1 && Dot(r, e) <= 0.0f)
+    {
+        return false; // between the ends
+    }
+    *closest = a->vertices[end];
+    *id = (uint16_t)(M2_FEATURE_VERTEX | (uint32_t)end);
+    *distance = sqrtf(Dot(r, r));
+    return *distance > 1.19209290e-7f;
+}
+
 m2Manifold m2CollidePolygonAndCircle(const m2Polygon* a, const m2Circle* b, m2RelativePose pose)
 {
     m2Manifold manifold = EmptyManifold();
@@ -151,7 +174,17 @@ m2Manifold m2CollidePolygonAndCircle(const m2Polygon* a, const m2Circle* b, m2Re
     m2Vec2 closest;
     float distance;
     uint16_t id;
-    if (separations[deepest] <= 0.0f)
+    bool outside = separations[deepest] > 0.0f;
+    if (outside)
+    {
+        // The nearest boundary point of an edge facing the center.
+        distance = sqrtf(NearestFacingEdgePoint(a, separations, c, &closest, &id));
+    }
+    else
+    {
+        outside = PastLineEnd(a, c, &closest, &id, &distance);
+    }
+    if (!outside)
     {
         // The center is inside the core: out through the nearest face.
         manifold.normal = a->normals[deepest];
@@ -161,8 +194,6 @@ m2Manifold m2CollidePolygonAndCircle(const m2Polygon* a, const m2Circle* b, m2Re
     }
     else
     {
-        // Outside: the nearest boundary point of an edge facing the center.
-        distance = sqrtf(NearestFacingEdgePoint(a, separations, c, &closest, &id));
         if (distance > radius + M2_SPECULATIVE_DISTANCE)
         {
             return manifold;
@@ -356,6 +387,7 @@ M2_NODISCARD static bool CornerContact(const m2Polygon* la, const m2Polygon* lb,
         clipped = m2MinF(clipped, manifold->points[k].separation);
     }
     if (!cornerA || !cornerB || distance <= 1.19209290e-7f ||
+        distance - radius > M2_SPECULATIVE_DISTANCE ||
         distance - radius + M2_MANIFOLD_TOLERANCE >= clipped)
     {
         return false;
@@ -391,7 +423,9 @@ m2Manifold m2CollidePolygons(const m2Polygon* a, const m2Polygon* b, m2RelativeP
     int32_t face = flip ? fb.index : fa.index;
     int32_t edge = MostOpposedEdge(inc, ref->normals[face]);
     m2Manifold manifold = ClipToFace(ref, inc, face, edge, flip);
-    if (m2MaxF(fa.separation, fb.separation) > M2_MANIFOLD_TOLERANCE)
+    // Two capsules in one line have no gap along any of their normals: only
+    // the clip that finds nothing shows that they lie end to end.
+    if (manifold.pointCount == 0 || m2MaxF(fa.separation, fb.separation) > M2_MANIFOLD_TOLERANCE)
     {
         (void)CornerContact(&la, &lb, flip ? edge : face, flip ? face : edge, &manifold);
     }
