@@ -11,10 +11,13 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.12.1](https://github.com/Rawframe-Project/maul2d/compare/v1.12.0...v1.12.1) (2026-12-26)
 
+This release mends a fault in games that roll back. A world that never met it steps to the same bits as in 1.12.0, no golden line moves, and snapshots and tapes of 1.12.0 are read as before. A tape of a session that met the fault replays without it, so to another hash, and a snapshot taken from such a world is refused, as it was by 1.12.0.
 
 ### Fixed
 
-* **world:** keep no old proxy in a shape of a disabled body ([#473](https://github.com/Rawframe-Project/maul2d/issues/473)) ([63f7294](https://github.com/Rawframe-Project/maul2d/commit/63f7294eea827f93d2d9e47dec51aea86b5b1816)), refs [#472](https://github.com/Rawframe-Project/maul2d/issues/472)
+- **Shapes that vanish after a restore** ([#472](https://github.com/Rawframe-Project/maul2d/issues/472), [#473](https://github.com/Rawframe-Project/maul2d/pull/473)): after `m2World_Restore`, a shape created on a disabled body could hold another shape's place in the collision tree. When the first one was destroyed, or its body changed its type, the other shape went out of collision for good, and things fell through it. A teleport or a new geometry of the disabled body could move the other shape's box.
+  - 1.10.0 to 1.12.0 have the fault, 1.9 does not.
+  - In those versions, create the body enabled, give it its shapes and only then disable it with `m2Body_Enable`.
 
 ## [1.12.0](https://github.com/Rawframe-Project/maul2d/compare/v1.11.1...v1.12.0) (2026-12-26)
 
