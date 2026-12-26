@@ -89,6 +89,9 @@ typedef struct m2Shapes
     int32_t* shapeBody; // owning body index
     int32_t* shapeNext; // body's shape list linkage (-1 = end)
     uint8_t* shapeAlive;
+    // What the fast-body pass measured of a shape, all zeros until it does
+    // and again when the geometry changes. Not state: the geometry says it.
+    m2SweepSize* sweepSizes;
     uint64_t* shapeCategory; // collision filter (snapshot state)
     uint64_t* shapeMask;
     int32_t* shapeGroup;
