@@ -337,6 +337,7 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(solver.ccdPrevPositions, m2Pos2, body, 0, 0),
     M2_STATE_ARRAY(solver.islandParent, int32_t, body, 0, 0),
     M2_STATE_ARRAY(solver.islandDisturbed, uint8_t, body, 0, 0),
+    M2_STATE_ARRAY(solver.leftBoxes, uint8_t, body, 0, 0),
     M2_STATE_ARRAY(joints.bodyJointHead, int32_t, body, 0, M2_STATE_NONE),
     M2_STATE_ARRAY(joints.jointEdgeNext, int32_t, jointEdge, 0, M2_STATE_NONE),
     M2_STATE_ARRAY(particles.particlePairA, int32_t, particlePair, 0, M2_STATE_PARTICLES),

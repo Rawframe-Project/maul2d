@@ -3598,6 +3598,43 @@ static void TestSizeGoesByContent(void)
     CHECK(taken[0] == taken[1] && taken[0] < 16384, "ten boxes take the same in any world");
 }
 
+// A snapshot may hold a moving body outside its boxes, which no world
+// writes: the first step after the restore brings the boxes to it, so it
+// meets what lies there in that step.
+static void TestBodyOutsideItsBoxesMeetsInTheFirstStep(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    bodyDef.position = (m2Pos2){50.0, 0.0};
+    NewPolygonShape(world, NewBody(world, &bodyDef), &shapeDef, &box);
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){0.0, 0.0};
+    m2BodyId mover = NewBody(world, &bodyDef);
+    NewPolygonShape(world, mover, &shapeDef, &box);
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetCounters(world).touchingCount == 0, "the boxes lie apart");
+
+    uint8_t* image = (uint8_t*)malloc((size_t)ImageSize(world));
+    CHECK(image != NULL, "room for the image");
+    if (image != NULL)
+    {
+        CopyImage(world, image, false);
+        double x = 49.1;
+        memcpy(ImageField(world, image, &world->bodies.transforms) + sizeof(m2Transform), &x,
+               sizeof(x));
+        CHECK(RestoreInto(world, world, image) == m2_success, "a body outside its box restores");
+        CHECK(m2Body_GetPosition(world, mover).x == 49.1, "at its new place");
+        Step(world, 1.0f / 60.0f, 4);
+        CHECK(m2World_GetCounters(world).touchingCount == 1, "and touches in the first step");
+        free(image);
+    }
+    m2DestroyWorld(world);
+}
+
 // The counts of dropped pairs and contacts in m2Counters stop at INT32_MAX:
 // a step whose candidates all meet each other drops more than 32 bits
 // count, and wrapping would report a few drops, or a negative number, for
@@ -3643,6 +3680,7 @@ int main(void)
     TestDistantLinkEndStaysFinite();
     TestLinkShapesInRange();
     TestRestoreKeepsTheParticleRadius();
+    TestBodyOutsideItsBoxesMeetsInTheFirstStep();
     TestDropCountsStopAtInt32Max();
     TestFailedSnapshotClearsItsBuffer();
     TestDeadSlotsAreNeverRead();

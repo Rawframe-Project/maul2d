@@ -71,7 +71,7 @@ snapshot: fpenv joint joint_edges journal snapshot_check state_block world_inter
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read state_block world_internal
 snapshot_pairs: broadphase contact geometry kept_contact snapshot_read state_block world_internal
 snapshot_read: dynamic_tree state_block world_internal
-solver: ccd contact_solver graph_color integrate joint joint_solver parallel world_internal
+solver: ccd contact_solver graph_color integrate joint joint_solver parallel proxies world_internal
 solver_base: core
 state_block: dynamic_tree state_checks world_internal world_state
 state_checks: core dynamic_tree geometry

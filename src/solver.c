@@ -18,6 +18,7 @@
 #include "joint.h"
 #include "joint_solver.h"
 #include "parallel.h"
+#include "proxies.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -371,6 +372,8 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_FAST:
         m2SweepFastBodies(w->world, begin, end);
+        // Every body of the range is where the step leaves it.
+        m2MarkLeavers(w->world, begin, end);
         break;
     default:
         RunColor(w, stage - STAGE_COLOR, begin, end);

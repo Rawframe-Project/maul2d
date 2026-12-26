@@ -296,23 +296,26 @@ M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
     return !anyoneStirring;
 }
 
-// Refits the proxies of every moving body whose tight box left its fat
-// box: fixed body order, shape-list order within a body. The step runs it
-// at its end, so the trees hold every shape where the solve left it and a
-// query between steps sees it, and again at its start, for anything moved
-// between steps without a refit of its own.
-static void MoveProxies(m2World* world)
+// Brings the boxes of every moving body around it before the pairs are
+// searched. The last step left each body inside its boxes and every call
+// that moves one refits it, so only a restore leaves anything to do.
+static void CheckBoxes(m2World* world)
 {
+#ifdef NDEBUG
+    if (world->broadphase.boxesUnchecked == 0)
+    {
+        return;
+    }
+#endif
+    m2MarkLeavers(world, 0, world->bodies.maxBodyIndex);
+#ifndef NDEBUG
     for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
     {
-        if (world->bodies.alive[i] == 0 || world->bodies.disabled[i] != 0 ||
-            world->bodies.types[i] == (uint8_t)m2_staticBody ||
-            (world->bodies.types[i] == (uint8_t)m2_dynamicBody && world->bodies.asleep[i] != 0))
-        {
-            continue;
-        }
-        m2RefitBodyProxies(world, i);
+        M2_ASSERT(world->broadphase.boxesUnchecked != 0 || world->solver.leftBoxes[i] == 0);
     }
+#endif
+    m2RefitLeavers(world);
+    world->broadphase.boxesUnchecked = 0;
 }
 
 M2_NODISCARD static bool IsSensorPair(const m2World* world, int32_t i)
@@ -521,7 +524,7 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     // Collide first: broadphase and narrowphase build fresh manifolds from
     // the current positions (warm-start impulses carry over through them),
     // then the solver moves the world.
-    MoveProxies(world);
+    CheckBoxes(world);
     world->contacts.oldPairCount = world->contacts.pairCount;
     m2StashContacts(world);
     m2UpdatePairs(world);
@@ -556,7 +559,9 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     m2SolveStep(world, dt, substepCount);
     uint64_t tSolve = m2TimeNowNs();
     m2UpdateSleep(world, dt);
-    MoveProxies(world);
+    // The solve marked the bodies that left their boxes. Moved now, the trees
+    // hold every shape where the step leaves it, for a query between steps.
+    m2RefitLeavers(world);
     EmitSensorEvents(world);
 #ifdef MAUL2D_VALIDATE
     // The validate build walks the invariants after every step.
