@@ -112,6 +112,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/journal.c
     src/journal_replay.c
     src/kept_contact.c
+    src/kept_lanes.c
     src/manifold.c
     src/mass.c
     src/math_functions.c

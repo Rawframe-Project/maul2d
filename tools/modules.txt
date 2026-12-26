@@ -9,7 +9,7 @@ broadphase: contact island joint_edges parallel proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
 ccd: broadphase contact distance joint_edges kept_contact math_functions rotation solver_base world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
-contact: fpenv kept_contact math_functions object_ids parallel world_internal
+contact: fpenv kept_contact kept_lanes math_functions object_ids parallel world_internal
 contact_constraint: solver_base
 contact_kernel: body_rows contact_constraint simd world_internal
 contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base world_internal
@@ -48,6 +48,7 @@ joint_wheel: body broadphase fpenv joint joint_solver journal object_ids solver_
 journal: fpenv geometry world_internal
 journal_replay: body joint journal shape world_internal
 kept_contact: geometry solver_base world_internal
+kept_lanes: kept_contact simd solver_base world_internal
 manifold: core geometry
 mass: geometry world_internal
 math_functions: core fpenv rotation

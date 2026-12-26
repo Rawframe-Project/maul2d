@@ -387,7 +387,7 @@ typedef struct PairWriter
 } PairWriter;
 
 // Adds a pair, or counts it when the table is full. False for that.
-static bool WritePair(PairWriter* writer, uint64_t key, uint8_t touching)
+M2_NODISCARD static bool WritePair(PairWriter* writer, uint64_t key, uint8_t touching)
 {
     m2World* world = writer->world;
     if (writer->count == world->contacts.pairCapacity)

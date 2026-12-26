@@ -11,8 +11,6 @@
 #include "geometry.h"
 #include "world_internal.h"
 
-#include <math.h>
-
 // Fat margin in meters: how far a shape may move before its proxy refits.
 #define M2_AABB_MARGIN 0.1
 
@@ -41,21 +39,13 @@ m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex)
 #define M2_REACH_ERROR 4e-6
 #define M2_PLACE_ERROR 1e-15
 
-// The larger of two magnitudes.
-static double Farther(double a, double b)
-{
-    double x = fabs(a);
-    double y = fabs(b);
-    return x > y ? x : y;
-}
-
 static m2Aabb ReachBox(const m2World* world, int32_t shapeIndex, m2Aabb tight)
 {
     m2Pos2 origin = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].p;
-    double far1 = Farther(tight.lowerBound.x - origin.x, tight.upperBound.x - origin.x);
-    double far2 = Farther(tight.lowerBound.y - origin.y, tight.upperBound.y - origin.y);
-    double place = Farther(tight.lowerBound.x, tight.upperBound.x) +
-                   Farther(tight.lowerBound.y, tight.upperBound.y);
+    double far1 = m2Farther(tight.lowerBound.x - origin.x, tight.upperBound.x - origin.x);
+    double far2 = m2Farther(tight.lowerBound.y - origin.y, tight.upperBound.y - origin.y);
+    double place = m2Farther(tight.lowerBound.x, tight.upperBound.x) +
+                   m2Farther(tight.lowerBound.y, tight.upperBound.y);
     double reach = M2_REACH + M2_REACH_ERROR * (far1 + far2) + M2_PLACE_ERROR * place;
     return (m2Aabb){{tight.lowerBound.x - reach, tight.lowerBound.y - reach},
                     {tight.upperBound.x + reach, tight.upperBound.y + reach}};
