@@ -301,20 +301,16 @@ M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
 // that moves one refits it, so only a restore leaves anything to do.
 static void CheckBoxes(m2World* world)
 {
-#ifdef NDEBUG
     if (world->broadphase.boxesUnchecked == 0)
     {
+#ifndef NDEBUG
+        M2_ASSERT(m2BoxesFit(world));
+#endif
         return;
     }
-#endif
     m2MarkLeavers(world, 0, world->bodies.maxBodyIndex);
-#ifndef NDEBUG
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
-    {
-        M2_ASSERT(world->broadphase.boxesUnchecked != 0 || world->solver.leftBoxes[i] == 0);
-    }
-#endif
     m2RefitLeavers(world);
+    m2ReachBoxesAtRest(world);
     world->broadphase.boxesUnchecked = 0;
 }
 
