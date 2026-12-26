@@ -38,6 +38,8 @@ typedef struct m2ContactBlock
     int32_t lanes;
     int32_t pointCount;
     int32_t first; // its first constraint's place in solver.colorOrder
+    bool bounces;  // some lane has restitution
+    bool rolls;    // some lane has rolling resistance
     int32_t bodyA[M2_LANES];
     int32_t bodyB[M2_LANES];
     int32_t pairIndex[M2_LANES];
@@ -66,6 +68,9 @@ typedef struct m2ContactBlock
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
                        const m2ContactConstraint* c);
 void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane, int32_t dummyBody);
+// Notes which rows a block needs beside those every contact has, once all
+// its lanes are packed; the stages leave the others out.
+void m2MarkContactBlock(m2ContactBlock* block);
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c);
 // Reads everything a lane's preparation wrote back into its constraint,
 // whose bodies, masses, pair and point count it keeps.
