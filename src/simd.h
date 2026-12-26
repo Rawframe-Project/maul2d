@@ -931,6 +931,26 @@ static inline m2f4 m2F4ShuffleScalar(m2f4 v, int i0, int i1, int i2, int i3)
 
 #endif
 
+// The lanes of a comparison's result that hold, bit i for lane i. Each lane
+// is all ones or all zeros: for others, such as the signs to flip, NEON
+// gives another answer than the rest.
+static inline int32_t m2F4LaneMask(m2f4 mask)
+{
+#if defined(M2_SIMD4_SSE2)
+    return _mm_movemask_ps(mask);
+#elif defined(M2_SIMD4_NEON)
+    static const uint32_t bits[4] = {1, 2, 4, 8};
+    return (int32_t)vaddvq_u32(vandq_u32(vreinterpretq_u32_f32(mask), vld1q_u32(bits)));
+#elif defined(M2_SIMD4_WASM)
+    return (int32_t)wasm_i32x4_bitmask(mask);
+#else
+    uint32_t lanes[4];
+    memcpy(lanes, mask.v, sizeof(lanes));
+    return (int32_t)(lanes[0] >> 31 | (lanes[1] >> 31) << 1 | (lanes[2] >> 31) << 2 |
+                     (lanes[3] >> 31) << 3);
+#endif
+}
+
 // What every backend spells the same way.
 static inline m2f4 m2F4Set1(float x)
 {
