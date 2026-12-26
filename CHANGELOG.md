@@ -11,12 +11,15 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
 
+This release makes a step cheaper. The simulation steps to the same bits as 1.11.0, no golden line moves, and snapshots and tapes written by 1.11.0 are read as before.
 
 ### Changed
 
-* **solver:** select the constraints on the workers ([#459](https://github.com/Rawframe-Project/maul2d/issues/459)) ([b111da8](https://github.com/Rawframe-Project/maul2d/commit/b111da81f318ff74918a667931b05f08330b85ed)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
-* **world:** build the islands only when something reads them ([#461](https://github.com/Rawframe-Project/maul2d/issues/461)) ([ae5981f](https://github.com/Rawframe-Project/maul2d/commit/ae5981fe504a1f73bc2ed32c41da99bfa1dbf270)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
-* **world:** look for the boxes left on the solver's workers ([#458](https://github.com/Rawframe-Project/maul2d/issues/458)) ([3ad8b49](https://github.com/Rawframe-Project/maul2d/commit/3ad8b4922d3b457c025aa9cf69f6a1b31faa12c0)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
+- **Speed:** a step takes 7% to 11% fewer instructions with one worker and sleep off, in the four scenes of the [performance page](https://github.com/Rawframe-Project/maul2d/blob/v1.11.1/docs/internals/performance.md): 33.5 instead of 36.2 million in the large pyramid, 13.0 instead of 14.5 million in the joint grid.
+- **Bodies that move:** the workers find the bodies that left their boxes in the broadphase, and the calling thread moves only those ([#458](https://github.com/Rawframe-Project/maul2d/pull/458)). It used to look at every moving body twice a step.
+- **Contacts and joints:** the workers find which ones the solver has to solve ([#459](https://github.com/Rawframe-Project/maul2d/pull/459)). With four workers, planning the large pyramid's solve takes 0.07 ms instead of 0.11 (Ryzen 9 9950X under WSL2, Clang 20 with AVX2).
+- **Islands and sleep:** with sleep off and nobody asleep, no island is built ([#461](https://github.com/Rawframe-Project/maul2d/pull/461)). With sleep on, building the islands and putting them to sleep takes 30% to 55% less time in the same four scenes (Mac, four workers).
+- **Memory:** a world takes one byte more for each body of its capacity, one byte less for each contact pair and four bytes less for each joint. Snapshots keep their size.
 
 ## [1.11.0](https://github.com/Rawframe-Project/maul2d/compare/v1.10.0...v1.11.0) (2026-12-25)
 
