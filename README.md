@@ -76,15 +76,15 @@ Then build [your first world](docs/user/getting-started.md#a-first-world), or co
 
 ## Maul2D or Box2D?
 
-[Box2D](https://github.com/erincatto/box2d) is excellent. Maul2D's solver follows its v3 design, and Box2D is the measure of Maul2D's speed: the [performance page](docs/internals/performance.md) times both on the same scenes and lists the targets not met yet.
+[Box2D](https://github.com/erincatto/box2d) is excellent. Maul2D's solver follows its v3 design, and Box2D is the measure of Maul2D's speed: the [performance page](docs/internals/performance.md) times it against Box2D v3.1.1 on the same scenes and lists the targets not met yet.
 
 Both engines give the same results on every platform, and since v3.2 Box2D can snapshot a world and record a session too. They differ here:
 
 | Choose Maul2D if you need | Choose Box2D if you need |
 |---|---|
-| Snapshots and recordings that belong to the stable API. Box2D calls its snapshots experimental | The engine with the longest track record |
+| Snapshots and recordings that belong to the stable API. Box2D [calls its snapshots experimental](https://github.com/erincatto/box2d/blob/v3.2.0/docs/recording.md#snapshot) | The engine with the longest track record |
 | Saved state that moves between 32-bit and 64-bit builds and between patch releases | A snapshot that can make a new world by itself, and a viewer for recordings |
-| Damaged state refused before anything in the world changes | Your own code deciding which contacts count, or worlds in double precision |
+| Saved state checked as untrusted input before anything in the world changes | Your own code deciding which contacts count |
 | Particle fluids in the same world | A large community, and bindings for many languages |
 
 ## What is inside
