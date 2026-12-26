@@ -322,8 +322,11 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
     {
         Drift d = GatherDrift(world, block);
         NormalRows(&p, block, &d, stage == m2_stageSolve, invH, reversed);
-        FrictionRows(&p, block, reversed);
-        if (block->rolls)
+        if (stage == m2_stageRelax)
+        {
+            FrictionRows(&p, block, reversed);
+        }
+        if (stage == m2_stageRelax && block->rolls)
         {
             RollingRow(&p, block);
         }
