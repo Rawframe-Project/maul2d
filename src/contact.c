@@ -8,6 +8,7 @@
 
 #include "fpenv.h"
 #include "kept_contact.h"
+#include "kept_lanes.h"
 #include "math_functions.h"
 #include "object_ids.h"
 #include "parallel.h"
@@ -403,6 +404,25 @@ M2_NODISCARD static bool TestFindsNothing(const m2World* world, int32_t shapeA, 
 }
 #endif
 
+// Whether pair i's shapes are too far apart to touch, which the contact test
+// would find too; the pair then gets an empty contact. Not to be asked while
+// a kept contact, which measures by itself, may go on.
+M2_NODISCARD static inline bool TooFarApart(m2World* world, int32_t i)
+{
+    int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
+    int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+    if (m2Aabb_Overlaps(world->broadphase.reachBoxes[shapeA], world->broadphase.reachBoxes[shapeB]))
+    {
+        return false;
+    }
+#ifndef NDEBUG
+    M2_ASSERT(TestFindsNothing(world, shapeA, shapeB));
+#endif
+    memset(&world->contacts.manifolds[i], 0, sizeof(m2Manifold));
+    memset(&world->contacts.keptContacts[i], 0, sizeof(m2KeptContact));
+    return true;
+}
+
 // Pair i's contact, from the last step's in place `old`, -1 for a new pair.
 static void UpdateContact(m2World* world, int32_t i, int32_t old)
 {
@@ -423,16 +443,8 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
             return;
         }
     }
-    if (!m2Aabb_Overlaps(world->broadphase.reachBoxes[shapeA],
-                         world->broadphase.reachBoxes[shapeB]))
+    if (TooFarApart(world, i))
     {
-        // Too far apart to touch, which the contact test would find too. A
-        // kept contact measures by itself and has had its say.
-#ifndef NDEBUG
-        M2_ASSERT(TestFindsNothing(world, shapeA, shapeB));
-#endif
-        memset(manifold, 0, sizeof(*manifold));
-        memset(kept, 0, sizeof(*kept));
         return;
     }
     if (old >= 0 && !wasKept && ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
@@ -467,12 +479,33 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     *kept = m2KeepContact(world, shapeA, shapeB, manifold);
 }
 
+// Lets the group's contacts go on, those that do not one by one, and
+// empties it.
+static void FinishKept(m2World* world, m2KeptGroup* group)
+{
+    bool done[M2_KEPT_LANES] = {false};
+    if (group->count > 0)
+    {
+        m2KeptGroupGoesOn(world, group, done);
+    }
+    for (int32_t k = 0; k < group->count; ++k)
+    {
+        if (!done[k])
+        {
+            UpdateContact(world, group->pairs[k], group->old[k]);
+        }
+    }
+    group->count = 0;
+}
+
 // Each pair writes only its own contact, so the range splits freely across
 // workers without touching the arithmetic. Both lists are sorted by key.
 static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
 {
     m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
     int32_t old = begin < end ? FirstOldPair(world, world->contacts.pairKeys[begin]) : 0;
+    m2KeptGroup group;
+    group.count = 0;
     for (int32_t i = begin; i < end; ++i)
     {
         uint64_t key = world->contacts.pairKeys[i];
@@ -482,8 +515,23 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
         }
         bool held =
             old < world->contacts.oldPairCount && world->contacts.oldPairScratch[old] == key;
-        UpdateContact(world, i, held ? old : -1);
+        if (held && m2IsKept(&world->contacts.keptScratch[old]))
+        {
+            group.pairs[group.count] = i;
+            group.old[group.count] = old;
+            group.count += 1;
+            if (group.count == M2_KEPT_LANES)
+            {
+                FinishKept(world, &group);
+            }
+            continue;
+        }
+        if (!TooFarApart(world, i))
+        {
+            UpdateContact(world, i, held ? old : -1);
+        }
     }
+    FinishKept(world, &group);
 }
 
 void m2UpdateContacts(m2World* world)
