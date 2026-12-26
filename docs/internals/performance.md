@@ -26,14 +26,16 @@ test/differential/count_instructions.sh
 
 ## Where it stands
 
-Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D, both built with Clang 20 at `-O3` with AVX2: times on a quiet machine, the best of seven runs in turn, instructions from the processor's own counter, one thread, start-up taken out. The times are those of 1.11.0, the instructions those of 1.11.1, which makes a step cheaper without another result. A ratio is Maul2D's figure over Box2D's; above 1 is slower.
+Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D, both built with Clang 20 at `-O3` with AVX2: times on a quiet machine, the best of eight runs in turn, instructions from the processor's own counter, one thread, start-up taken out. Maul2D is 1.11.1. A ratio is Maul2D's figure over Box2D's; above 1 is slower.
 
 | scene | Maul2D ms, 1 worker | Box2D ms | ratio | Maul2D ms, 4 workers | Box2D ms | ratio | instructions per step, Maul2D / Box2D | ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large_pyramid | 1.99 | 2.33 | 0.85 | 0.82 | 0.76 | 1.07 | 33.5 M / 36.9 M | 0.91 |
-| scatter | 0.93 | 0.78 | 1.20 | 0.50 | 0.37 | 1.35 | 13.3 M / 10.5 M | 1.27 |
-| joint_grid | 0.92 | 1.04 | 0.88 | 0.52 | 0.43 | 1.21 | 13.0 M / 19.6 M | 0.66 |
-| bullets | 0.37 | 0.39 | 0.95 | 0.25 | 0.24 | 1.06 | 4.0 M / 3.4 M | 1.18 |
+| large_pyramid | 1.82 | 2.31 | 0.79 | 0.73 | 0.84 | 0.87 | 33.5 M / 36.9 M | 0.91 |
+| scatter | 0.87 | 0.77 | 1.13 | 0.43 | 0.40 | 1.06 | 13.3 M / 10.5 M | 1.27 |
+| joint_grid | 0.90 | 1.04 | 0.86 | 0.43 | 0.45 | 0.97 | 13.0 M / 19.6 M | 0.66 |
+| bullets | 0.36 | 0.40 | 0.91 | 0.22 | 0.24 | 0.94 | 4.0 M / 3.4 M | 1.18 |
+
+With four workers the times spread more from one session to the next: Box2D's own best for the pyramid was 0.75 ms in another session, and for the joint grid 0.41. So the joint grid counts as level and not as met.
 
 The pinned Box2D makes every contact anew at each step, while Maul2D keeps one that hardly moves ([overview.md](overview.md)), so a scene at rest compares less work with more.
 
@@ -45,7 +47,7 @@ Every target is a ratio of 1 or less: no slower than Box2D at the same work.
 | --- | --- | --- | --- | --- |
 | time, 1 worker | met | not met, #391 | met | met |
 | instructions per step | met | not met, #391 | met | not met, #393 |
-| time, 4 workers | not met, #389 | not met, #389 | not met, #389 | not met, #389 |
+| time, 4 workers | met | not met, #389 | level, #389 | met |
 
 ## Where the time goes
 
