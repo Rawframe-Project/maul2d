@@ -9,6 +9,13 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.12.1](https://github.com/Rawframe-Project/maul2d/compare/v1.12.0...v1.12.1) (2026-12-26)
+
+
+### Fixed
+
+* **world:** keep no old proxy in a shape of a disabled body ([#473](https://github.com/Rawframe-Project/maul2d/issues/473)) ([63f7294](https://github.com/Rawframe-Project/maul2d/commit/63f7294eea827f93d2d9e47dec51aea86b5b1816)), refs [#472](https://github.com/Rawframe-Project/maul2d/issues/472)
+
 ## [1.12.0](https://github.com/Rawframe-Project/maul2d/compare/v1.11.1...v1.12.0) (2026-12-26)
 
 This release mends capsules that passed through each other. **Results change where ends or corners meet: capsules, segments, balls in line with them, and polygons that come corner to corner. Snapshots and tapes written by 1.11 are refused** with `m2_errorVersion`. Restore old snapshots with the version that wrote them. One golden line moves, `M2_STACK_HASH`. The bytes of a snapshot and of a tape stay as they are, as do `M2_SNAPSHOT_VERSION` and `M2_JOURNAL_VERSION`.
