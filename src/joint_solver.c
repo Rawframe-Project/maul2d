@@ -121,18 +121,28 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
     c->angle = m2UnwindAngleWork(m2RelativeJointAngle(qA, qB) - joints->jointRefAngle[j]);
 }
 
-int32_t m2SelectJoints(m2World* world)
+// A revolute joint with no motor, limit or spring, and no impulse left
+// from one: the point pair alone holds it, so a block can.
+M2_NODISCARD static bool IsPlain(const m2World* world, int32_t joint)
 {
-    int32_t count = 0;
-    for (int32_t j = 0; j < world->joints.maxJointIndex; ++j)
+    const m2Joints* joints = &world->joints;
+    return joints->jointType[joint] == (uint8_t)m2_revoluteJoint &&
+           joints->jointFlags[joint] == 0 && joints->jointSpringImpulse[joint] == 0.0f &&
+           joints->jointMotorImpulse[joint] == 0.0f && joints->jointLowerImpulse[joint] == 0.0f &&
+           joints->jointUpperImpulse[joint] == 0.0f;
+}
+
+void m2SelectJoints(m2World* world, int32_t begin, int32_t end)
+{
+    for (int32_t j = begin; j < end; ++j)
     {
+        uint32_t marks = 0;
         if (JointSolves(world, j))
         {
-            world->solver.jointOrder[count] = j;
-            count += 1;
+            marks = M2_JOINT_SOLVED | (IsPlain(world, j) ? M2_JOINT_PLAIN : 0u);
         }
+        world->solver.jointColors[j] = (uint8_t)marks;
     }
-    return count;
 }
 
 void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begin, int32_t end,
@@ -147,15 +157,6 @@ void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begi
                               world->bodies.transforms[c->bodyB].q};
         s_kinds[c->type]->prepare(world, c, &frame);
     }
-}
-
-bool m2JointIsPlain(const m2World* world, int32_t joint)
-{
-    const m2Joints* joints = &world->joints;
-    return joints->jointType[joint] == (uint8_t)m2_revoluteJoint &&
-           joints->jointFlags[joint] == 0 && joints->jointSpringImpulse[joint] == 0.0f &&
-           joints->jointMotorImpulse[joint] == 0.0f && joints->jointLowerImpulse[joint] == 0.0f &&
-           joints->jointUpperImpulse[joint] == 0.0f;
 }
 
 size_t m2JointBlockScratchBytes(int32_t jointCapacity)
