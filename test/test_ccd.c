@@ -961,8 +961,87 @@ static void TestCompoundBulletStopsBesideTheWallItRestsOn(void)
     m2DestroyWorld(world);
 }
 
+// The pass remembers how thin a shape is. A ball that was wide when it was
+// measured and is thin now, by a new geometry or by a restore, has to stop
+// at a wall it would have been too wide to pass before.
+static void TestThinnessFollowsTheShape(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    AddWall(world, 5.0, 0.01f, 4.0f);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.type = m2_dynamicBody;
+    m2BodyId ball = NewBody(world, &bodyDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Circle wide = {{0.0f, 0.0f}, 1.0f};
+    m2Circle thin = {{0.0f, 0.0f}, 0.05f};
+    m2ShapeId shape = NewCircleShape(world, ball, &shapeDef, &thin);
+    int64_t capacity = SnapshotBytes(world);
+    void* buffer = malloc((size_t)capacity);
+    int64_t size = Snapshot(world, buffer, capacity);
+
+    for (int32_t round = 0; round < 2; ++round)
+    {
+        m2Shape_SetCircle(world, shape, &wide);
+        Step(world, 1.0f / 60.0f, 4);
+        if (round == 0)
+        {
+            m2Shape_SetCircle(world, shape, &thin);
+        }
+        else
+        {
+            CHECK(Restore(world, buffer, size), "the thin ball is restored");
+        }
+        // 0.47 m a step: less than half the wide ball's radius.
+        m2Body_SetTransform(world, ball, (m2Pos2){0.17, 0.0}, (m2Rot){1.0f, 0.0f});
+        m2Body_SetLinearVelocity(world, ball, (m2Vec2){28.0f, 0.0f});
+        for (int32_t i = 0; i < 30; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m2Body_GetPosition(world, ball).x < 5.0,
+              round == 0 ? "a ball made thin stops at the wall" : "as does a restored one");
+    }
+    free(buffer);
+    m2DestroyWorld(world);
+}
+
+// A plank turning about a center far from its middle, slowly and by half a
+// turn a step. An assertion build holds that no body the pass lets go at
+// once would have swept.
+static void TestTurnsAboutAFarCenter(void)
+{
+    const float spins[] = {0.81f, 3.0f, 60.0f, 188.5f};
+    for (int32_t k = 0; k < 4; ++k)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        m2BodyDef bodyDef = m2DefaultBodyDef();
+        bodyDef.type = m2_dynamicBody;
+        m2BodyId plank = NewBody(world, &bodyDef);
+        m2ShapeDef shapeDef = m2DefaultShapeDef();
+        m2Polygon box = m2MakeBox(1.0f, 0.05f);
+        NewPolygonShape(world, plank, &shapeDef, &box);
+        m2MassData mass = m2Body_GetMassData(world, plank);
+        mass.center = (m2Vec2){0.9f, 0.0f};
+        m2Body_SetMassData(world, plank, mass);
+        m2Body_SetAngularVelocity(world, plank, spins[k]);
+        for (int32_t i = 0; i < 10; ++i)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        float spin = m2Body_GetAngularVelocity(world, plank);
+        CHECK(spin > 0.9f * spins[k], "nothing stops a plank alone");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
+    TestThinnessFollowsTheShape();
+    TestTurnsAboutAFarCenter();
     TestCompoundBulletStopsBesideTheWallItRestsOn();
     TestSpinningBulletsStayInTheArena();
     TestBulletSlidesAlongWall();
