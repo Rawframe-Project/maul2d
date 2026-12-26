@@ -285,6 +285,10 @@ typedef struct m2Broadphase
     uint8_t* inMoved;  // per shape slot dedup flag
     int32_t* moved;    // shape indices, consumed and cleared by step
     int32_t movedCount;
+    // Set by a restore, whose snapshot may leave a moving body outside its
+    // boxes: the next step looks. Not state, since every step leaves each
+    // body inside its boxes and every call that moves one refits it.
+    uint8_t boxesUnchecked;
 } m2Broadphase;
 
 // Contacts: the sorted pair list and its manifolds (manifolds[i]
@@ -353,6 +357,7 @@ typedef struct m2SolverScratch
     void* jointBlocks;         // wide SoA blocks of plain joints (step-transient)
     int32_t* islandParent;     // union-find scratch (step-transient)
     uint8_t* islandDisturbed;  // island flags scratch (step-transient)
+    uint8_t* leftBoxes;        // per body: outside a fat box (step-transient)
     m2Pos2* ccdPrevPositions;  // bullet substep origins (step-transient)
     uint8_t* touchingScratch;  // pair-touching carry scratch (step-transient)
     uint32_t* colorMasks;      // per body: colors already used (step-transient)

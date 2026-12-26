@@ -35,15 +35,23 @@ int32_t m2ShapeTreeIndex(const m2World* world, int32_t shapeIndex)
     return world->bodies.types[world->shapes.shapeBody[shapeIndex]];
 }
 
-bool m2RefitProxy(m2World* world, int32_t shapeIndex)
+// Whether a treed shape's fat box holds its tight box.
+M2_NODISCARD static bool Holds(const m2World* world, int32_t shapeIndex, m2Aabb tight)
 {
     int32_t proxy = world->broadphase.proxyIds[shapeIndex];
-    m2Aabb tight = m2ShapeTightAabb(world, shapeIndex);
     int32_t tree = m2ShapeTreeIndex(world, shapeIndex);
-    if (m2Aabb_Contains(world->broadphase.treeNodes[tree][proxy].aabb, tight))
+    return m2Aabb_Contains(world->broadphase.treeNodes[tree][proxy].aabb, tight);
+}
+
+bool m2RefitProxy(m2World* world, int32_t shapeIndex)
+{
+    m2Aabb tight = m2ShapeTightAabb(world, shapeIndex);
+    if (Holds(world, shapeIndex, tight))
     {
         return false;
     }
+    int32_t proxy = world->broadphase.proxyIds[shapeIndex];
+    int32_t tree = m2ShapeTreeIndex(world, shapeIndex);
     m2TreeMove(&world->broadphase.trees[tree], world->broadphase.treeNodes[tree], proxy,
                m2Fatten(tight));
     return true;
@@ -57,6 +65,48 @@ void m2RefitBodyProxies(m2World* world, int32_t bodyIndex)
         if (world->broadphase.proxyIds[s] != M2_NULL_NODE && m2RefitProxy(world, s))
         {
             m2PushMoved(world, s);
+        }
+    }
+}
+
+// The bodies whose boxes follow them: enabled, not static, and awake if
+// dynamic.
+M2_NODISCARD static bool BoxesFollow(const m2World* world, int32_t i)
+{
+    return world->bodies.alive[i] != 0 && world->bodies.disabled[i] == 0 &&
+           world->bodies.types[i] != (uint8_t)m2_staticBody &&
+           (world->bodies.types[i] != (uint8_t)m2_dynamicBody || world->bodies.asleep[i] == 0);
+}
+
+M2_NODISCARD static bool LeftItsBoxes(const m2World* world, int32_t bodyIndex)
+{
+    for (int32_t s = world->bodies.bodyShapeHead[bodyIndex]; s != -1;
+         s = world->shapes.shapeNext[s])
+    {
+        if (world->broadphase.proxyIds[s] != M2_NULL_NODE &&
+            !Holds(world, s, m2ShapeTightAabb(world, s)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void m2MarkLeavers(m2World* world, int32_t begin, int32_t end)
+{
+    for (int32_t i = begin; i < end; ++i)
+    {
+        world->solver.leftBoxes[i] = BoxesFollow(world, i) && LeftItsBoxes(world, i) ? 1 : 0;
+    }
+}
+
+void m2RefitLeavers(m2World* world)
+{
+    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    {
+        if (world->solver.leftBoxes[i] != 0)
+        {
+            m2RefitBodyProxies(world, i);
         }
     }
 }
