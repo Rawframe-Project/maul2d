@@ -177,6 +177,7 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     // memset first: deterministic union tail bytes in the snapshot.
     memset(&sh->shapeGeometry[index], 0, sizeof(m2ShapeGeometry));
     sh->shapeGeometry[index] = *geometry;
+    sh->sweepSizes[index] = (m2SweepSize){0.0f, 0.0f};
     sh->shapeDensity[index] = def->density;
     sh->shapeFriction[index] = def->friction;
     sh->shapeRestitution[index] = def->restitution;
@@ -610,6 +611,7 @@ static void SetGeometryInternal(m2World* world, m2ShapeId shapeId, int32_t index
     }
     memset(&world->shapes.shapeGeometry[index], 0, sizeof(m2ShapeGeometry));
     world->shapes.shapeGeometry[index] = *geometry;
+    world->shapes.sweepSizes[index] = (m2SweepSize){0.0f, 0.0f};
     m2RecomputeMass(world, body);
     m2WakeIfDynamic(world, body);
     // The box is refitted now, as a teleport refits it: the step refits

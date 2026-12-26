@@ -85,39 +85,6 @@ static float BulletBoundingRadius(const m2World* world, int32_t body)
     return radius;
 }
 
-// Half a shape's thinnest width: a circle's or capsule's radius, a
-// polygon's least depth from its middle to an edge plus its radius, 0 for
-// a segment, which has no width.
-static float ShapeThinnest(const m2ShapeGeometry* g)
-{
-    if (g->type == m2_circleShape)
-    {
-        return g->circle.radius;
-    }
-    if (g->type == m2_capsuleShape)
-    {
-        return g->capsule.radius;
-    }
-    if (g->type != m2_polygonShape)
-    {
-        return 0.0f;
-    }
-    m2Vec2 mid = {0.0f, 0.0f};
-    for (int32_t v = 0; v < g->polygon.count; ++v)
-    {
-        mid.x += g->polygon.vertices[v].x / (float)g->polygon.count;
-        mid.y += g->polygon.vertices[v].y / (float)g->polygon.count;
-    }
-    float width = 1.0e30f;
-    for (int32_t v = 0; v < g->polygon.count; ++v)
-    {
-        m2Vec2 n = g->polygon.normals[v];
-        m2Vec2 d = {g->polygon.vertices[v].x - mid.x, g->polygon.vertices[v].y - mid.y};
-        width = m2MinF(width, n.x * d.x + n.y * d.y);
-    }
-    return width + g->polygon.radius;
-}
-
 // Half the bullet's thinnest width: the move under which a substep cannot
 // carry it through anything, since a contact catches it first. A capsule
 // or a thin box is far thinner than its bounding circle; a segment has no
@@ -127,7 +94,7 @@ static float BulletThinnest(const m2World* world, int32_t body)
     float thinnest = 1.0e30f;
     for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
     {
-        thinnest = m2MinF(thinnest, ShapeThinnest(&world->shapes.shapeGeometry[s]));
+        thinnest = m2MinF(thinnest, m2ShapeThinnest(&world->shapes.shapeGeometry[s]));
     }
     return thinnest;
 }
@@ -516,6 +483,33 @@ M2_NODISCARD static bool SweepsAsFast(const m2World* world, int32_t shape)
            world->shapes.shapeGeometry[shape].type != m2_chainSegmentShape;
 }
 
+// Whether a body moved too little to sweep, by bounds alone: an angle below
+// a quarter turn is at most pi / 2 times its sine, and no point lies further
+// from the center than the center and the shape reach from the origin. The
+// margins cover the rounding, so a body it lets go would not have swept.
+// Measures the body's shapes the first time.
+M2_NODISCARD static bool SurelySlow(m2World* world, int32_t body)
+{
+    float thinnest = 1.0e30f;
+    float reach = 0.0f;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        m2SweepSize* size = &world->shapes.sweepSizes[s];
+        if (size->reach == 0.0f)
+        {
+            *size = m2MeasureSweepSize(&world->shapes.shapeGeometry[s]);
+        }
+        thinnest = m2MinF(thinnest, size->thinnest);
+        reach = m2MaxF(reach, size->reach);
+    }
+    m2Vec2 lc = world->bodies.localCenters[body];
+    m2Vec2 move = world->solver.bodyStates[body].dp;
+    m2Rot dq = world->solver.bodyStates[body].dq;
+    float turned = 1.58f * m2AbsF(dq.s) * (reach + m2AbsF(lc.x) + m2AbsF(lc.y));
+    float room = 0.998f * M2_FAST_FRACTION * thinnest - turned;
+    return dq.c > 0.0f && room > 0.0f && move.x * move.x + move.y * move.y < room * room;
+}
+
 // Whether the body moved far enough this step to sweep, and its move.
 M2_NODISCARD static bool MeasureFast(const m2World* world, int32_t body, FastSweep* s)
 {
@@ -530,7 +524,7 @@ M2_NODISCARD static bool MeasureFast(const m2World* world, int32_t body, FastSwe
         {
             const m2ShapeGeometry* g = &world->shapes.shapeGeometry[sh];
             float core = CoreReach(g, lc);
-            thinnest = m2MinF(thinnest, ShapeThinnest(g));
+            thinnest = m2MinF(thinnest, m2ShapeThinnest(g));
             reach = m2MaxF(reach, core);
             extent = m2MaxF(extent, core + m2GeometryProxy(g).radius);
             any = true;
@@ -769,6 +763,13 @@ void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
             continue;
         }
         FastSweep s;
+        if (SurelySlow(world, i))
+        {
+#ifndef NDEBUG
+            M2_ASSERT(!MeasureFast(world, i, &s));
+#endif
+            continue;
+        }
         if (MeasureFast(world, i, &s))
         {
             SweepFastBody(world, &s);
