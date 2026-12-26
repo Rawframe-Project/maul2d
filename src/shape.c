@@ -193,6 +193,9 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     sh->shapeNext[index] = world->bodies.bodyShapeHead[bodyIndex];
     world->bodies.bodyShapeHead[bodyIndex] = index;
     sh->shapeAlive[index] = 1;
+    // A disabled body's shape enters no tree, and after a restore the row
+    // may still hold the proxy of a shape that is gone.
+    world->broadphase.proxyIds[index] = M2_NULL_NODE;
 }
 
 // Enters the shape into its body's tree. The insert cannot fail: a tree
