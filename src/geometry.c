@@ -14,8 +14,6 @@
 #include "maul2d/base.h"
 #include "maul2d/core_math.h"
 
-#include <math.h>
-
 // Slop-scaled geometric floors.
 #define M2_MIN_EDGE_LENGTH (2.0f * M2_LINEAR_SLOP)
 
@@ -812,7 +810,7 @@ m2SweepSize m2MeasureSweepSize(const m2ShapeGeometry* geometry)
 {
     m2Transform still = {{0.0, 0.0}, {1.0f, 0.0f}};
     m2Aabb box = m2ComputeShapeAabb(geometry, still);
-    double x = fmax(fabs(box.lowerBound.x), fabs(box.upperBound.x));
-    double y = fmax(fabs(box.lowerBound.y), fabs(box.upperBound.y));
+    double x = m2Farther(box.lowerBound.x, box.upperBound.x);
+    double y = m2Farther(box.lowerBound.y, box.upperBound.y);
     return (m2SweepSize){m2ShapeThinnest(geometry), (float)(x + y)};
 }

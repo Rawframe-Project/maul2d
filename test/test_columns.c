@@ -469,8 +469,51 @@ static void TestHashHoldsKeptContacts(void)
     m2DestroyWorld(world);
 }
 
+// A restored world has measured no shape yet, so its first step asks every
+// corner whether a contact goes on. A box that slowly turns off a floor,
+// without gravity, has to go on from each step's snapshot as without one.
+static void TestTurningBoxGoesOnFromASnapshot(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.enableSleep = false;
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2World* other = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.position = (m2Pos2){0.0, -1.0};
+    m2Polygon floor = m2MakeBox(10.0f, 1.0f);
+    NewPolygonShape(world, NewBody(world, &bodyDef), &shapeDef, &floor);
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){0.0, 0.5};
+    m2Polygon box = m2MakeBox(1.0f, 0.5f);
+    m2BodyId body = NewBody(world, &bodyDef);
+    NewPolygonShape(world, body, &shapeDef, &box);
+    int64_t capacity = SnapshotBytes(world) + 65536;
+    void* buffer = malloc((size_t)capacity);
+    bool same = buffer != NULL;
+    for (int32_t i = 0; i < 240 && same; ++i)
+    {
+        if (i % 40 == 0)
+        {
+            m2Body_SetTransform(world, body, (m2Pos2){0.0, 0.5}, (m2Rot){1.0f, 0.0f});
+            m2Body_SetLinearVelocity(world, body, (m2Vec2){0.0f, 0.0f});
+            m2Body_SetAngularVelocity(world, body, 0.01f * (float)(1 + i / 40));
+        }
+        same = Restore(other, buffer, Snapshot(world, buffer, capacity));
+        Step(world, 1.0f / 60.0f, 4);
+        Step(other, 1.0f / 60.0f, 4);
+        same = same && m2World_Hash(world) == m2World_Hash(other);
+    }
+    CHECK(same, "a turning box goes on from every snapshot to the same bits");
+    free(buffer);
+    m2DestroyWorld(world);
+    m2DestroyWorld(other);
+}
+
 int main(void)
 {
+    TestTurningBoxGoesOnFromASnapshot();
     TestColumnsStand();
     TestSmallColumnsStand();
     TestTiltingPlatformLetsGo();
