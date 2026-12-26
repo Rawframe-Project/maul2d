@@ -78,6 +78,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/contact.c
     src/contact_solver.c
     src/contact_kernel.c
+    src/contact_prepare.c
     src/core.c
     src/decompose.c
     src/destruction.c

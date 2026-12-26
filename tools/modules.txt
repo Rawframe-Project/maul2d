@@ -12,7 +12,8 @@ chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv kept_contact math_functions object_ids parallel world_internal
 contact_constraint: solver_base
 contact_kernel: body_rows contact_constraint simd world_internal
-contact_solver: contact_constraint contact_kernel graph_color joint_solver kept_contact solver_base world_internal
+contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base world_internal
+contact_solver: contact_constraint contact_kernel contact_prepare graph_color joint_solver solver_base world_internal
 core:
 cpu:
 decompose: core fpenv geometry
