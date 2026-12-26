@@ -9,6 +9,18 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
+
+This release makes a step cheaper. The simulation steps to the same bits as 1.11.0, no golden line moves, and snapshots and tapes written by 1.11.0 are read as before.
+
+### Changed
+
+- **Speed:** a step takes 7% to 11% fewer instructions with one worker and sleep off, in the four scenes of the [performance page](https://github.com/Rawframe-Project/maul2d/blob/v1.11.1/docs/internals/performance.md): 33.5 instead of 36.2 million in the large pyramid, 13.0 instead of 14.5 million in the joint grid.
+- **Bodies that move:** the workers find the bodies that left their boxes in the broadphase, and the calling thread moves only those ([#458](https://github.com/Rawframe-Project/maul2d/pull/458)). It used to look at every moving body twice a step.
+- **Contacts and joints:** the workers find which ones the solver has to solve ([#459](https://github.com/Rawframe-Project/maul2d/pull/459)). With four workers, planning the large pyramid's solve takes 0.07 ms instead of 0.11 (Ryzen 9 9950X under WSL2, Clang 20 with AVX2).
+- **Islands and sleep:** with sleep off and nobody asleep, no island is built ([#461](https://github.com/Rawframe-Project/maul2d/pull/461)). With sleep on, building the islands and putting them to sleep takes 30% to 55% less time in the same four scenes (Mac, four workers).
+- **Memory:** a world takes one byte more for each body of its capacity, one byte less for each contact pair and four bytes less for each joint. Snapshots keep their size.
+
 ## [1.11.0](https://github.com/Rawframe-Project/maul2d/compare/v1.10.0...v1.11.0) (2026-12-25)
 
 This release makes columns of boxes stand that used to fall over by themselves. **Results change, and snapshots and tapes written by 1.10 and before are refused** with `m2_errorVersion`, those of 1.9 too, which 1.10 still read. Restore old snapshots with the version that wrote them. `M2_SNAPSHOT_VERSION` goes from 12 to 13; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. Every golden line moves. Polygons that rest on each other step to other bits. The scenes of round shapes and joints step to the same ones, and their lines move only because the hash covers a new array.

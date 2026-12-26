@@ -26,14 +26,14 @@ test/differential/count_instructions.sh
 
 ## Where it stands
 
-Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D, both built with Clang 20 at `-O3` with AVX2: times on a quiet machine, the best of seven runs in turn, instructions from the processor's own counter, one thread, start-up taken out. A ratio is Maul2D's figure over Box2D's; above 1 is slower.
+Measured on a Ryzen 9 9950X under WSL2 against the pinned Box2D, both built with Clang 20 at `-O3` with AVX2: times on a quiet machine, the best of seven runs in turn, instructions from the processor's own counter, one thread, start-up taken out. The times are those of 1.11.0, the instructions those of 1.11.1, which makes a step cheaper without another result. A ratio is Maul2D's figure over Box2D's; above 1 is slower.
 
 | scene | Maul2D ms, 1 worker | Box2D ms | ratio | Maul2D ms, 4 workers | Box2D ms | ratio | instructions per step, Maul2D / Box2D | ratio |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| large_pyramid | 1.99 | 2.33 | 0.85 | 0.82 | 0.76 | 1.07 | 36.3 M / 36.9 M | 0.98 |
-| scatter | 0.93 | 0.78 | 1.20 | 0.50 | 0.37 | 1.35 | 14.3 M / 10.5 M | 1.36 |
-| joint_grid | 0.92 | 1.04 | 0.88 | 0.52 | 0.43 | 1.21 | 14.5 M / 19.6 M | 0.74 |
-| bullets | 0.37 | 0.39 | 0.95 | 0.25 | 0.24 | 1.06 | 4.3 M / 3.4 M | 1.27 |
+| large_pyramid | 1.99 | 2.33 | 0.85 | 0.82 | 0.76 | 1.07 | 33.5 M / 36.9 M | 0.91 |
+| scatter | 0.93 | 0.78 | 1.20 | 0.50 | 0.37 | 1.35 | 13.3 M / 10.5 M | 1.27 |
+| joint_grid | 0.92 | 1.04 | 0.88 | 0.52 | 0.43 | 1.21 | 13.0 M / 19.6 M | 0.66 |
+| bullets | 0.37 | 0.39 | 0.95 | 0.25 | 0.24 | 1.06 | 4.0 M / 3.4 M | 1.18 |
 
 The pinned Box2D makes every contact anew at each step, while Maul2D keeps one that hardly moves ([overview.md](overview.md)), so a scene at rest compares less work with more.
 
@@ -51,7 +51,7 @@ Every target is a ratio of 1 or less: no slower than Box2D at the same work.
 
 The issues carry callgrind profiles. In short:
 
-- **Workers (#389).** The solve runs as Box2D's does: one task for the whole solve, whose ranges take blocks of each stage the calling thread publishes, with joints and contacts colored together and their selection, preparation, integration and the impulse store split into blocks. The pair search's tree queries run on the hooks too when many shapes moved. The solve's last stage also finds the bodies that left their fat boxes. What still runs on the calling thread is the refit of those (each proxy is refitted in place or reinserted into its tree, an order the tree's shape depends on), the merge of the pair list, the coloring of the constraints in slot and pair order, islands and sleep. With four workers on x86, the refit is 27% of the joint grid's step, 6% of the scattered bodies' and 1% of the pyramid's, and the planning is 20% of the pyramid's solve.
+- **Workers (#389).** The solve runs as Box2D's does: one task for the whole solve, whose ranges take blocks of each stage the calling thread publishes, with joints and contacts colored together and their selection, preparation, integration and the impulse store split into blocks. The pair search's tree queries run on the hooks too when many shapes moved. The solve's last stage also finds the bodies that left their fat boxes. What still runs on the calling thread is the refit of those (each proxy is refitted in place or reinserted into its tree, an order the tree's shape depends on), the merge of the pair list, the coloring of the constraints in slot and pair order, and islands and sleep, which cost next to nothing while sleep is off. With four workers on x86, the refit takes 0.13 ms of the joint grid's step, 0.03 ms of the scattered bodies' and 0.01 ms of the pyramid's, and planning the solve takes 0.07 ms of the pyramid's.
 - **Contacts (#390).** A kept contact needs no collision test, which is what brought the pyramid level. The contact solve, preparation and the step's own glue cost 28% to 73% more than Box2D's counterparts. Polygon collision is on par.
 - **Pairs (#391).** A proxy that leaves its fat box but stays near, inside the box of its leaf's ancestor four levels up, keeps its leaf and refits the boxes above it; one that jumps is reinserted. Box2D instead enlarges its proxies and rebuilds its trees in bulk, which would leave a tree out of AVL balance, and the snapshot check and the fixed query stack rely on that balance. With one worker, the refit and the pair search together cost about 0.24 ms of the scattered bodies' step against Box2D's 0.20, and 0.37 ms of the joint grid's against 0.34; the rest of the gap in those scenes is the narrowphase and the solve.
 - **Joints (#392).** A color's revolute joints with no motor, limit or spring are solved eight at a time in SIMD lanes, as contacts are; Box2D solves its joints one at a time. The point pair keeps its f64 mass (`docs/internals/determinism.md`), in f64 lanes. Every other joint, and the overflow, passes through the generic scalar dispatch.
