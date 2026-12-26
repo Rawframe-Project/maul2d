@@ -10,14 +10,13 @@
 #include "contact_solver.h"
 
 #include "contact_kernel.h"
+#include "contact_prepare.h"
 #include "graph_color.h"
 #include "joint_solver.h"
-#include "kept_contact.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
 
-#include <math.h>
 #include <stdckdint.h>
 #include <stdint.h>
 
@@ -61,92 +60,6 @@ static void PairMasses(const m2World* world, m2ContactConstraint* c)
     c->invIA = keepA ? world->bodies.invInertia[c->bodyA] : 0.0f;
     c->invMassB = keepB ? world->bodies.invMass[c->bodyB] : 0.0f;
     c->invIB = keepB ? world->bodies.invInertia[c->bodyB] : 0.0f;
-}
-
-// Inverse effective mass of a row along dir through the arms; zero mass
-// marks a row that cannot move.
-static float RowMass(const m2ContactConstraint* c, m2Vec2 armA, m2Vec2 armB, m2Vec2 dir)
-{
-    float turnA = m2Cross2(armA, dir);
-    float turnB = m2Cross2(armB, dir);
-    float k = c->invMassA + c->invMassB + c->invIA * turnA * turnA + c->invIB * turnB * turnB;
-    return k > 0.0f ? 1.0f / k : 0.0f;
-}
-
-static m2Vec2 PointVelocity(const m2World* world, int32_t body, m2Vec2 arm)
-{
-    m2Vec2 v = world->bodies.linearVelocities[body];
-    float w = world->bodies.angularVelocities[body];
-    return (m2Vec2){v.x - w * arm.y, v.y + w * arm.x};
-}
-
-// Fills point k of a lane from its manifold point, whose arms qA and qB
-// turn into the world.
-static void PreparePoint(const m2World* world, const m2ContactConstraint* c, m2Vec2 n, m2Rot qA,
-                         m2Rot qB, const m2ManifoldPoint* mp, m2LanePoint* point, int32_t lane)
-{
-    m2Vec2 centerA = world->bodies.localCenters[c->bodyA];
-    m2Vec2 centerB = world->bodies.localCenters[c->bodyB];
-    m2Vec2 armA = m2RotateVec2(qA, (m2Vec2){mp->anchorA.x - centerA.x, mp->anchorA.y - centerA.y});
-    m2Vec2 armB = m2RotateVec2(qB, (m2Vec2){mp->anchorB.x - centerB.x, mp->anchorB.y - centerB.y});
-    point->armAX[lane] = armA.x;
-    point->armAY[lane] = armA.y;
-    point->armBX[lane] = armB.x;
-    point->armBY[lane] = armB.y;
-    // The solver measures separation as gap + n.(dB + armB' - dA - armA')
-    // with the arms turned by the rotation since the step began, so the
-    // prepare-time arm offset is taken out of the gap here once.
-    m2Vec2 armGap = {armB.x - armA.x, armB.y - armA.y};
-    point->gap[lane] = mp->separation - (armGap.x * n.x + armGap.y * n.y);
-    point->normalImpulse[lane] = mp->normalImpulse;
-    point->tangentImpulse[lane] = mp->tangentImpulse;
-    point->normalMass[lane] = RowMass(c, armA, armB, n);
-    point->tangentMass[lane] = RowMass(c, armA, armB, (m2Vec2){-n.y, n.x});
-    m2Vec2 vA = PointVelocity(world, c->bodyA, armA);
-    m2Vec2 vB = PointVelocity(world, c->bodyB, armB);
-    point->approach[lane] = (vB.x - vA.x) * n.x + (vB.y - vA.y) * n.y;
-}
-
-// A shape's rounding: the radius a rolling resistance acts through.
-static float ShapeRadius(const m2ShapeGeometry* g)
-{
-    switch (g->type)
-    {
-    case m2_circleShape:
-        return g->circle.radius;
-    case m2_capsuleShape:
-        return g->capsule.radius;
-    case m2_polygonShape:
-        return g->polygon.radius;
-    default:
-        return 0.0f;
-    }
-}
-
-// Surface mixing: friction by geometric mean, restitution by maximum,
-// belt speeds add, rolling resistance by maximum, through the larger
-// radius. Contacts with a static or kinematic body use the
-// stiffer softness: a soft ground row stores energy under a tall stack.
-static void PrepareMaterial(const m2World* world, const m2ContactConstraint* c, int32_t shapeA,
-                            int32_t shapeB, const m2Softness soft[2], m2ContactBlock* block,
-                            int32_t lane)
-{
-    block->friction[lane] =
-        sqrtf(world->shapes.shapeFriction[shapeA] * world->shapes.shapeFriction[shapeB]);
-    block->restitution[lane] =
-        m2MaxF(world->shapes.shapeRestitution[shapeA], world->shapes.shapeRestitution[shapeB]);
-    block->beltSpeed[lane] =
-        world->shapes.shapeTangentSpeed[shapeA] + world->shapes.shapeTangentSpeed[shapeB];
-    float radius = m2MaxF(ShapeRadius(&world->shapes.shapeGeometry[shapeA]),
-                          ShapeRadius(&world->shapes.shapeGeometry[shapeB]));
-    block->rollingResistance[lane] = m2MaxF(world->shapes.shapeRollingResistance[shapeA],
-                                            world->shapes.shapeRollingResistance[shapeB]) *
-                                     radius;
-    bool anchored = !IsDynamic(world, c->bodyA) || !IsDynamic(world, c->bodyB);
-    m2Softness softness = soft[anchored ? 1 : 0];
-    block->pushRate[lane] = softness.massScale * softness.biasRate;
-    block->massScale[lane] = softness.massScale;
-    block->impulseScale[lane] = softness.impulseScale;
 }
 
 // True when the pair is solved this step: no sensor, something can move,
@@ -195,38 +108,6 @@ void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t 
     }
 }
 
-// Fills lane of block from a selected constraint and its manifold.
-static void PrepareLane(const m2World* world, const m2ContactConstraint* c,
-                        const m2Softness soft[2], m2ContactBlock* block, int32_t lane)
-{
-    const m2Manifold* manifold = &world->contacts.manifolds[c->pairIndex];
-    int32_t shapeA = (int32_t)(world->contacts.pairKeys[c->pairIndex] >> 32);
-    int32_t shapeB = (int32_t)(world->contacts.pairKeys[c->pairIndex] & 0xFFFFFFFFu);
-    block->bodyA[lane] = c->bodyA;
-    block->bodyB[lane] = c->bodyB;
-    block->writeA[lane] = IsDynamic(world, c->bodyA) ? 1 : 0;
-    block->writeB[lane] = IsDynamic(world, c->bodyB) ? 1 : 0;
-    block->pairIndex[lane] = c->pairIndex;
-    block->invMassA[lane] = c->invMassA;
-    block->invIA[lane] = c->invIA;
-    block->invMassB[lane] = c->invMassB;
-    block->invIB[lane] = c->invIB;
-    PrepareMaterial(world, c, shapeA, shapeB, soft, block, lane);
-    m2Rot qA = m2ContactRotationA(world, c->pairIndex, c->bodyA);
-    m2Rot qB = m2ContactRotationB(world, c->pairIndex, c->bodyB);
-    m2Vec2 n = m2RotateVec2(qA, manifold->normal);
-    block->normalX[lane] = n.x;
-    block->normalY[lane] = n.y;
-    float spin = c->invIA + c->invIB;
-    block->rollingMass[lane] = spin > 0.0f ? 1.0f / spin : 0.0f;
-    block->rollingImpulse[lane] =
-        block->rollingResistance[lane] > 0.0f ? manifold->rollingImpulse : 0.0f;
-    for (int32_t k = 0; k < c->pointCount; ++k)
-    {
-        PreparePoint(world, c, n, qA, qB, &manifold->points[k], &block->points[k], lane);
-    }
-}
-
 // Lays out count constraints of one point count, from colorOrder[first],
 // in full blocks and one partial tail. Returns the new block count.
 static int32_t AddBlocks(m2World* world, int32_t first, int32_t count, int32_t pointCount,
@@ -269,12 +150,9 @@ void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t b
     for (int32_t b = begin; b < end; ++b)
     {
         m2ContactBlock* block = blocks + b;
-        for (int32_t lane = 0; lane < block->lanes; ++lane)
-        {
-            const m2ContactConstraint* c =
-                plan->constraints + world->solver.colorOrder[block->first + lane];
-            PrepareLane(world, c, plan->soft, block, lane);
-        }
+        m2PrepareContactLanes(world, plan->constraints, plan->soft,
+                              world->solver.colorOrder + block->first, block->lanes,
+                              block->pointCount, block);
         for (int32_t lane = block->lanes; lane < M2_LANES; ++lane)
         {
             m2PadContactLane(world, block, lane, world->bodies.bodyCapacity);
@@ -283,16 +161,20 @@ void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t b
 }
 
 // The overflow's constraints run one at a time from their own records:
-// each is prepared in lane 0 of a block and read back whole.
+// they are prepared in lanes, which share nothing here, and read back whole.
 void m2PrepareContactOverflow(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end)
 {
     int32_t start = plan->colorStart[M2_GRAPH_COLORS];
     m2ContactBlock block;
-    for (int32_t k = start + begin; k < start + end; ++k)
+    for (int32_t k = start + begin; k < start + end; k += M2_LANES)
     {
-        m2ContactConstraint* c = plan->constraints + world->solver.colorOrder[k];
-        PrepareLane(world, c, plan->soft, &block, 0);
-        m2ReadContactLane(&block, 0, c);
+        const int32_t* order = world->solver.colorOrder + k;
+        int32_t lanes = start + end - k < M2_LANES ? start + end - k : M2_LANES;
+        m2PrepareContactLanes(world, plan->constraints, plan->soft, order, lanes, 2, &block);
+        for (int32_t lane = 0; lane < lanes; ++lane)
+        {
+            m2ReadContactLane(&block, lane, plan->constraints + order[lane]);
+        }
     }
 }
 
