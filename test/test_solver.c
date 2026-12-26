@@ -413,6 +413,44 @@ static m2BodyId RollOnGround(m2World* world, double x, const m2ShapeDef* sd, boo
     return body;
 }
 
+// A ball held by its floor's rolling resistance against a torque. When both
+// go, nothing turns it: the impulse that held it must not push on.
+static void TestLostRollingResistancePushesNobody(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.enableSleep = false;
+    m2World* world = NewWorld(&def);
+    m2BodyDef groundBody = m2DefaultBodyDef();
+    groundBody.position = (m2Pos2){0.0, -0.5};
+    m2ShapeDef groundShape = m2DefaultShapeDef();
+    groundShape.rollingResistance = 0.2f;
+    m2Polygon groundBox = m2MakeBox(200.0f, 0.5f);
+    m2ShapeId ground =
+        NewPolygonShape(world, NewBody(world, &groundBody), &groundShape, &groundBox);
+    m2BodyDef ballBody = m2DefaultBodyDef();
+    ballBody.type = m2_dynamicBody;
+    ballBody.position = (m2Pos2){0.0, 0.5};
+    m2BodyId body = NewBody(world, &ballBody);
+    m2ShapeDef ballShape = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    NewCircleShape(world, body, &ballShape, &ball);
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m2Body_ApplyTorque(world, body, 0.4f);
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    float held = m2Body_GetAngularVelocity(world, body);
+    CHECK(held > -0.05f && held < 0.05f, "the floor holds the ball against the torque");
+    m2Shape_SetRollingResistance(world, ground, 0.0f);
+    for (int32_t i = 0; i < 240; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    float spin = m2Body_GetAngularVelocity(world, body);
+    CHECK(spin > -0.1f && spin < 0.1f, "and it lies still when the resistance is gone");
+    m2DestroyWorld(world);
+}
+
 static void TestRollingResistance(void)
 {
     m2WorldDef def = m2DefaultWorldDef();
@@ -655,6 +693,7 @@ int main(void)
     TestImpulses();
     TestConveyor();
     TestRollingResistance();
+    TestLostRollingResistancePushesNobody();
     TestSpinsAboutCenterOfMass();
     TestRestitution();
     TestFriction();
