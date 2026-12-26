@@ -9,6 +9,15 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
+
+
+### Changed
+
+* **solver:** select the constraints on the workers ([#459](https://github.com/Rawframe-Project/maul2d/issues/459)) ([b111da8](https://github.com/Rawframe-Project/maul2d/commit/b111da81f318ff74918a667931b05f08330b85ed)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
+* **world:** build the islands only when something reads them ([#461](https://github.com/Rawframe-Project/maul2d/issues/461)) ([ae5981f](https://github.com/Rawframe-Project/maul2d/commit/ae5981fe504a1f73bc2ed32c41da99bfa1dbf270)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
+* **world:** look for the boxes left on the solver's workers ([#458](https://github.com/Rawframe-Project/maul2d/issues/458)) ([3ad8b49](https://github.com/Rawframe-Project/maul2d/commit/3ad8b4922d3b457c025aa9cf69f6a1b31faa12c0)), refs [#389](https://github.com/Rawframe-Project/maul2d/issues/389)
+
 ## [1.11.0](https://github.com/Rawframe-Project/maul2d/compare/v1.10.0...v1.11.0) (2026-12-25)
 
 This release makes columns of boxes stand that used to fall over by themselves. **Results change, and snapshots and tapes written by 1.10 and before are refused** with `m2_errorVersion`, those of 1.9 too, which 1.10 still read. Restore old snapshots with the version that wrote them. `M2_SNAPSHOT_VERSION` goes from 12 to 13; no tape record changes and `M2_JOURNAL_VERSION` stays at 12. Every golden line moves. Polygons that rest on each other step to other bits. The scenes of round shapes and joints step to the same ones, and their lines move only because the hash covers a new array.
