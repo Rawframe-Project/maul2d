@@ -14,7 +14,7 @@ Written in C. No dependencies. MIT.</p>
 
 <p align="center"><b><a href="https://rawframe-project.github.io/maul2d/testbed/">Play with it in your browser</a></b> (hold <kbd>R</kbd> to rewind) · <a href="docs/user/getting-started.md">Get started</a> · <a href="https://rawframe-project.github.io/maul2d/api.html">API reference</a></p>
 
-The loop above is not edited. Maul2D simulated the crash and saved a snapshot at every tick, then ran time backward by restoring them. The number at the bottom is a hash of the world, and every restored one matches the original.
+The loop above is one real run. Maul2D simulated the crash and saved a snapshot at every tick, then ran time backward by restoring them. The number at the bottom is a hash of the world, and every restored one matches the original.
 
 ## 3,300 balls, one answer
 
@@ -74,20 +74,17 @@ target_link_libraries(game PRIVATE maul2d::maul2d)
 
 Then build [your first world](docs/user/getting-started.md#a-first-world), or copy one of the [recipes](docs/user/recipes.md).
 
-## How fast is it?
-
-<img src="docs/media/benchmark.svg" width="100%" alt="Milliseconds per step on one thread. Large pyramid: Maul2D 1.99, Box2D 2.33. Scattered bodies: 0.93 and 0.78. Joint grid: 0.92 and 1.04. Bullets: 0.37 and 0.39.">
-
-On one thread, Maul2D is ahead of Box2D v3.1.1 in three of these four scenes and behind in one. On four threads Box2D is still ahead, by 6% to 35%. Measured on a Ryzen 9 9950X; the [performance page](docs/internals/performance.md) has the method and the open targets.
-
 ## Maul2D or Box2D?
 
-[Box2D](https://github.com/erincatto/box2d) is excellent, and Maul2D's solver follows its v3 design.
+[Box2D](https://github.com/erincatto/box2d) is excellent. Maul2D's solver follows its v3 design, and Box2D is the measure of Maul2D's speed: the [performance page](docs/internals/performance.md) times both on the same scenes and lists the targets not met yet.
+
+Both engines give the same results on every platform, and since v3.2 Box2D can snapshot a world and record a session too. They differ here:
 
 | Choose Maul2D if you need | Choose Box2D if you need |
 |---|---|
-| Rollback netcode with exact snapshots | The engine with the longest track record |
-| Sessions recorded and replayed byte for byte | The best speed on many threads |
+| Snapshots and recordings that belong to the stable API. Box2D calls its snapshots experimental | The engine with the longest track record |
+| Saved state that moves between 32-bit and 64-bit builds and between patch releases | A snapshot that can make a new world by itself, and a viewer for recordings |
+| Damaged state refused before anything in the world changes | Your own code deciding which contacts count, or worlds in double precision |
 | Particle fluids in the same world | A large community, and bindings for many languages |
 
 ## What is inside
