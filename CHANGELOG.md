@@ -11,15 +11,18 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.12.0](https://github.com/Rawframe-Project/maul2d/compare/v1.11.1...v1.12.0) (2026-12-26)
 
-
-### Fixed
-
-* **collision:** let capsules meet end to end ([#468](https://github.com/Rawframe-Project/maul2d/issues/468)) ([aa7929c](https://github.com/Rawframe-Project/maul2d/commit/aa7929c697bb07595e337a2742bc623bfe07cff8)), refs [#467](https://github.com/Rawframe-Project/maul2d/issues/467)
-
+This release mends capsules that passed through each other. **Results change where a capsule or a segment is touched near its end, and snapshots and tapes written by 1.11 are refused** with `m2_errorVersion`. Restore old snapshots with the version that wrote them. One golden line moves, `M2_STACK_HASH`. The bytes of a snapshot and of a tape stay as they are, as do `M2_SNAPSHOT_VERSION` and `M2_JOURNAL_VERSION`.
 
 ### Changed
 
-* **solver:** prepare eight contacts at once ([#466](https://github.com/Rawframe-Project/maul2d/issues/466)) ([31a9036](https://github.com/Rawframe-Project/maul2d/commit/31a9036f9f619b3570b89b2fb1b4a226b104a26d)), refs [#465](https://github.com/Rawframe-Project/maul2d/issues/465)
+- **Speed:** the solver prepares eight contacts at once ([#466](https://github.com/Rawframe-Project/maul2d/pull/466)). With one worker and sleep off, a step of the large box pyramid takes 6% less time and one of the scattered bodies 5% less (Ryzen 9 9950X under WSL2, Clang 20 with AVX2). The bits stay the same.
+
+### Fixed
+
+- **Capsules end to end** ([#467](https://github.com/Rawframe-Project/maul2d/issues/467), [#468](https://github.com/Rawframe-Project/maul2d/pull/468)): two capsules that met end to end in one line passed through each other.
+  - On a floor this was no rare case. In 600 meetings of two capsules lying there, they sank into each other in 35% with a friction of 0.6, and in all of them without friction. In the air they had to be in line within about a millimeter.
+  - A capsule at the end of a segment did the same.
+- **Touches that came too early** ([#468](https://github.com/Rawframe-Project/maul2d/pull/468)): a capsule that came at the end of another one or of a segment, a little out of line, touched it up to 20 cm before it was there. A ball in line with a capsule or a segment did so up to 15 cm early. Both begin at the touch now, for sensors too. A chain still stops nothing that comes at it from its ends.
 
 ## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
 
