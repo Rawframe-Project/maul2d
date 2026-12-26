@@ -300,7 +300,8 @@ typedef struct m2Contacts
     uint8_t* pairTouching; // manifold had points last step (snapshot state)
     int32_t pairCount;
     int32_t pairCapacity;
-    uint64_t* pairScratch; // step-transient; not hashed, snapshot-benign
+    // Step-transient: the pair search's candidates, then the coloring's edges.
+    uint64_t* pairScratch;
     m2Manifold* manifolds;
     m2KeptContact* keptContacts; // what a contact goes on by over steps
     int32_t oldPairCount;        // step-transient
@@ -350,21 +351,19 @@ typedef struct m2SolverScratch
 {
     // Per body slot, and the padding lanes' dummy after them.
     m2BodyState* bodyStates;
-    int32_t* movingBodies;     // the bodies the integrator moves, ascending (step-transient)
-    m2BodyKick* bodyKicks;     // per moving body, by its place in movingBodies (step-transient)
-    void* constraintScratch;   // a contact constraint per pair, then a joint one per joint
-    void* contactBlocks;       // wide SoA blocks (step-transient)
-    void* jointBlocks;         // wide SoA blocks of plain joints (step-transient)
-    int32_t* islandParent;     // union-find scratch (step-transient)
-    uint8_t* islandDisturbed;  // island flags scratch (step-transient)
-    uint8_t* leftBoxes;        // per body: outside a fat box (step-transient)
-    m2Pos2* ccdPrevPositions;  // bullet substep origins (step-transient)
-    uint8_t* touchingScratch;  // pair-touching carry scratch (step-transient)
-    uint32_t* colorMasks;      // per body: colors already used (step-transient)
-    uint8_t* constraintColors; // per constraint (step-transient)
-    int32_t* colorOrder;       // constraints sorted by color (step-transient)
-    int32_t* jointOrder;       // per joint: the joints solved, in slot order (step-transient)
-    uint8_t* jointColors;      // per joint solved: its color (step-transient)
+    int32_t* movingBodies;    // the bodies the integrator moves, ascending (step-transient)
+    m2BodyKick* bodyKicks;    // per moving body, by its place in movingBodies (step-transient)
+    void* constraintScratch;  // a contact constraint per pair, then a joint one per joint
+    void* contactBlocks;      // wide SoA blocks (step-transient)
+    void* jointBlocks;        // wide SoA blocks of plain joints (step-transient)
+    int32_t* islandParent;    // union-find scratch (step-transient)
+    uint8_t* islandDisturbed; // island flags scratch (step-transient)
+    uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
+    m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
+    uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)
+    uint32_t* colorMasks;     // per body and the padding: colors used (step-transient)
+    int32_t* colorOrder;      // constraints sorted by color (step-transient)
+    uint8_t* jointColors;     // per joint slot: its color and marks (step-transient)
     int32_t lastConstraintCount;
     int32_t lastGraphColors;
     int32_t lastOverflow;

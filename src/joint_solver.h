@@ -105,18 +105,19 @@ extern const m2JointKind m2_gearJointKind;
 extern const m2JointKind m2_pulleyJointKind;
 extern const m2JointKind m2_ratchetJointKind;
 
-// The step's joint stages, in the order the solver runs them. Selection
-// lists the joints solved this step in solver.jointOrder, in slot order,
-// and returns how many. Graph coloring then puts each color's plain
-// joints in the lanes of its blocks and gives every other joint a
-// constraint slot, and prepare fills blocks or slots [begin, end). The
-// passes take a run of blocks or slots whose joints share no dynamic
-// body, or run slots in order.
-int32_t m2SelectJoints(m2World* world);
+// The marks a joint has in solver.jointColors beside its color: solved this
+// step, and plain, a revolute joint that a block's lane can hold. A joint
+// that is not solved is 0.
+#define M2_JOINT_SOLVED 0x40u
+#define M2_JOINT_PLAIN  0x80u
 
-// A revolute joint with no motor, limit or spring, and no impulse left
-// from one: the point pair alone holds it, so a block can.
-M2_NODISCARD bool m2JointIsPlain(const m2World* world, int32_t joint);
+// The step's joint stages, in the order the solver runs them. Selection
+// marks the joint slots [begin, end) in solver.jointColors, each joint its
+// own. Graph coloring then puts each color's plain joints in the lanes of
+// its blocks and gives every other joint a constraint slot, and prepare
+// fills blocks or slots [begin, end). The passes take a run of blocks or
+// slots whose joints share no dynamic body, or run slots in order.
+void m2SelectJoints(m2World* world, int32_t begin, int32_t end);
 
 // Bytes of the block scratch for a joint capacity.
 size_t m2JointBlockScratchBytes(int32_t jointCapacity);

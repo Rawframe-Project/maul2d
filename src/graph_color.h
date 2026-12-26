@@ -23,13 +23,27 @@ typedef struct m2JointColors
     int32_t slotStart[M2_GRAPH_COLORS + 2];
 } m2JointColors;
 
-// Colors the count joints listed in solver.jointOrder, in that order, and
-// sets the joint index of each block lane and slot.
-void m2ColorJoints(m2World* world, int32_t count, m2JointConstraint* slots, m2JointColors* colors);
+// Colors the joints m2SelectJoints marked, in slot order, and sets the
+// joint index of each block lane and slot.
+void m2ColorJoints(m2World* world, m2JointConstraint* slots, m2JointColors* colors);
 
-// Colors the contacts after the joints and lists them in solver.colorOrder
-// by color, each color's two-point constraints first.
-void m2ColorContacts(m2World* world, const m2ContactConstraint* constraints, int32_t count,
-                     int32_t* colorStart);
+// What the coloring needs of a pair, in one word: the bodies whose colors
+// it takes, the padding slot at bodyCapacity standing for one that is not
+// dynamic, and its 1 or 2 points. A pair that is not solved is 0. The
+// selection leaves them in contacts.pairScratch, one a pair, where the
+// coloring uses them up.
+#define M2_EDGE_BODY_BITS 31
+
+static inline uint64_t m2ContactEdge(int32_t bodyA, int32_t bodyB, int32_t pointCount)
+{
+    return (uint64_t)(uint32_t)bodyA | (uint64_t)(uint32_t)bodyB << M2_EDGE_BODY_BITS |
+           (uint64_t)(uint32_t)pointCount << (2 * M2_EDGE_BODY_BITS);
+}
+
+// Colors the solved contacts after the joints, in pair order, and lists
+// their pairs in solver.colorOrder by color, each color's two-point ones
+// first: twoCount[c] of them. The overflow keeps pair order. Returns how
+// many are solved.
+int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount);
 
 #endif // MAUL2D_SRC_GRAPH_COLOR_H

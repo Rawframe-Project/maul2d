@@ -164,19 +164,19 @@ M2_NODISCARD static bool PairSolves(const m2World* world, int32_t shapeA, int32_
     return awakeA || awakeB;
 }
 
-int32_t m2SelectContacts(m2World* world, m2ContactConstraint* constraints)
+void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t begin, int32_t end)
 {
-    int32_t count = 0;
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    for (int32_t i = begin; i < end; ++i)
     {
         const m2Manifold* manifold = &world->contacts.manifolds[i];
         int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
         int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
         if (manifold->pointCount == 0 || !PairSolves(world, shapeA, shapeB))
         {
+            world->contacts.pairScratch[i] = 0;
             continue;
         }
-        m2ContactConstraint* c = constraints + count;
+        m2ContactConstraint* c = constraints + i;
         c->pairIndex = i;
         c->bodyA = world->shapes.shapeBody[shapeA];
         c->bodyB = world->shapes.shapeBody[shapeB];
@@ -188,9 +188,11 @@ int32_t m2SelectContacts(m2World* world, m2ContactConstraint* constraints)
         // move.
         M2_ASSERT(c->invMassA + c->invMassB > 0.0f);
         c->pointCount = manifold->pointCount;
-        count += 1;
+        int32_t dummy = world->bodies.bodyCapacity;
+        world->contacts.pairScratch[i] =
+            m2ContactEdge(IsDynamic(world, c->bodyA) ? c->bodyA : dummy,
+                          IsDynamic(world, c->bodyB) ? c->bodyB : dummy, c->pointCount);
     }
-    return count;
 }
 
 // Fills lane of block from a selected constraint and its manifold.
@@ -246,18 +248,15 @@ void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h)
 {
     plan->soft[0] = m2MakeSoft(M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
     plan->soft[1] = m2MakeSoft(2.0f * M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
-    m2ColorContacts(world, plan->constraints, plan->count, plan->colorStart);
+    int32_t twoCount[M2_GRAPH_COLORS + 1];
+    plan->count = m2ColorContacts(world, plan->colorStart, twoCount);
     int32_t blockCount = 0;
     for (int32_t color = 0; color < M2_GRAPH_COLORS; ++color)
     {
         plan->blockStart[color] = blockCount;
         int32_t begin = plan->colorStart[color];
         int32_t end = plan->colorStart[color + 1];
-        int32_t twos = begin;
-        while (twos < end && plan->constraints[world->solver.colorOrder[twos]].pointCount == 2)
-        {
-            twos += 1;
-        }
+        int32_t twos = begin + twoCount[color];
         blockCount = AddBlocks(world, begin, twos - begin, 2, blockCount);
         blockCount = AddBlocks(world, twos, end - twos, 1, blockCount);
     }

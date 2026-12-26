@@ -114,6 +114,8 @@ static void BreakJoints(m2World* world, float invH)
 // restitution in turn, as the step sets them.
 enum
 {
+    STAGE_SELECT_JOINTS,
+    STAGE_SELECT_CONTACTS,
     STAGE_PREPARE_JOINTS,
     STAGE_PREPARE_CONTACTS,
     STAGE_INTEGRATE_VELOCITIES,
@@ -126,6 +128,7 @@ enum
 };
 
 // The least items in a block: enough work to pay for a claim.
+#define PAIR_BLOCK   128 // pairs, or joints, to select from
 #define BODY_BLOCK   64
 #define BULLET_BLOCK 16 // bodies, of which the bullets sweep
 #define JOINT_BLOCK  2  // joint blocks, or groups of eight joints
@@ -211,9 +214,9 @@ static void PlanStep(m2World* world, StepWork* w, float h, float invH)
         (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
                              (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
     m2ClearColors(world);
-    int32_t joints = m2SelectJoints(world);
-    m2ColorJoints(world, joints, w->joints, &w->jointColors);
-    w->plan.count = m2SelectContacts(world, w->plan.constraints);
+    m2StagesRun(&w->runner, STAGE_SELECT_JOINTS, world->joints.maxJointIndex, PAIR_BLOCK);
+    m2ColorJoints(world, w->joints, &w->jointColors);
+    m2StagesRun(&w->runner, STAGE_SELECT_CONTACTS, world->contacts.pairCount, PAIR_BLOCK);
     m2PlanContacts(world, &w->plan, h);
     RecordColoring(world, w);
 }
@@ -349,6 +352,12 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
     StepWork* w = (StepWork*)context;
     switch (stage)
     {
+    case STAGE_SELECT_JOINTS:
+        m2SelectJoints(w->world, begin, end);
+        break;
+    case STAGE_SELECT_CONTACTS:
+        m2SelectContacts(w->world, w->plan.constraints, begin, end);
+        break;
     case STAGE_PREPARE_JOINTS:
         PrepareJoints(w, begin, end);
         break;
