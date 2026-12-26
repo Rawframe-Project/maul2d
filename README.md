@@ -65,6 +65,8 @@ cmake --build build
 cmake --install build --prefix /path/to/prefix
 ```
 
+On Windows, add `-T ClangCL` to the first `cmake` line and `--config Release` to the other two. Visual Studio needs its component "C++ Clang tools for Windows" for that.
+
 ```cmake
 find_package(maul2d REQUIRED CONFIG)
 target_link_libraries(game PRIVATE maul2d::maul2d)
