@@ -9,6 +9,18 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.12.0](https://github.com/Rawframe-Project/maul2d/compare/v1.11.1...v1.12.0) (2026-12-26)
+
+
+### Fixed
+
+* **collision:** let capsules meet end to end ([#468](https://github.com/Rawframe-Project/maul2d/issues/468)) ([aa7929c](https://github.com/Rawframe-Project/maul2d/commit/aa7929c697bb07595e337a2742bc623bfe07cff8)), refs [#467](https://github.com/Rawframe-Project/maul2d/issues/467)
+
+
+### Changed
+
+* **solver:** prepare eight contacts at once ([#466](https://github.com/Rawframe-Project/maul2d/issues/466)) ([31a9036](https://github.com/Rawframe-Project/maul2d/commit/31a9036f9f619b3570b89b2fb1b4a226b104a26d)), refs [#465](https://github.com/Rawframe-Project/maul2d/issues/465)
+
 ## [1.11.1](https://github.com/Rawframe-Project/maul2d/compare/v1.11.0...v1.11.1) (2026-12-26)
 
 This release makes a step cheaper. The simulation steps to the same bits as 1.11.0, no golden line moves, and snapshots and tapes written by 1.11.0 are read as before.
