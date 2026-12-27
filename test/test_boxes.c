@@ -117,9 +117,58 @@ static void TestMarginChangesNoContact(void)
     }
 }
 
+// Far out, where a double tells places only meters apart, two circles that
+// overlap are a pair as they are at the origin. Each lies beside its body,
+// toward the other: a bound of its box is then rounded twice, and at 2e16 m
+// both times down to the body's own place.
+static void TestOverlapsFarOut(void)
+{
+    static const struct
+    {
+        double place;
+        double apart; // of the bodies, a multiple of the space between doubles
+        float beside; // of each circle's center from its body
+        float radius;
+    } cases[] = {
+        {0.0, 4.0, 1.9f, 1.9f},             // 3.6 m deep
+        {2.0e16, 4.0, 1.9f, 1.9f},          // the same, where doubles are 4 m apart
+        {2.0e16, 12.0, 0.0f, 5.995f},       // apart, and near enough for a contact
+        {2.0e16, 8.0, 1.9f, 1.9f},          // 0.4 m apart
+        {1.0e21, 131072.0, 6.5e4f, 6.5e4f}, // where they are 131072 m apart
+        {2.0e21, 262144.0, 9.9e4f, 6.5e4f}, // and 262144 m
+        {2.0e21, 262144.0, 6.5e4f, 6.5e4f}, // 2144 m apart
+        {1.0e300, 0.0, 1.0f, 1.5f},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            bd.position.x = cases[i].place + (double)k * cases[i].apart;
+            float toward = k == 0 ? cases[i].beside : -cases[i].beside;
+            m2Circle circle = {{toward, 0.0f}, cases[i].radius};
+            NewCircleShape(world, NewBody(world, &bd), &sd, &circle);
+        }
+        double apart = world->bodies.transforms[1].p.x - world->bodies.transforms[0].p.x;
+        CHECK(apart == cases[i].apart, "a double holds both places");
+        double reach = 2.0 * ((double)cases[i].beside + (double)cases[i].radius);
+        Step(world, 1.0f / 60.0f, 4);
+        bool touch = world->contacts.pairCount == 1 && world->contacts.manifolds[0].pointCount == 1;
+        CHECK(touch == (apart < reach + 0.02), "two circles meet however far out they are");
+        CHECK(m2World_Validate(world), "and their world is valid");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     TestMarginChangesNoContact();
+    TestOverlapsFarOut();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);

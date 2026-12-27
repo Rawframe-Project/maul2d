@@ -22,14 +22,18 @@ m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex)
 // roundings. The contact tests turn a shape's points about its body's origin
 // in f32, so their error grows with the distance from there. The box's own
 // bounds are rounded in f64, by more the further out in the world they lie:
-// some four times the space between two doubles there, but at most a meter.
-// Past 1e15 m, where that is less than they are rounded by, a contact may come
-// late; without the limit, bodies too far apart for a contact test in f32
-// would be paired there.
+// some four times the space between two doubles there. A bound is rounded at
+// most three times on its way into a tree, each time by half that space.
+//
+// The limit keeps bodies apart that are too far for a contact test in f32, and
+// loses no contact. Along an axis a shape reaches at most 2.5 times
+// M2_LOCAL_LIMIT from its body, two of them 5e5 m. Where doubles lie 2^19 m
+// apart, 524288, or more, only bodies at the same place can touch, and their
+// boxes meet. Up to 2^18 m the three roundings take 393216 m at most.
 #define M2_REACH       (0.5 * (double)M2_SPECULATIVE_DISTANCE)
 #define M2_REACH_ERROR 4e-6
 #define M2_PLACE_ERROR 1e-15
-#define M2_PLACE_LIMIT 1.0
+#define M2_PLACE_LIMIT 1e6
 
 m2Aabb m2ReachBox(m2Aabb tight, m2Pos2 origin)
 {
