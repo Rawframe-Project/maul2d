@@ -9,6 +9,18 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.13.0](https://github.com/Rawframe-Project/maul2d/compare/v1.12.1...v1.13.0) (2026-12-27)
+
+
+### Added
+
+* **collision:** test no pair that cannot touch ([#470](https://github.com/Rawframe-Project/maul2d/issues/470)) ([5e5894e](https://github.com/Rawframe-Project/maul2d/commit/5e5894e4e41796cff14c1ec667df3dd531f9ac54)), refs [#465](https://github.com/Rawframe-Project/maul2d/issues/465)
+
+
+### Changed
+
+* **world:** leave out work that most bodies and contacts do not need ([#471](https://github.com/Rawframe-Project/maul2d/issues/471)) ([14c0516](https://github.com/Rawframe-Project/maul2d/commit/14c0516cb89e188f38b2aed210a873d48db384e6)), refs [#465](https://github.com/Rawframe-Project/maul2d/issues/465)
+
 ## [1.12.1](https://github.com/Rawframe-Project/maul2d/compare/v1.12.0...v1.12.1) (2026-12-26)
 
 This release mends a fault in games that roll back. A world that never met it steps to the same bits as in 1.12.0, no golden line moves, and snapshots and tapes of 1.12.0 are read as before. A tape of a session that met the fault replays without it, so to another hash, and a snapshot taken from such a world is refused, as it was by 1.12.0.
