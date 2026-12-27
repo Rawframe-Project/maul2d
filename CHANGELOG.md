@@ -9,6 +9,31 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.13.0](https://github.com/Rawframe-Project/maul2d/compare/v1.12.1...v1.13.0) (2026-12-27)
+
+This release makes a step cheaper, most of all in piles and pyramids. **Every body steps to the same bits as in 1.12.1, but snapshots and tapes written by 1.12 are refused** with `m2_errorVersion`, and the world's hash can differ. Restore old snapshots with the version that wrote them. One golden line moves, `M2_JOURNAL_HASH`: a pair of shapes that does not touch no longer keeps the normal of a test that found nothing, and the hash covers that normal. The bytes of a snapshot and of a tape stay as they are, as do `M2_SNAPSHOT_VERSION` and `M2_JOURNAL_VERSION`.
+
+### Changed
+
+- **Speed:** with one worker, a step of the scattered bodies takes 17% less time than in 1.12.1, one of the large box pyramid 11%, the bullets 5% and the joint grid 2%. With four workers it is 9%, 8%, 6% and 1%.
+- **Beside Box2D:** Box2D 3.2.0 is still ahead. With one worker its pyramid takes 0.68 times as long as ours, its scattered bodies 0.58 and its bullets 0.70, and only the joint grid is level. With four workers it is ahead in all four scenes. Milliseconds a step:
+
+  | Scene | Workers | 1.12.1 | 1.13.0 | Box2D 3.1.1 | Box2D 3.2.0 |
+  | --- | --- | --- | --- | --- | --- |
+  | large_pyramid | 1 | 1.72 | 1.53 | 2.33 | 1.04 |
+  | scatter | 1 | 0.84 | 0.70 | 0.78 | 0.41 |
+  | joint_grid | 1 | 0.90 | 0.88 | 1.04 | 0.90 |
+  | bullets | 1 | 0.36 | 0.34 | 0.40 | 0.24 |
+  | large_pyramid | 4 | 0.60 | 0.55 | 0.76 | 0.35 |
+  | scatter | 4 | 0.37 | 0.34 | 0.37 | 0.22 |
+  | joint_grid | 4 | 0.44 | 0.43 | 0.42 | 0.31 |
+  | bullets | 4 | 0.21 | 0.20 | 0.23 | 0.17 |
+
+  The best of 24 runs in turn, sleep off, on a Ryzen 9 9950X under WSL2, all built with Clang 20 and AVX2. The [performance page](https://github.com/Rawframe-Project/maul2d/blob/v1.13.0/docs/internals/performance.md) describes the scenes; its own table is still that of 1.11.1.
+- **Pairs that cannot touch** are no longer tested ([#470](https://github.com/Rawframe-Project/maul2d/pull/470)). In the scattered bodies, that spares 86% of the tests that found nothing.
+- **Bodies and contacts at rest** cost less ([#471](https://github.com/Rawframe-Project/maul2d/pull/471)): slow bodies pass the check for fast ones by a bound, kept contacts go on eight at once, and contacts without restitution or rolling resistance skip those rows.
+- **Memory:** a world takes 40 bytes more for each shape of its capacity. Snapshots keep their size.
+
 ## [1.12.1](https://github.com/Rawframe-Project/maul2d/compare/v1.12.0...v1.12.1) (2026-12-26)
 
 This release mends a fault in games that roll back. A world that never met it steps to the same bits as in 1.12.0, no golden line moves, and snapshots and tapes of 1.12.0 are read as before. A tape of a session that met the fault replays without it, so to another hash, and a snapshot taken from such a world is refused, as it was by 1.12.0.
