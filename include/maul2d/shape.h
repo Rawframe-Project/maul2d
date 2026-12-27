@@ -957,8 +957,7 @@ extern "C"
 
     /// One hit of a ray or sweep, from a closest cast or from a cast that
     /// lists every hit. Queries never change the world, and their results
-    /// are canonical: on a tie the lower shape index wins. Compare its
-    /// fields, not its bytes: the padding between them is not written.
+    /// are canonical: on a tie the lower shape index wins.
     typedef struct m2CastHit
     {
         m2ShapeId shapeId;

@@ -153,8 +153,7 @@ extern "C"
     M2_API int32_t m2Shape_GetSensorOverlaps(const m2World* world, m2ShapeId sensorShapeId,
                                              m2ShapeId* overlapsOut, int32_t capacity);
 
-    /// One contact touching now, as the solver last saw it. Compare its
-    /// fields, not its bytes: the padding between them is not written.
+    /// One contact touching now, as the solver last saw it.
     typedef struct m2ContactData
     {
         m2ShapeId shapeIdA;
