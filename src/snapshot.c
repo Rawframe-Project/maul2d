@@ -246,6 +246,7 @@ static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffe
     m2StateLoad(world, &block);
     m2LinkJoints(world);
     world->broadphase.boxesUnchecked = 1;
+    memset(world->shapes.sweepSizes, 0, (size_t)world->shapes.maxShapeIndex * sizeof(m2SweepSize));
 
     // Restores are first-class journal citizens: the tape carries the
     // snapshot itself, so rollback-heavy sessions replay bit-exactly.

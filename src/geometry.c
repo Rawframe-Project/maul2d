@@ -772,3 +772,45 @@ m2Polygon m2MakeSegmentProxy(m2Vec2 p1, m2Vec2 p2, float radius)
     proxy.radius = radius;
     return proxy;
 }
+
+// Half a shape's thinnest width: a circle's or capsule's radius, a
+// polygon's least depth from its middle to an edge plus its radius, 0 for
+// a segment, which has no width.
+float m2ShapeThinnest(const m2ShapeGeometry* g)
+{
+    if (g->type == m2_circleShape)
+    {
+        return g->circle.radius;
+    }
+    if (g->type == m2_capsuleShape)
+    {
+        return g->capsule.radius;
+    }
+    if (g->type != m2_polygonShape)
+    {
+        return 0.0f;
+    }
+    m2Vec2 mid = {0.0f, 0.0f};
+    for (int32_t v = 0; v < g->polygon.count; ++v)
+    {
+        mid.x += g->polygon.vertices[v].x / (float)g->polygon.count;
+        mid.y += g->polygon.vertices[v].y / (float)g->polygon.count;
+    }
+    float width = 1.0e30f;
+    for (int32_t v = 0; v < g->polygon.count; ++v)
+    {
+        m2Vec2 n = g->polygon.normals[v];
+        m2Vec2 d = {g->polygon.vertices[v].x - mid.x, g->polygon.vertices[v].y - mid.y};
+        width = m2MinF(width, n.x * d.x + n.y * d.y);
+    }
+    return width + g->polygon.radius;
+}
+
+m2SweepSize m2MeasureSweepSize(const m2ShapeGeometry* geometry)
+{
+    m2Transform still = {{0.0, 0.0}, {1.0f, 0.0f}};
+    m2Aabb box = m2ComputeShapeAabb(geometry, still);
+    double x = m2Farther(box.lowerBound.x, box.upperBound.x);
+    double y = m2Farther(box.lowerBound.y, box.upperBound.y);
+    return (m2SweepSize){m2ShapeThinnest(geometry), (float)(x + y)};
+}

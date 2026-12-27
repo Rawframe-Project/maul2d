@@ -379,6 +379,59 @@ static int32_t CollectCandidates(m2World* world, int64_t* dropped)
 // Re-derive pairs touched by the moved set, then batch-merge with the
 // untouched remainder.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): merge, diff: one pair stash
+// The pair list as it is written again, in ascending order.
+typedef struct PairWriter
+{
+    m2World* world;
+    int32_t count;
+} PairWriter;
+
+// Adds a pair, or counts it when the table is full. False for that.
+M2_NODISCARD static bool WritePair(PairWriter* writer, uint64_t key, uint8_t touching)
+{
+    m2World* world = writer->world;
+    if (writer->count == world->contacts.pairCapacity)
+    {
+        m2CountDrops(&world->contacts.pairsDropped, 1);
+        return false;
+    }
+    world->contacts.pairKeys[writer->count] = key;
+    world->contacts.pairTouching[writer->count] = touching;
+    writer->count += 1;
+    return true;
+}
+
+// The end event of a touching pair that leaves the list, since losing a
+// pair kills its contact. The destroy path emits its own; a sensor's end
+// goes to the sensor stream.
+static void EndTouch(m2World* world, uint64_t key)
+{
+    int32_t a = (int32_t)(key >> 32);
+    int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+    if (world->shapes.shapeAlive[a] == 0 || world->shapes.shapeAlive[b] == 0)
+    {
+        return;
+    }
+    if (world->shapes.shapeSensor[a] != 0 || world->shapes.shapeSensor[b] != 0)
+    {
+        m2EmitSensorEnd(world, a, b);
+    }
+    else
+    {
+        m2EmitEnd(world, a, b);
+    }
+}
+
+// Whether a pair stays without having been found again: neither shape has
+// moved out of its box, and both are there.
+M2_NODISCARD static bool PairStays(const m2World* world, uint64_t key)
+{
+    int32_t a = (int32_t)(key >> 32);
+    int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+    return world->broadphase.inMoved[a] == 0 && world->broadphase.inMoved[b] == 0 &&
+           world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0;
+}
+
 void m2UpdatePairs(m2World* world)
 {
     world->contacts.pairsDropped = 0;
@@ -390,74 +443,44 @@ void m2UpdatePairs(m2World* world)
     SortMoved(world);
 
     int64_t dropped = 0; // every moved shape may meet every other: past 32 bits
-    int32_t collected = CollectCandidates(world, &dropped);
+    int32_t found = CollectCandidates(world, &dropped);
     // A full pair table drops the excess candidates, counted loudly in
     // m2Counters.pairsDropped rather than asserted away.
     m2CountDrops(&world->contacts.pairsDropped, dropped);
+    SortKeys(world->contacts.pairScratch, world->contacts.pairMergeScratch, found);
 
-    // The merge buffer is free until the merge below.
-    SortKeys(world->contacts.pairScratch, world->contacts.pairMergeScratch, collected);
-
-    // Old set stash for the end-event diff and the touching carry; the
-    // keys are already in oldPairScratch (m2StashContacts).
-    memcpy(world->solver.touchingScratch, world->contacts.pairTouching,
-           (size_t)world->contacts.pairCount * sizeof(uint8_t));
+    // No pair is found twice (RecordsPair). The old list, whose keys are already in oldPairScratch
+    // (m2StashContacts), and the pairs found, both sorted, become the new
+    // list in one pass. When the table is full the smallest keys stay. A
+    // pair that goes on carries its touching flag, one that leaves while
+    // touching emits its end event.
     int32_t oldCount = world->contacts.pairCount;
-
-    int32_t kept = 0;
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    const uint64_t* old = world->contacts.oldPairScratch;
+    const uint64_t* fresh = world->contacts.pairScratch;
+    uint8_t* touching = world->solver.touchingScratch;
+    memcpy(touching, world->contacts.pairTouching, (size_t)oldCount * sizeof(uint8_t));
+    PairWriter writer = {world, 0};
+    int32_t f = 0;
+    for (int32_t i = 0; i <= oldCount; ++i)
     {
-        int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
-        int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-        if (world->broadphase.inMoved[a] == 0 && world->broadphase.inMoved[b] == 0 &&
-            world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0)
+        uint64_t key = i < oldCount ? old[i] : UINT64_MAX; // no pair's key
+        for (; f < found && fresh[f] < key; ++f)
         {
-            world->contacts.pairKeys[kept] = world->contacts.pairKeys[i];
-            kept += 1;
+            (void)WritePair(&writer, fresh[f], 0);
+        }
+        if (i == oldCount)
+        {
+            break;
+        }
+        bool again = f < found && fresh[f] == key;
+        f += again ? 1 : 0;
+        bool goesOn = (again || PairStays(world, key)) && WritePair(&writer, key, touching[i]);
+        if (!goesOn && touching[i] != 0)
+        {
+            EndTouch(world, key);
         }
     }
-
-    // Merge the surviving pairs and the new candidates (both sorted)
-    // into a separate buffer, keeping the smallest keys when the table
-    // is full and counting the rest.
-    int32_t i = 0;
-    int32_t j = 0;
-    int32_t outCount = 0;
-    uint64_t previous = 0;
-    bool hasPrevious = false;
-    while (i < kept || j < collected)
-    {
-        uint64_t next;
-        if (i < kept &&
-            (j >= collected || world->contacts.pairKeys[i] <= world->contacts.pairScratch[j]))
-        {
-            next = world->contacts.pairKeys[i];
-            i += 1;
-        }
-        else
-        {
-            next = world->contacts.pairScratch[j];
-            j += 1;
-        }
-        if (hasPrevious && next == previous)
-        {
-            continue;
-        }
-        previous = next;
-        hasPrevious = true;
-        if (outCount < world->contacts.pairCapacity)
-        {
-            world->contacts.pairMergeScratch[outCount] = next;
-            outCount += 1;
-        }
-        else
-        {
-            m2CountDrops(&world->contacts.pairsDropped, 1);
-        }
-    }
-    memcpy(world->contacts.pairKeys, world->contacts.pairMergeScratch,
-           (size_t)outCount * sizeof(uint64_t));
-    world->contacts.pairCount = outCount;
+    world->contacts.pairCount = writer.count;
 
 #ifndef NDEBUG
     // The invariant that hid a reversed read-back for twenty slices:
@@ -467,54 +490,6 @@ void m2UpdatePairs(m2World* world)
         M2_ASSERT(world->contacts.pairKeys[v - 1] < world->contacts.pairKeys[v]);
     }
 #endif
-
-    // Diff old vs new (both sorted): vanished-and-touching pairs emit
-    // their end events here (losing a pair kills its contact);
-    // surviving pairs carry their touching flag to the new slot.
-    {
-        int32_t oi = 0;
-        int32_t ni = 0;
-        while (oi < oldCount || ni < world->contacts.pairCount)
-        {
-            uint64_t ok = oi < oldCount ? world->contacts.oldPairScratch[oi] : UINT64_MAX;
-            uint64_t nk =
-                ni < world->contacts.pairCount ? world->contacts.pairKeys[ni] : UINT64_MAX;
-            if (ok == nk)
-            {
-                world->contacts.pairTouching[ni] = world->solver.touchingScratch[oi];
-                oi += 1;
-                ni += 1;
-            }
-            else if (ok < nk)
-            {
-                if (world->solver.touchingScratch[oi] != 0)
-                {
-                    int32_t a = (int32_t)(ok >> 32);
-                    int32_t b = (int32_t)(ok & 0xFFFFFFFFu);
-                    // The destroy path emits its own; a sensor's end goes to
-                    // the sensor stream.
-                    bool alive =
-                        world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0;
-                    bool sensor =
-                        world->shapes.shapeSensor[a] != 0 || world->shapes.shapeSensor[b] != 0;
-                    if (alive && sensor)
-                    {
-                        m2EmitSensorEnd(world, a, b);
-                    }
-                    else if (alive)
-                    {
-                        m2EmitEnd(world, a, b);
-                    }
-                }
-                oi += 1;
-            }
-            else
-            {
-                world->contacts.pairTouching[ni] = 0;
-                ni += 1;
-            }
-        }
-    }
 }
 
 void m2ClearMoved(m2World* world)

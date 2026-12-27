@@ -73,6 +73,27 @@ M2_NODISCARD bool m2CanonicalizeGeometry(m2ShapeGeometry* geometry);
 M2_NODISCARD bool m2GeometryIsCanonical(const m2ShapeGeometry* geometry);
 
 m2Aabb m2ComputeShapeAabb(const m2ShapeGeometry* geometry, m2Transform xf);
+
+// The larger of two magnitudes.
+static inline double m2Farther(double a, double b)
+{
+    double x = fabs(a);
+    double y = fabs(b);
+    return x > y ? x : y;
+}
+
+// What tells cheaply that a body cannot be fast: how thin a shape is, and
+// how far any of it lies from its body's origin, at most. A shape has some
+// extent, so its reach is above 0.
+typedef struct m2SweepSize
+{
+    float thinnest;
+    float reach;
+} m2SweepSize;
+
+float m2ShapeThinnest(const m2ShapeGeometry* g);
+m2SweepSize m2MeasureSweepSize(const m2ShapeGeometry* geometry);
+
 m2MassData m2ComputeShapeMass(const m2ShapeGeometry* geometry, float density);
 
 // --- Contact manifolds -------------------------------------------
