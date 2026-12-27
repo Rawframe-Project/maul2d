@@ -846,14 +846,32 @@ static WallContact WallIntoSleeper(bool beside, bool widen, bool wallFirst)
     return report;
 }
 
+// Whether two contacts are alike in every field. Their bytes can differ: a
+// copy leaves the padding before the material ids as it finds it.
+M2_NODISCARD static bool SameContact(const m2ContactData* a, const m2ContactData* b)
+{
+    bool same = a->shapeIdA.index1 == b->shapeIdA.index1 &&
+                a->shapeIdA.generation == b->shapeIdA.generation &&
+                a->shapeIdB.index1 == b->shapeIdB.index1 &&
+                a->shapeIdB.generation == b->shapeIdB.generation && a->normal.x == b->normal.x &&
+                a->normal.y == b->normal.y && a->pointCount == b->pointCount &&
+                a->materialIdA == b->materialIdA && a->materialIdB == b->materialIdB;
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        same = same && a->separations[k] == b->separations[k] &&
+               a->normalImpulses[k] == b->normalImpulses[k] &&
+               a->tangentImpulses[k] == b->tangentImpulses[k];
+    }
+    return same;
+}
+
 static void ExpectWallTouches(bool widen, bool wallFirst, const char* fromAfar,
                               const char* fromBeside)
 {
     WallContact far = WallIntoSleeper(false, widen, wallFirst);
     WallContact near = WallIntoSleeper(true, widen, wallFirst);
     CHECK(far.data.pointCount == 2 && far.begins == 1 && far.touching == 2 && far.woke, fromAfar);
-    CHECK(memcmp(&near.data, &far.data, sizeof(near.data)) == 0 && near.begins == 1 &&
-              near.touching == 2 && near.woke,
+    CHECK(SameContact(&near.data, &far.data) && near.begins == 1 && near.touching == 2 && near.woke,
           fromBeside);
 }
 
