@@ -399,6 +399,10 @@ M2_NODISCARD static bool TestFindsNothing(const m2World* world, int32_t shapeA, 
 {
     m2Transform xfA = world->bodies.transforms[world->shapes.shapeBody[shapeA]];
     m2Transform xfB = world->bodies.transforms[world->shapes.shapeBody[shapeB]];
+    if (!m2ValidReach((float)(xfB.p.x - xfA.p.x)) || !m2ValidReach((float)(xfB.p.y - xfA.p.y)))
+    {
+        return true; // farther than any two shapes reach, and maybe than a float
+    }
     const m2ShapeGeometry* a = &world->shapes.shapeGeometry[shapeA];
     const m2ShapeGeometry* b = &world->shapes.shapeGeometry[shapeB];
     m2Manifold found = m2ComputeManifold(a, b, m2MakeRelativePose(xfA, xfB));

@@ -1613,6 +1613,52 @@ static void TestBoxesAtTheEndOfTheWorld(void)
     FreeScene(&scene);
 }
 
+// Two balls that touched, one of them 1e300 m off in the snapshot, in fat
+// boxes that reach that far too: neither left its box, so the next step still
+// has the pair. No float tells how far apart they are, and the contact is
+// empty all the same.
+static void TestPairFurtherThanAFloat(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    scene.world = NewWorld(&def);
+    m2World* w = scene.world;
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    scene.boxA = NewBody(w, &bd);
+    NewCircleShape(w, scene.boxA, &sd, &ball);
+    bd.position = (m2Pos2){0.999, 0.0};
+    NewCircleShape(w, NewBody(w, &bd), &sd, &ball);
+    Step(w, 1.0f / 60.0f, 4);
+    TakeValid(&scene, "two balls that touch snapshot");
+    CHECK(HasContactPoints(w), "the balls touch");
+    uint8_t* bytes = (uint8_t*)malloc((size_t)scene.size);
+    CHECK(bytes != NULL, "a copy of the snapshot");
+    if (bytes != NULL)
+    {
+        memcpy(bytes, scene.valid, (size_t)scene.size);
+        PutTransform(&scene, bytes, scene.boxA, (m2Pos2){1.0e300, 0.0});
+        int32_t root = 0;
+        uint8_t* nodes = DynamicTreeNodes(&scene, bytes, &root);
+        for (int32_t n = 0; n < w->broadphase.trees[m2_dynamicBody].nodesUsed; ++n)
+        {
+            m2TreeNode node = GetNode(nodes, n);
+            node.aabb.upperBound.x = 1.0e301;
+            PutNode(nodes, n, node);
+        }
+        CHECK(RestoreImage(&scene, bytes) == m2_success, "the pair restores");
+        Step(w, 1.0f / 60.0f, 4);
+        CHECK(w->contacts.pairCount == 1 && !HasContactPoints(w) && m2World_Validate(w),
+              "a pair no float can measure has no contact");
+    }
+    free(bytes);
+    FreeScene(&scene);
+}
+
 static void TestRestingBoxes(void)
 {
     Scene scene = MakeScene();
@@ -4101,6 +4147,7 @@ int main(void)
     TestStoredImpulsesStayInRange();
     TestRestingBoxes();
     TestBoxesAtTheEndOfTheWorld();
+    TestPairFurtherThanAFloat();
     TestResleptBodyRefreshesItsContacts();
     TestSpentSlotsRetire();
     TestJournalRecordRoom();
