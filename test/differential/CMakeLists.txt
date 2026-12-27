@@ -8,6 +8,11 @@ FetchContent_Declare(box2d
     GIT_REPOSITORY https://github.com/erincatto/box2d.git
     GIT_TAG 178495ba35695aefe9c321e569d2277f06db3b90) # v3.2.0
 FetchContent_MakeAvailable(box2d)
+# Maul2D's own flags, so the speed comparison sets two like builds side by
+# side. Box2D's results are the same with either.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    target_compile_options(box2d PRIVATE -mavx2 -mfma)
+endif()
 find_package(Threads REQUIRED)
 
 # differential compares results and is the test; differential_speed times
