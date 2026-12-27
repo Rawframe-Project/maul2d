@@ -58,6 +58,8 @@ with another prefix.
 - M. Cyrus and J. Beck, "Generalized Two- and Three-Dimensional
   Clipping", *Computers and Graphics* 3(1), 1978. Clipping a line
   against a convex polygon face by face; used by the polygon ray cast.
+  Section 6.3.2, two bounding volume hierarchies traversed against each
+  other; used by the pair search, after Box2D v3.2's `broad_phase.c`.
 - A. M. Andrew, "Another Efficient Algorithm for Convex Hulls in Two
   Dimensions", *Information Processing Letters* 9(5), 1979. The
   monotone chain hull.

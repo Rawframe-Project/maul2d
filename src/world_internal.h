@@ -282,6 +282,9 @@ typedef struct m2Broadphase
 {
     m2DynamicTree trees[M2_TREE_COUNT];
     m2TreeNode* treeNodes[M2_TREE_COUNT];
+    // Per node of each tree: 1 on a moved leaf and above it while pairs are
+    // looked for, else 0 (scratch).
+    uint8_t* movedNodes[M2_TREE_COUNT];
     // Per tree: two per shape slot, which no tree exhausts (ApplyWorldDef).
     int32_t treeNodeCapacity;
     int32_t* proxyIds; // per shape slot; M2_NULL_NODE when absent

@@ -5,9 +5,9 @@ body: chain fpenv island joint_edges journal mass math_functions object_ids prox
 body_motion: body fpenv island joint joint_row journal math_functions object_ids proxies world_internal
 body_read: body fpenv object_ids shape world_internal
 body_rows: simd world_internal
-broadphase: contact island joint_edges parallel proxies world_internal
+broadphase: contact island pair_search proxies world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: broadphase contact distance joint_edges kept_contact math_functions rotation solver_base world_internal
+ccd: contact distance joint_edges kept_contact math_functions pair_search rotation solver_base world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv kept_contact kept_lanes math_functions object_ids parallel world_internal
 contact_constraint: solver_base
@@ -54,6 +54,7 @@ mass: geometry world_internal
 math_functions: core fpenv rotation
 mover: core fpenv query
 object_ids: world_internal
+pair_search: dynamic_tree joint_edges parallel proxies world_internal
 parallel: fpenv world_internal
 particle: fpenv geometry journal world_internal
 particle_contacts: body distance dynamic_tree island parallel particle world_internal
@@ -71,7 +72,7 @@ simd:
 simd_f64: simd
 snapshot: fpenv joint joint_edges journal snapshot_check state_block world_internal
 snapshot_check: buoyancy core dynamic_tree geometry joint mass snapshot_pairs snapshot_read state_block world_internal
-snapshot_pairs: broadphase contact geometry kept_contact snapshot_read state_block world_internal
+snapshot_pairs: contact geometry kept_contact pair_search snapshot_read state_block world_internal
 snapshot_read: dynamic_tree state_block world_internal
 solver: ccd contact_solver graph_color integrate joint joint_solver parallel proxies world_internal
 solver_base: core
