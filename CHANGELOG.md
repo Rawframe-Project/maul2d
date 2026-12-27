@@ -11,16 +11,33 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.13.2](https://github.com/Rawframe-Project/maul2d/compare/v1.13.1...v1.13.2) (2026-12-27)
 
-
-### Fixed
-
-* **snapshot:** refuse nonzero bytes where a shape or a node says nothing ([#485](https://github.com/Rawframe-Project/maul2d/issues/485)) ([46e9847](https://github.com/Rawframe-Project/maul2d/commit/46e984778f0ab73ad4c85d5ea750c7c3598be601))
-
+This release makes piles at rest and worlds with many moving shapes cheaper to step, and a restore refuses more snapshots that no world has written. No result changes, no golden line moves, and snapshots and tapes of 1.13.0 and 1.13.1 are read as before.
 
 ### Changed
 
-* **collision:** find pairs by walking the trees against each other ([#489](https://github.com/Rawframe-Project/maul2d/issues/489)) ([5d1026c](https://github.com/Rawframe-Project/maul2d/commit/5d1026c7980abbcd614bfb60438d932a84490b09))
-* **solver:** bring contact blocks that stayed the same up to the step ([#482](https://github.com/Rawframe-Project/maul2d/issues/482)) ([c8c31d9](https://github.com/Rawframe-Project/maul2d/commit/c8c31d99836112995c4b78ffac2e07c03a35b920))
+- **Speed:** with one worker, a step of the joint grid takes 17% less time than in 1.13.1, one of the large box pyramid 10%, the scattered bodies 8% and the bullets 7%. With four workers the pyramid takes 8% less and the joint grid 7%; the scattered bodies and the bullets gain 3 and 5%, hardly more than two runs differ by.
+- **Beside Box2D:** Box2D 3.2.0 is still ahead in seven of these eight rows, most of all in the scattered bodies and the pyramid. Only the joint grid with one worker is faster here. Milliseconds a step:
+
+  | Scene | Workers | 1.13.1 | 1.13.2 | Box2D 3.2.0 |
+  | --- | --- | --- | --- | --- |
+  | large_pyramid | 1 | 1.44 | 1.30 | 0.99 |
+  | scatter | 1 | 0.68 | 0.62 | 0.39 |
+  | joint_grid | 1 | 0.84 | 0.70 | 0.86 |
+  | bullets | 1 | 0.32 | 0.30 | 0.23 |
+  | large_pyramid | 4 | 0.52 | 0.48 | 0.35 |
+  | scatter | 4 | 0.32 | 0.31 | 0.22 |
+  | joint_grid | 4 | 0.42 | 0.39 | 0.29 |
+  | bullets | 4 | 0.19 | 0.18 | 0.17 |
+
+  The best of 20 runs in turn, sleep off, on a Ryzen 9 9950X under WSL2, all built with Clang 20 and AVX2. The [performance page](https://github.com/Rawframe-Project/maul2d/blob/v1.13.2/docs/internals/performance.md) describes the scenes; its own table is still that of an older release.
+- **Contacts at rest** ([#482](https://github.com/Rawframe-Project/maul2d/pull/482)): where the same contacts go on from one step to the next, the solver keeps what it had worked out for them and brings only gaps and impulses up to date. This is the pyramid's gain.
+- **The search for pairs** ([#489](https://github.com/Rawframe-Project/maul2d/pull/489)): the shapes that moved are looked up together in one walk of the trees, where each was looked up by itself, and parts of the world where nothing moved are skipped. This is the gain of the other three scenes.
+- **Memory:** a world takes about 9 bytes more for each contact pair of its capacity, 6 for each shape and 1 for each body. Snapshots keep their size.
+
+### Fixed
+
+- **A restore refuses bytes that say nothing** ([#484](https://github.com/Rawframe-Project/maul2d/issues/484), [#485](https://github.com/Rawframe-Project/maul2d/pull/485)): a snapshot made by hand could hold any bytes behind a circle, a capsule, a segment or a chain link, and two worlds with the same shapes then had different hashes. `m2World_Restore` returns `m2_errorFormat` for it now, as it does for a tree node's unused bytes. Snapshots that a world wrote hold zeros there and are read as before.
+- **Comparing results by their bytes:** the head of `base.h` now says to compare the fields of a struct the library hands back, not its bytes, since some have padding that is not cleared.
 
 ## [1.13.1](https://github.com/Rawframe-Project/maul2d/compare/v1.13.0...v1.13.1) (2026-12-27)
 
