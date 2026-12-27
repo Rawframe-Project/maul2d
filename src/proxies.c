@@ -22,10 +22,14 @@ m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex)
 // roundings. The contact tests turn a shape's points about its body's origin
 // in f32, so their error grows with the distance from there. The box's own
 // bounds are rounded in f64, by more the further out in the world they lie:
-// some four times the space between two doubles there.
+// some four times the space between two doubles there, but at most a meter.
+// Past 1e15 m, where that is less than they are rounded by, a contact may come
+// late; without the limit, bodies too far apart for a contact test in f32
+// would be paired there.
 #define M2_REACH       (0.5 * (double)M2_SPECULATIVE_DISTANCE)
 #define M2_REACH_ERROR 4e-6
 #define M2_PLACE_ERROR 1e-15
+#define M2_PLACE_LIMIT 1.0
 
 m2Aabb m2ReachBox(m2Aabb tight, m2Pos2 origin)
 {
@@ -33,7 +37,9 @@ m2Aabb m2ReachBox(m2Aabb tight, m2Pos2 origin)
     double far2 = m2Farther(tight.lowerBound.y - origin.y, tight.upperBound.y - origin.y);
     double place = m2Farther(tight.lowerBound.x, tight.upperBound.x) +
                    m2Farther(tight.lowerBound.y, tight.upperBound.y);
-    double reach = M2_REACH + M2_REACH_ERROR * (far1 + far2) + M2_PLACE_ERROR * place;
+    double rounding = M2_PLACE_ERROR * place; // infinite when the sum is
+    rounding = rounding < M2_PLACE_LIMIT ? rounding : M2_PLACE_LIMIT;
+    double reach = M2_REACH + M2_REACH_ERROR * (far1 + far2) + rounding;
     return (m2Aabb){{tight.lowerBound.x - reach, tight.lowerBound.y - reach},
                     {tight.upperBound.x + reach, tight.upperBound.y + reach}};
 }

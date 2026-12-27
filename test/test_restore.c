@@ -1389,6 +1389,46 @@ static m2World* CrawlWorld(m2Vec2 velocity, m2BodyId* box)
     return world;
 }
 
+// A restored body may lie at any finite place, up to the largest double. It
+// meets nothing that is far from it, though doubles there are up to 2e292 m
+// apart, and the world goes on and stays valid.
+static void TestBoxesAtTheEndOfTheWorld(void)
+{
+    static const m2Pos2 places[][2] = {
+        {{-7.0e307, -1.4e308}, {2.0, 5.0}},   {{DBL_MAX, DBL_MAX}, {-DBL_MAX, -DBL_MAX}},
+        {{1.0e300, 0.0}, {1.0e300, 1.0e284}}, {{1.0e40, 0.0}, {1.0e40, 1.0e24}},
+        {{0.0, DBL_MAX}, {1.0e292, DBL_MAX}},
+    };
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    scene.world = CrawlWorld((m2Vec2){0.0f, 0.0f}, &scene.boxA);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    bodyDef.type = m2_dynamicBody;
+    bodyDef.position = (m2Pos2){5.0, 0.0};
+    scene.boxB = NewBody(scene.world, &bodyDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Polygon square = m2MakeBox(0.5f, 0.5f);
+    NewPolygonShape(scene.world, scene.boxB, &shapeDef, &square);
+    TakeValid(&scene, "a world of two boxes snapshots");
+    uint8_t* bytes = (uint8_t*)malloc((size_t)scene.size);
+    CHECK(bytes != NULL, "a copy of the snapshot");
+    for (size_t i = 0; bytes != NULL && i < sizeof(places) / sizeof(places[0]); ++i)
+    {
+        memcpy(bytes, scene.valid, (size_t)scene.size);
+        PutTransform(&scene, bytes, scene.boxA, places[i][0]);
+        PutTransform(&scene, bytes, scene.boxB, places[i][1]);
+        CHECK(RestoreImage(&scene, bytes) == m2_success, "bodies far out restore");
+        for (int32_t step = 0; step < 4; ++step)
+        {
+            Step(scene.world, 1.0f / 60.0f, 4);
+            CHECK(m2World_Validate(scene.world), "and their world stays valid as it steps");
+        }
+        CHECK(scene.world->contacts.pairCount == 0, "in which bodies far apart are no pair");
+    }
+    free(bytes);
+    FreeScene(&scene);
+}
+
 static void TestRestingBoxes(void)
 {
     Scene scene = MakeScene();
@@ -3826,6 +3866,7 @@ int main(void)
     TestVanishingSpringsStep();
     TestStoredImpulsesStayInRange();
     TestRestingBoxes();
+    TestBoxesAtTheEndOfTheWorld();
     TestResleptBodyRefreshesItsContacts();
     TestSpentSlotsRetire();
     TestJournalRecordRoom();
