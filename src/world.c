@@ -128,6 +128,7 @@ M2_NODISCARD static bool ApplyWorldDef(m2World* world, const m2WorldDef* def)
     world->windLinearDrag = 0.0f; // wind is opt-in via m2World_SetWind
     world->bodies.bodyCapacity = def->bodyCapacity;
     world->shapes.shapeCapacity = shapeCap;
+    world->broadphase.boxMargin = M2_BOX_MARGIN;
     world->joints.jointCapacity = def->jointCapacity;
     world->volumes.wvCapacity = def->waterVolumeCapacity;
     world->enqueueTask = def->enqueueTask;

@@ -511,8 +511,8 @@ static long WalkTrees(m2World* world)
 
 #ifndef NDEBUG
 // Whether the walk's candidates are those a query for each shape finds.
-// Neither list holds a pair twice, so equal counts and equal sums of the
-// scrambled keys leave no other way.
+// Neither list holds a pair twice, so two lists of one length that differ
+// have equal sums of scrambled keys only by a rare chance.
 M2_NODISCARD static bool LikeSearch(const m2World* world, int32_t count)
 {
     uint64_t* keys = world->contacts.pairMergeScratch;

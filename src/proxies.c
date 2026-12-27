@@ -11,18 +11,6 @@
 #include "geometry.h"
 #include "world_internal.h"
 
-// Fat margin in meters: how far a shape may move before its proxy refits.
-#define M2_AABB_MARGIN 0.1
-
-m2Aabb m2Fatten(m2Aabb aabb)
-{
-    aabb.lowerBound.x -= M2_AABB_MARGIN;
-    aabb.lowerBound.y -= M2_AABB_MARGIN;
-    aabb.upperBound.x += M2_AABB_MARGIN;
-    aabb.upperBound.y += M2_AABB_MARGIN;
-    return aabb;
-}
-
 m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex)
 {
     int32_t body = world->shapes.shapeBody[shapeIndex];
@@ -39,9 +27,8 @@ m2Aabb m2ShapeTightAabb(const m2World* world, int32_t shapeIndex)
 #define M2_REACH_ERROR 4e-6
 #define M2_PLACE_ERROR 1e-15
 
-static m2Aabb ReachBox(const m2World* world, int32_t shapeIndex, m2Aabb tight)
+m2Aabb m2ReachBox(m2Aabb tight, m2Pos2 origin)
 {
-    m2Pos2 origin = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].p;
     double far1 = m2Farther(tight.lowerBound.x - origin.x, tight.upperBound.x - origin.x);
     double far2 = m2Farther(tight.lowerBound.y - origin.y, tight.upperBound.y - origin.y);
     double place = m2Farther(tight.lowerBound.x, tight.upperBound.x) +
@@ -51,9 +38,28 @@ static m2Aabb ReachBox(const m2World* world, int32_t shapeIndex, m2Aabb tight)
                     {tight.upperBound.x + reach, tight.upperBound.y + reach}};
 }
 
+static m2Aabb ReachBox(const m2World* world, int32_t shapeIndex, m2Aabb tight)
+{
+    return m2ReachBox(tight, world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].p);
+}
+
 void m2SetReachBox(m2World* world, int32_t shapeIndex, m2Aabb tight)
 {
     world->broadphase.reachBoxes[shapeIndex] = ReachBox(world, shapeIndex, tight);
+}
+
+// A new fat box for a shape whose reach box is set. It goes around that and
+// not around the shape: far out in the world, or on a huge shape, the reach
+// alone is more than the margin.
+static m2Aabb FatBox(const m2World* world, int32_t shapeIndex)
+{
+    double margin = world->broadphase.boxMargin;
+    m2Aabb box = world->broadphase.reachBoxes[shapeIndex];
+    box.lowerBound.x -= margin;
+    box.lowerBound.y -= margin;
+    box.upperBound.x += margin;
+    box.upperBound.y += margin;
+    return box;
 }
 
 void m2InsertProxy(m2World* world, int32_t shapeIndex)
@@ -63,7 +69,7 @@ void m2InsertProxy(m2World* world, int32_t shapeIndex)
     m2SetReachBox(world, shapeIndex, tight);
     world->broadphase.proxyIds[shapeIndex] =
         m2TreeInsert(&world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
-                     m2Fatten(tight), shapeIndex);
+                     FatBox(world, shapeIndex), shapeIndex);
 }
 
 int32_t m2ShapeTreeIndex(const m2World* world, int32_t shapeIndex)
@@ -71,26 +77,29 @@ int32_t m2ShapeTreeIndex(const m2World* world, int32_t shapeIndex)
     return world->bodies.types[world->shapes.shapeBody[shapeIndex]];
 }
 
-// Whether a treed shape's fat box holds its tight box.
-M2_NODISCARD static bool Holds(const m2World* world, int32_t shapeIndex, m2Aabb tight)
+// Whether a treed shape's fat box holds its reach box. Were it only the
+// tight one, two shapes at the edges of their fat boxes could be near enough
+// for a contact while those boxes do not meet, and no pair would say so.
+M2_NODISCARD static bool Holds(const m2World* world, int32_t shapeIndex)
 {
     int32_t proxy = world->broadphase.proxyIds[shapeIndex];
     int32_t tree = m2ShapeTreeIndex(world, shapeIndex);
-    return m2Aabb_Contains(world->broadphase.treeNodes[tree][proxy].aabb, tight);
+    return m2Aabb_Contains(world->broadphase.treeNodes[tree][proxy].aabb,
+                           world->broadphase.reachBoxes[shapeIndex]);
 }
 
 bool m2RefitProxy(m2World* world, int32_t shapeIndex)
 {
     m2Aabb tight = m2ShapeTightAabb(world, shapeIndex);
     m2SetReachBox(world, shapeIndex, tight);
-    if (Holds(world, shapeIndex, tight))
+    if (Holds(world, shapeIndex))
     {
         return false;
     }
     int32_t proxy = world->broadphase.proxyIds[shapeIndex];
     int32_t tree = m2ShapeTreeIndex(world, shapeIndex);
     m2TreeMove(&world->broadphase.trees[tree], world->broadphase.treeNodes[tree], proxy,
-               m2Fatten(tight));
+               FatBox(world, shapeIndex));
     return true;
 }
 
@@ -127,7 +136,7 @@ M2_NODISCARD static bool LeftItsBoxes(m2World* world, int32_t bodyIndex)
         {
             m2Aabb tight = m2ShapeTightAabb(world, s);
             m2SetReachBox(world, s, tight);
-            left = !Holds(world, s, tight) || left;
+            left = !Holds(world, s) || left;
         }
     }
     return left;
@@ -164,8 +173,7 @@ bool m2BoxesFit(const m2World* world)
         m2Aabb tight = m2ShapeTightAabb(world, s);
         m2Aabb reach = ReachBox(world, s, tight);
         m2Aabb kept = world->broadphase.reachBoxes[s];
-        if (!Holds(world, s, tight) || !m2Aabb_Contains(kept, reach) ||
-            !m2Aabb_Contains(reach, kept))
+        if (!Holds(world, s) || !m2Aabb_Contains(kept, reach) || !m2Aabb_Contains(reach, kept))
         {
             return false;
         }

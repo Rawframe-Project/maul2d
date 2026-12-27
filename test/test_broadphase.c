@@ -293,7 +293,7 @@ static void TestDriftingProxiesStayFindable(void)
 }
 
 // Boxes of every body type, every third a sensor, on a grid whose pitch lets
-// the fat boxes of neighbors just touch. Every step moves some of them to
+// the fat boxes of neighbors barely meet. Every step moves some of them to
 // other places of the grid, all types alike. The step's own assertion holds
 // the walk of the trees to the pairs that a query for each shape finds.
 static void TestWalkFindsWhatQueriesFind(void)
@@ -311,7 +311,7 @@ static void TestWalkFindsWhatQueriesFind(void)
     m2BodyId bodies[BOXES];
     m2ShapeDef sd = m2DefaultShapeDef();
     m2Polygon box = m2MakeBox(0.5f, 0.5f);
-    double pitch = 1.0 + 2.0 * 0.1; // a fat box reaches 0.1 m further out
+    double pitch = 1.0 + 2.0 * 0.11; // a fat box reaches 0.11 m further out
     uint32_t random = 1;
     for (int32_t i = 0; i < BOXES; ++i)
     {

@@ -1343,6 +1343,15 @@ static void SleepingBoxFarAway(const Scene* scene, uint8_t* block)
     PutTransform(scene, block, scene->boxA, (m2Pos2){0.0, 1.0e30});
 }
 
+// Its fat box goes 0.1 m past the reach of its contacts, a hundredth of a
+// meter: 0.105 m along, the box is still inside and its reach is not.
+static void SleepingBoxAtItsEdge(const Scene* scene, uint8_t* block)
+{
+    m2Pos2 place = m2Body_GetPosition(scene->world, scene->boxA);
+    place.x += 0.105;
+    PutTransform(scene, block, scene->boxA, place);
+}
+
 static void AwakeBoxMoved(const Scene* scene, uint8_t* block)
 {
     PutTransform(scene, block, scene->boxA, (m2Pos2){50.0, 50.0});
@@ -1412,6 +1421,8 @@ static void TestRestingBoxes(void)
     CHECK(RestoreImage(&sleeping, sleeping.valid) == m2_success && m2World_Hash(world) == hash,
           "a body that fell asleep after moving past its margin restores its own snapshot");
     ExpectRefused(&sleeping, SleepingBoxFarAway, "a sleeping body far from its boxes is refused");
+    ExpectRefused(&sleeping, SleepingBoxAtItsEdge,
+                  "a sleeping body whose reach leaves its box is refused");
     FreeScene(&sleeping);
 
     // Asleep for two step ends, then woken by a velocity setter, which
