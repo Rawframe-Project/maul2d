@@ -19,11 +19,6 @@
 #define M2_JOINT_HARD_RANGE  8u  // distance: a finite length range is active
 #define M2_JOINT_ROPE        16u // distance: spring enabled (stored with the joint)
 #define M2_JOINT_FREE_LENGTH 32u // distance: zero-stiffness spring, skip the rest row
-// Every bit above; a restore refuses any other.
-#define M2_JOINT_FLAGS                                                                             \
-    (M2_JOINT_MOTOR | M2_JOINT_LIMIT | M2_JOINT_SPRING | M2_JOINT_HARD_RANGE | M2_JOINT_ROPE |     \
-     M2_JOINT_FREE_LENGTH)
-
 // Slot lookups: the live slot of a joint id, or -1. The typed lookup
 // also demands a joint type and refuses (world may be NULL) on a miss.
 int32_t m2JointSlotChecked(const m2World* world, m2JointId jointId);
@@ -43,6 +38,16 @@ int32_t m2TypedJointSlot(const m2World* world, m2JointId jointId, uint8_t type);
 #define M2_SPRING_KINDS                                                                            \
     ((1u << m2_distanceJoint) | (1u << m2_wheelJoint) | (1u << m2_revoluteJoint) |                 \
      (1u << m2_prismaticJoint))
+
+// The kinds whose first and second stiffness pairs a tuning reaches, as
+// m2JointTuningSlot routes them.
+#define M2_FIRST_PAIR_KINDS                                                                        \
+    ((1u << m2_distanceJoint) | (1u << m2_wheelJoint) | (1u << m2_mouseJoint) |                    \
+     (1u << m2_revoluteJoint) | (1u << m2_prismaticJoint) | (1u << m2_weldJoint) |                 \
+     (1u << m2_gearJoint) | (1u << m2_pulleyJoint) | (1u << m2_ratchetJoint))
+#define M2_SECOND_PAIR_KINDS                                                                       \
+    ((1u << m2_revoluteJoint) | (1u << m2_prismaticJoint) | (1u << m2_motorJoint) |                \
+     (1u << m2_weldJoint))
 
 // A joint keeps two stiffness pairs: the first (jointHertz, jointDamping)
 // and the second (jointHertz2, jointDamping2). Each public tuning names

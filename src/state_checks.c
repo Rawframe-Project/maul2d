@@ -53,6 +53,18 @@ M2_NODISCARD static bool CheckBytes(const uint8_t* data, size_t count, uint8_t m
     return true;
 }
 
+// Whether bytes are zero, so that a negative zero is none.
+M2_NODISCARD static bool AllZero(const void* start, size_t size)
+{
+    const uint8_t* bytes = (const uint8_t*)start;
+    uint8_t set = 0;
+    for (size_t i = 0; i < size; ++i)
+    {
+        set |= bytes[i];
+    }
+    return set == 0;
+}
+
 // Whether a geometry holds zeros past its shape in the union, as every writer
 // leaves it. What lies past a polygon's count, m2SnapshotCheck compares.
 M2_NODISCARD static bool UnusedIsZero(const m2ShapeGeometry* g)
@@ -75,13 +87,7 @@ M2_NODISCARD static bool UnusedIsZero(const m2ShapeGeometry* g)
     default:
         break;
     }
-    const uint8_t* bytes = (const uint8_t*)g;
-    uint8_t set = 0;
-    for (size_t i = used; i < sizeof(*g); ++i)
-    {
-        set |= bytes[i];
-    }
-    return set == 0;
+    return AllZero((const uint8_t*)g + used, sizeof(*g) - used);
 }
 
 M2_NODISCARD static bool CheckGeometry(const uint8_t* data, size_t count)
@@ -100,6 +106,17 @@ M2_NODISCARD static bool CheckGeometry(const uint8_t* data, size_t count)
     return true;
 }
 
+// Whether a manifold holds zeros where it says nothing: past its last point,
+// and everywhere when it has none.
+M2_NODISCARD static bool RestIsZero(const m2Manifold* m)
+{
+    if (m->pointCount == 0)
+    {
+        return AllZero(m, sizeof(*m));
+    }
+    return m->pointCount == 2 || AllZero(&m->points[1], sizeof(m->points[1]));
+}
+
 // A point count that fits, finite geometry, and the accumulated impulses
 // within M2_IMPULSE_LIMIT, where the solver holds them.
 M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
@@ -113,7 +130,11 @@ M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
         {
             return false;
         }
-        for (int32_t k = 0; k < 2; ++k)
+        if (!RestIsZero(&m))
+        {
+            return false;
+        }
+        for (int32_t k = 0; k < m.pointCount; ++k)
         {
             const m2ManifoldPoint* p = &m.points[k];
             if (!m2FiniteVec2(p->anchorA) || !m2FiniteVec2(p->anchorB) ||

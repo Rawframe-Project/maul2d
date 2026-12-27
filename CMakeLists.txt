@@ -133,6 +133,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/shape_read.c
     src/snapshot.c
     src/snapshot_check.c
+    src/snapshot_joints.c
     src/snapshot_pairs.c
     src/state_block.c
     src/state_checks.c

@@ -71,7 +71,8 @@ shape_read: fpenv object_ids shape world_internal
 simd:
 simd_f64: simd
 snapshot: fpenv joint joint_edges journal snapshot_check state_block world_internal
-snapshot_check: buoyancy core dynamic_tree geometry joint mass proxies snapshot_pairs snapshot_read state_block world_internal
+snapshot_check: buoyancy core dynamic_tree geometry joint mass proxies snapshot_joints snapshot_pairs snapshot_read state_block world_internal
+snapshot_joints: joint snapshot_read state_block world_internal
 snapshot_pairs: contact geometry kept_contact pair_search snapshot_read state_block world_internal
 snapshot_read: dynamic_tree state_block world_internal
 solver: ccd contact_solver graph_color integrate joint joint_solver parallel proxies world_internal

@@ -51,6 +51,7 @@
 #include "joint.h"
 #include "mass.h"
 #include "proxies.h"
+#include "snapshot_joints.h"
 #include "snapshot_pairs.h"
 #include "snapshot_read.h"
 #include "state_block.h"
@@ -189,19 +190,11 @@ M2_NODISCARD static bool LinkShapesInRange(const m2World* world, const m2StateBl
     return true;
 }
 
-// Every flag byte or word holds only the bits the library defines: a
-// joint's flags, a body's linear locks and, in a world with particles,
-// each particle's behavior flags.
+// Every flag byte or word holds only the bits the library defines: a body's
+// linear locks and, in a world with particles, each particle's behavior
+// flags.
 M2_NODISCARD static bool CheckFlagBits(const m2World* world, const m2StateBlock* in)
 {
-    m2StateColumn jointFlags = M2_IN(joints.jointFlags);
-    for (int32_t j = 0; j < Held(in, m2_extent_joint); ++j)
-    {
-        if ((ReadU8(jointFlags, j) & ~M2_JOINT_FLAGS) != 0)
-        {
-            return false;
-        }
-    }
     m2StateColumn locks = M2_IN(bodies.motionLocks);
     for (int32_t b = 0; b < Held(in, m2_extent_body); ++b)
     {
@@ -418,112 +411,6 @@ M2_NODISCARD static bool CheckChains(const m2World* world, const m2StateBlock* i
         if (ReadU8(shapeAlive, s) != 0 && chain != -1 &&
             (!InPool(chain, Held(in, m2_extent_chain)) || ReadU8(chainAlive, chain) == 0 ||
              ReadI32(chainBody, chain) != ReadI32(shapeBody, s)))
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-// A live joint joins two live bodies.
-// The fields a joint's kind gives its own meaning, as one joint holds
-// them. The state table has already put every one of them in the float
-// range.
-typedef struct JointFields
-{
-    uint8_t type;
-    float length;
-    float lower;
-    float upper;
-    float reference;
-    float correction; // jointDamping
-} JointFields;
-
-// The motor and limit kinds keep angle limits (revolute) or translation
-// limits (prismatic, wheel) in lower and upper.
-M2_NODISCARD static bool LimitsValid(const JointFields* f)
-{
-    if (f->type == (uint8_t)m2_revoluteJoint)
-    {
-        return m2ValidAngle(f->lower) && m2ValidAngle(f->upper);
-    }
-    return m2ValidReach(f->lower) && m2ValidReach(f->upper);
-}
-
-// What each kind keeps in the fields it overloads, by the validators its
-// def and setters use, or by what the step itself writes there. A field a
-// kind never reads needs only the state table's finite check. Ranges
-// only, not the order of a pair: a range out of order stays bounded.
-// Accumulated state the step grows without a bound (a gear's phase in
-// reference, a ratchet's angle and tooth in upper and lower) stays any
-// finite value, so every snapshot a world writes restores.
-M2_NODISCARD static bool JointKindValid(const JointFields* f)
-{
-    switch ((m2JointType)f->type)
-    {
-    case m2_distanceJoint:
-        // A rest length set or taken from the anchors; a range from 0, open
-        // above when it has no maximum.
-        return m2ValidSpan(f->length) && m2ValidReach(f->lower) && f->lower >= 0.0f &&
-               ((m2ValidReach(f->upper) && f->upper >= 0.0f) || f->upper == M2_OPEN_LENGTH);
-    case m2_revoluteJoint:
-    case m2_prismaticJoint:
-        return LimitsValid(f) && m2ValidAngle(f->reference);
-    case m2_wheelJoint:
-        return LimitsValid(f);
-    case m2_weldJoint:
-        return m2ValidAngle(f->reference);
-    case m2_motorJoint:
-        // The force budget in length, the angular offset in reference.
-        return m2ValidMaxForce(f->length) && m2ValidAngle(f->reference) &&
-               m2ValidFraction(f->correction);
-    case m2_mouseJoint:
-        return m2ValidMaxForce(f->length);
-    case m2_gearJoint:
-        return m2ValidRatio(f->length);
-    case m2_pulleyJoint:
-        // The ratio in length, the rope total (one side plus ratio times
-        // the other) in reference.
-        return m2ValidRatio(f->length) && f->length > 0.0f &&
-               m2WithinF(f->reference, 0.0f, (1.0f + f->length) * 2.0f * (float)M2_REACH_LIMIT);
-    case m2_ratchetJoint:
-        // The tooth pitch in length, its phase in reference.
-        return m2ValidRatchetTooth(f->length) && m2ValidAngle(f->reference);
-    case m2_filterJoint:
-        return true;
-    }
-    return false;
-}
-
-M2_NODISCARD static bool CheckJoints(const m2World* world, const m2StateBlock* in)
-{
-    m2StateColumn bodyAlive = M2_IN(bodies.alive);
-    m2StateColumn jointAlive = M2_IN(joints.jointAlive);
-    m2StateColumn bodyA = M2_IN(joints.jointBodyA);
-    m2StateColumn bodyB = M2_IN(joints.jointBodyB);
-    m2StateColumn types = M2_IN(joints.jointType);
-    m2StateColumn lengths = M2_IN(joints.jointLength);
-    m2StateColumn lowers = M2_IN(joints.jointLower);
-    m2StateColumn uppers = M2_IN(joints.jointUpper);
-    m2StateColumn references = M2_IN(joints.jointRefAngle);
-    m2StateColumn dampings = M2_IN(joints.jointDamping);
-    for (int32_t j = 0; j < Held(in, m2_extent_joint); ++j)
-    {
-        if (ReadU8(jointAlive, j) == 0)
-        {
-            continue;
-        }
-        int32_t a = ReadI32(bodyA, j);
-        int32_t b = ReadI32(bodyB, j);
-        int32_t bodies = Held(in, m2_extent_body);
-        if (!InPool(a, bodies) || !InPool(b, bodies) || ReadU8(bodyAlive, a) == 0 ||
-            ReadU8(bodyAlive, b) == 0)
-        {
-            return false;
-        }
-        JointFields fields = {ReadU8(types, j),   ReadF32(lengths, j),    ReadF32(lowers, j),
-                              ReadF32(uppers, j), ReadF32(references, j), ReadF32(dampings, j)};
-        if (!JointKindValid(&fields))
         {
             return false;
         }
@@ -903,7 +790,7 @@ M2_NODISCARD static bool CheckRestingBoxes(const m2World* world, const m2StateBl
 bool m2SnapshotCheck(m2World* world, const m2StateBlock* in)
 {
     return CheckPools(world, in) && CheckShapeLists(world, in) && CheckChains(world, in) &&
-           CheckJoints(world, in) && CheckGeometry(world, in) && CheckMass(world, in) &&
+           m2SnapshotCheckJoints(world, in) && CheckGeometry(world, in) && CheckMass(world, in) &&
            CheckTrees(world, in) && m2SnapshotCheckPairs(world, in) &&
            CheckRestingBoxes(world, in) && CheckStillBodies(world, in) &&
            CheckSleepThresholds(world, in) && CheckFlagBits(world, in);

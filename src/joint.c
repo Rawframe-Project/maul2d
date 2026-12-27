@@ -210,16 +210,6 @@ m2JointId m2FinishJoint(m2World* world, int32_t index, uint8_t type, int32_t bod
     return id;
 }
 
-// The kinds whose first and second stiffness pairs a tuning reaches, as
-// m2JointTuningSlot routes them.
-#define M2_FIRST_PAIR_KINDS                                                                        \
-    ((1u << m2_distanceJoint) | (1u << m2_wheelJoint) | (1u << m2_mouseJoint) |                    \
-     (1u << m2_revoluteJoint) | (1u << m2_prismaticJoint) | (1u << m2_weldJoint) |                 \
-     (1u << m2_gearJoint) | (1u << m2_pulleyJoint) | (1u << m2_ratchetJoint))
-#define M2_SECOND_PAIR_KINDS                                                                       \
-    ((1u << m2_revoluteJoint) | (1u << m2_prismaticJoint) | (1u << m2_motorJoint) |                \
-     (1u << m2_weldJoint))
-
 int32_t m2JointTuningSlot(const m2World* world, m2JointId jointId, m2JointTuning tuning,
                           bool* secondOut)
 {

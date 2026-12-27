@@ -1192,8 +1192,8 @@ static size_t Slot(const Scene* scene, m2JointType type)
     return 0;
 }
 
-// Every joint's softness at the smallest hertz a rate takes, with no
-// damping: a restore takes it, as a def or a setter does, and the world
+// The softness of every joint that has one at the smallest hertz a rate
+// takes, with no damping: a restore takes it, as a def or a setter does, and the world
 // steps on to a valid state. h w rounded to zero there and the bias came
 // out as 0 * inf, so the first step turned every position into a NaN
 // (fuzz_snapshot).
@@ -1215,10 +1215,17 @@ static void TestVanishingSpringsStep(void)
     for (int32_t j = 0; j < w->joints.maxJointIndex; ++j)
     {
         size_t at = (size_t)j * sizeof(float);
-        memcpy(At(&scene, block, &w->joints.jointHertz) + at, &hertz, sizeof(hertz));
-        memcpy(At(&scene, block, &w->joints.jointDamping) + at, &zeta, sizeof(zeta));
-        memcpy(At(&scene, block, &w->joints.jointHertz2) + at, &hertz, sizeof(hertz));
-        memcpy(At(&scene, block, &w->joints.jointDamping2) + at, &zeta, sizeof(zeta));
+        uint32_t kind = 1u << w->joints.jointType[j];
+        if ((kind & M2_FIRST_PAIR_KINDS) != 0)
+        {
+            memcpy(At(&scene, block, &w->joints.jointHertz) + at, &hertz, sizeof(hertz));
+            memcpy(At(&scene, block, &w->joints.jointDamping) + at, &zeta, sizeof(zeta));
+        }
+        if ((kind & M2_SECOND_PAIR_KINDS) != 0)
+        {
+            memcpy(At(&scene, block, &w->joints.jointHertz2) + at, &hertz, sizeof(hertz));
+            memcpy(At(&scene, block, &w->joints.jointDamping2) + at, &zeta, sizeof(zeta));
+        }
     }
     CHECK(RestoreImage(&scene, bytes) == m2_success, "the smallest hertz with no damping restores");
     for (int32_t i = 0; i < 4; ++i)
@@ -1280,6 +1287,183 @@ static void TestJointKindBounds(void)
     CHECK(RestoreWithFloat(&scene, &j->jointUpper, at, 1.0e30f) == m2_success &&
               RestoreWithFloat(&scene, &j->jointLower, at, -1.0e30f) == m2_success,
           "a ratchet's angle and tooth, which the step accumulates, restore at any finite value");
+    FreeScene(&scene);
+}
+
+// --- What nothing uses --------------------------------------------------------
+//
+// The hash covers every field of a joint and both points of a contact, also
+// where the joint's kind or the point count leaves them alone. A world has
+// one value there, so a snapshot with another is refused: a hash must not
+// tell two equal worlds apart.
+
+#define USED_BY(type) (1u << m2_##type##Joint)
+#define EVERY_KIND    0x7FFu
+
+// The words of a joint field and the kinds that use them.
+typedef struct UsedField
+{
+    const char* name;
+    const void* field;
+    int32_t words; // of the field in one joint
+    int32_t first; // of them, those meant here
+    int32_t count;
+    uint32_t users;
+    bool takesAny; // a small positive number is a value for every user
+} UsedField;
+
+static void ExpectFieldUse(const Scene* scene, const UsedField* u)
+{
+    for (int32_t kind = 0; kind <= m2_ratchetJoint; ++kind)
+    {
+        size_t joint = Slot(scene, kind) / sizeof(float);
+        bool used = (u->users & (1u << kind)) != 0;
+        for (int32_t k = u->first; k < u->first + u->count; ++k)
+        {
+            size_t at = (joint * (size_t)u->words + (size_t)k) * sizeof(float);
+            float value;
+            memcpy(&value, At(scene, scene->valid, u->field) + at, sizeof(value));
+            bool refused = RestoreWithFloat(scene, u->field, at, -value) == m2_errorFormat;
+            bool taken = RestoreWithFloat(scene, u->field, at, 0.001f) == m2_success;
+            if (used ? u->takesAny && !taken : !refused || taken)
+            {
+                printf("  %s, word %d of kind %d\n", u->name, k, kind);
+                CHECK(false, "a joint field takes another value exactly where its kind uses it");
+            }
+        }
+    }
+}
+
+static void TestUnusedJointFields(void)
+{
+    Scene scene = MakeJointScene();
+    const m2Joints* j = &scene.world->joints;
+    uint32_t motors = USED_BY(revolute) | USED_BY(prismatic) | USED_BY(wheel);
+    uint32_t ranges = motors | USED_BY(distance);
+    uint32_t points = motors | USED_BY(weld) | USED_BY(motor) | USED_BY(mouse);
+    uint32_t springs = USED_BY(revolute) | USED_BY(prismatic) | USED_BY(weld) | USED_BY(motor);
+    uint32_t axes = USED_BY(prismatic) | USED_BY(wheel) | USED_BY(motor);
+    uint32_t noFilter = EVERY_KIND & ~USED_BY(filter);
+    uint32_t noMotor = noFilter & ~USED_BY(motor);
+    const UsedField fields[] = {
+        {"anchor A", &j->jointLocalAnchorA, 2, 0, 2, noMotor & ~USED_BY(mouse), false},
+        {"anchor B", &j->jointLocalAnchorB, 2, 0, 2, noMotor, false},
+        {"length", &j->jointLength, 1, 0, 1, noFilter & ~motors & ~USED_BY(weld), false},
+        {"hertz", &j->jointHertz, 1, 0, 1, noMotor, true},
+        {"damping", &j->jointDamping, 1, 0, 1, noFilter, true},
+        {"second hertz", &j->jointHertz2, 1, 0, 1, springs, true},
+        {"second damping", &j->jointDamping2, 1, 0, 1, springs, true},
+        {"limit hertz", &j->jointLimitHertz, 1, 0, 1, motors, true},
+        {"limit damping", &j->jointLimitDamping, 1, 0, 1, motors, true},
+        {"motor speed", &j->jointMotorSpeed, 1, 0, 1, motors, true},
+        {"motor maximum", &j->jointMaxMotor, 1, 0, 1, motors | USED_BY(motor), true},
+        {"lower", &j->jointLower, 1, 0, 1, ranges | USED_BY(ratchet), true},
+        {"upper", &j->jointUpper, 1, 0, 1, ranges | USED_BY(ratchet), true},
+        {"axis", &j->jointLocalAxisA, 2, 0, 2, axes, false},
+        {"reference", &j->jointRefAngle, 1, 0, 1,
+         springs | USED_BY(gear) | USED_BY(pulley) | USED_BY(ratchet), true},
+        {"target", &j->jointTargets, 4, 0, 4, USED_BY(mouse) | USED_BY(pulley), true},
+        {"second target", &j->jointTargetsB, 4, 0, 4, USED_BY(pulley), true},
+        {"impulse x", &j->jointImpulse, 2, 0, 1, noFilter, true},
+        {"impulse y", &j->jointImpulse, 2, 1, 1, points, true},
+        {"motor impulse", &j->jointMotorImpulse, 1, 0, 1, points, true},
+        {"lower impulse", &j->jointLowerImpulse, 1, 0, 1, ranges, true},
+        {"upper impulse", &j->jointUpperImpulse, 1, 0, 1, ranges, true},
+        {"spring impulse", &j->jointSpringImpulse, 1, 0, 1, USED_BY(revolute) | USED_BY(prismatic),
+         true},
+    };
+    for (size_t f = 0; f < sizeof(fields) / sizeof(fields[0]); ++f)
+    {
+        ExpectFieldUse(&scene, &fields[f]);
+    }
+    uint8_t* bytes = (uint8_t*)malloc((size_t)scene.size);
+    CHECK(bytes != NULL, "a copy of the snapshot");
+    for (int32_t kind = 0; bytes != NULL && kind <= m2_ratchetJoint; ++kind)
+    {
+        size_t joint = Slot(&scene, kind) / sizeof(float);
+        uint32_t stored = (motors & (1u << kind)) != 0 ? 7u : kind == m2_distanceJoint ? 16u : 0u;
+        for (uint32_t bit = 1; bit < 256; bit *= 2)
+        {
+            memcpy(bytes, scene.valid, (size_t)scene.size);
+            At(&scene, bytes, &j->jointFlags)[joint] = (uint8_t)bit;
+            CHECK((RestoreImage(&scene, bytes) == m2_success) == ((stored & bit) != 0),
+                  "a joint takes the switches its kind stores");
+        }
+        memcpy(bytes, scene.valid, (size_t)scene.size);
+        At(&scene, bytes, &j->jointCollide)[joint] = 1;
+        CHECK((RestoreImage(&scene, bytes) == m2_success) == (kind != m2_filterJoint),
+              "a filter joint keeps its bodies apart");
+    }
+    free(bytes);
+    FreeScene(&scene);
+}
+
+// The first contact of the scene with a point count, or -1.
+static int32_t ContactWith(const m2World* world, int32_t points)
+{
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        if (world->contacts.manifolds[i].pointCount == points)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void TestUnusedContactValues(void)
+{
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    m2WorldDef def = m2DefaultWorldDef();
+    scene.world = NewWorld(&def);
+    m2World* w = scene.world;
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(5.0f, 0.5f);
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    NewPolygonShape(w, NewBody(w, &bd), &sd, &slab);
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-2.0, 1.0};
+    NewCircleShape(w, NewBody(w, &bd), &sd, &ball);
+    bd.position = (m2Pos2){0.0, 1.0};
+    NewPolygonShape(w, NewBody(w, &bd), &sd, &box);
+    bd.gravityScale = 0.0f;
+    bd.position = (m2Pos2){2.0, 1.1}; // near the slab, and not on it
+    NewCircleShape(w, NewBody(w, &bd), &sd, &ball);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Step(w, 1.0f / 60.0f, 4);
+    }
+    TakeValid(&scene, "contacts with no, one and two points snapshot");
+    for (int32_t points = 0; points <= 2; ++points)
+    {
+        int32_t contact = ContactWith(w, points);
+        CHECK(contact >= 0, "the scene has a contact with each count");
+        size_t start = (size_t)(contact < 0 ? 0 : contact) * sizeof(m2Manifold);
+        for (size_t at = 0; at < sizeof(m2Manifold); at += sizeof(float))
+        {
+            // The ids and the count are no floats, and the sign bit of an id's
+            // word is in its flags.
+            bool past = at < sizeof(((m2Manifold*)NULL)->points)
+                            ? at >= (size_t)points * sizeof(m2ManifoldPoint)
+                            : points == 0;
+            if (past)
+            {
+                CHECK(RestoreWithFloat(&scene, &w->contacts.manifolds, start + at, -0.0f) ==
+                          m2_errorFormat,
+                      "what a contact leaves unsaid is zero, its sign too");
+            }
+        }
+        for (int32_t k = 0; k < points; ++k)
+        {
+            size_t at = (size_t)k * sizeof(m2ManifoldPoint) + offsetof(m2ManifoldPoint, separation);
+            CHECK(RestoreWithFloat(&scene, &w->contacts.manifolds, start + at, 0.001f) ==
+                      m2_success,
+                  "and what it says is its own");
+        }
+    }
     FreeScene(&scene);
 }
 
@@ -1811,6 +1995,53 @@ static bool RestoresItself(m2World* world)
         bytes != NULL && Snapshot(world, bytes, size) == size && Restore(world, bytes, size);
     free(bytes);
     return restored;
+}
+
+// Boxes and capsules on a hilly chain, where a link often drops one of two
+// points because the next link owns it. The dropped one leaves nothing in
+// the contact, so the world restores its own snapshots.
+static void TestDroppedChainPoints(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 128;
+    m2World* world = NewWorld(&def);
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2Vec2 points[34];
+    for (int32_t i = 0; i < 34; ++i)
+    {
+        points[i] = (m2Vec2){(float)(16 - i), 0.35f * (float)((i * 7) % 5) - 0.7f};
+    }
+    m2ChainDef chain = m2DefaultChainDef();
+    chain.points = points;
+    chain.count = 34;
+    NewChain(world, NewBody(world, &bd), &chain);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.4f, 0.3f);
+    m2Capsule capsule = {{-0.4f, 0.0f}, {0.4f, 0.0f}, 0.2f};
+    bd.type = m2_dynamicBody;
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        bd.position = (m2Pos2){-12.0 + 0.8 * (double)i, 2.0 + (double)(i % 3)};
+        m2BodyId body = NewBody(world, &bd);
+        if (i % 2 == 0)
+        {
+            NewPolygonShape(world, body, &sd, &box);
+        }
+        else
+        {
+            NewCapsuleShape(world, body, &sd, &capsule);
+        }
+    }
+    bool restores = true;
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        restores = restores && RestoresItself(world);
+    }
+    CHECK(ContactWith(world, 1) >= 0, "a link holds something by one point");
+    CHECK(restores, "a world on a chain restores its own snapshot after every step");
+    m2DestroyWorld(world);
 }
 
 // A host call between steps can leave a pair the broadphase would no
@@ -3863,6 +4094,9 @@ int main(void)
     TestFuzzFinds();
     TestRangeBounds();
     TestJointKindBounds();
+    TestUnusedJointFields();
+    TestUnusedContactValues();
+    TestDroppedChainPoints();
     TestVanishingSpringsStep();
     TestStoredImpulsesStayInRange();
     TestRestingBoxes();
