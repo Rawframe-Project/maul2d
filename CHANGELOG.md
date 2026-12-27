@@ -9,6 +9,19 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.13.2](https://github.com/Rawframe-Project/maul2d/compare/v1.13.1...v1.13.2) (2026-12-27)
+
+
+### Fixed
+
+* **snapshot:** refuse nonzero bytes where a shape or a node says nothing ([#485](https://github.com/Rawframe-Project/maul2d/issues/485)) ([46e9847](https://github.com/Rawframe-Project/maul2d/commit/46e984778f0ab73ad4c85d5ea750c7c3598be601))
+
+
+### Changed
+
+* **collision:** find pairs by walking the trees against each other ([#489](https://github.com/Rawframe-Project/maul2d/issues/489)) ([5d1026c](https://github.com/Rawframe-Project/maul2d/commit/5d1026c7980abbcd614bfb60438d932a84490b09))
+* **solver:** bring contact blocks that stayed the same up to the step ([#482](https://github.com/Rawframe-Project/maul2d/issues/482)) ([c8c31d9](https://github.com/Rawframe-Project/maul2d/commit/c8c31d99836112995c4b78ffac2e07c03a35b920))
+
 ## [1.13.1](https://github.com/Rawframe-Project/maul2d/compare/v1.13.0...v1.13.1) (2026-12-27)
 
 This release credits code that Maul2D follows and did not name. **If you pass on 1.13.0 or an older release, as source or inside a program, add three license texts to it**: those of Box2D, LiquidFun and Chipmunk2D, which no earlier release contains. The code is the same as in 1.13.0: no result changes, no golden line moves, and snapshots and tapes of 1.13.0 are read as before.
