@@ -292,6 +292,54 @@ static void TestDriftingProxiesStayFindable(void)
     m2DestroyWorld(world);
 }
 
+// Boxes of every body type, every third a sensor, on a grid whose pitch lets
+// the fat boxes of neighbors just touch. Every step moves some of them to
+// other places of the grid, all types alike. The step's own assertion holds
+// the walk of the trees to the pairs that a query for each shape finds.
+static void TestWalkFindsWhatQueriesFind(void)
+{
+    enum
+    {
+        BOXES = 120,
+        SIDE = 9
+    };
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    def.bodyCapacity = BOXES;
+    def.shapeCapacity = BOXES;
+    m2World* world = NewWorld(&def);
+    m2BodyId bodies[BOXES];
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    double pitch = 1.0 + 2.0 * 0.1; // a fat box reaches 0.1 m further out
+    uint32_t random = 1;
+    for (int32_t i = 0; i < BOXES; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = (m2BodyType)(i % 3);
+        bd.position = (m2Pos2){(double)(i % SIDE) * pitch, (double)(i / SIDE) * pitch};
+        bodies[i] = NewBody(world, &bd);
+        sd.isSensor = i % 9 < 3;
+        NewPolygonShape(world, bodies[i], &sd, &box);
+    }
+    int32_t most = 0;
+    for (int32_t step = 0; step < 200; ++step)
+    {
+        for (int32_t k = 0; k < step % 20; ++k)
+        {
+            random = random * 1664525u + 1013904223u;
+            uint32_t place = (random >> 16) % (uint32_t)(SIDE * SIDE);
+            m2Pos2 to = {(double)(place % SIDE) * pitch, (double)(place / SIDE) * pitch};
+            m2Body_SetTransform(world, bodies[(random >> 8) % BOXES], to, (m2Rot){1.0f, 0.0f});
+        }
+        Step(world, 1.0f / 60.0f, 1);
+        int32_t held = m2World_GetCounters(world).contactCount;
+        most = held > most ? held : most;
+    }
+    CHECK(most > BOXES && m2World_Validate(world), "the grid is full of pairs, and valid");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
     TestFullTableMergeIsCounted();
@@ -300,6 +348,7 @@ int main(void)
     TestDuplicateCandidatesDoNotCrowdTheTable();
     TestFullShapePoolFitsEveryTree();
     TestDriftingProxiesStayFindable();
+    TestWalkFindsWhatQueriesFind();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);

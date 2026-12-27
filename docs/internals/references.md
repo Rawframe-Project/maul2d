@@ -54,7 +54,10 @@ with another prefix.
   reference face's side planes.
 - C. Ericson, *Real-Time Collision Detection*, Morgan Kaufmann, 2005:
   the separating axis test (section 4.4 and chapter 5), closest points
-  between segments (5.1.9) and the segment against box test (5.3.3).
+  between segments (5.1.9) and the segment against box test (5.3.3); and
+  two hierarchies of boxes walked against each other (6.3), by which the
+  pair search goes. That it skips what did not move by marks above the
+  moved leaves is an idea of Box2D v3.2 (E. Catto, 2026).
 - M. Cyrus and J. Beck, "Generalized Two- and Three-Dimensional
   Clipping", *Computers and Graphics* 3(1), 1978. Clipping a line
   against a convex polygon face by face; used by the polygon ray cast.

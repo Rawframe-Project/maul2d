@@ -324,11 +324,68 @@ static void TestPairSearchOnWorkersKeepsTheBits(void)
     }
 }
 
+// Many static platforms teleported in every step and one disc among them:
+// the search has hundreds of moved shapes and hardly a pair, so that it runs
+// out of nodes to part among the workers.
+static uint64_t RunTeleports(m2WorldDef def)
+{
+    enum
+    {
+        PLATFORMS = 200
+    };
+    def.bodyCapacity = PLATFORMS + 1;
+    def.shapeCapacity = PLATFORMS + 1;
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon plate = m2MakeBox(0.5f, 0.1f);
+    m2BodyId platforms[PLATFORMS];
+    m2BodyDef bd = m2DefaultBodyDef();
+    for (int32_t i = 0; i < PLATFORMS; ++i)
+    {
+        bd.position = (m2Pos2){2.0 * (double)i, 0.0};
+        platforms[i] = NewBody(world, &bd);
+        NewPolygonShape(world, platforms[i], &sd, &plate);
+    }
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){100.0, 0.6};
+    m2Circle disc = {{0.0f, 0.0f}, 0.25f};
+    NewCircleShape(world, NewBody(world, &bd), &sd, &disc);
+    uint64_t hash = M2_HASH_INIT;
+    for (int32_t step = 0; step < 40; ++step)
+    {
+        double shift = step % 2 == 0 ? 0.5 : 0.0;
+        for (int32_t i = 0; i < PLATFORMS; ++i)
+        {
+            m2Body_SetTransform(world, platforms[i], (m2Pos2){2.0 * (double)i + shift, 0.0},
+                                (m2Rot){1.0f, 0.0f});
+        }
+        Step(world, 1.0f / 60.0f, 4);
+        uint64_t worldHash = m2World_Hash(world);
+        hash = m2Hash64(hash, &worldHash, (int32_t)sizeof(worldHash));
+    }
+    CHECK(m2World_GetCounters(world).contactCount > 0, "the disc has found a platform");
+    m2DestroyWorld(world);
+    return hash;
+}
+
+static void TestFewPairsAmongManyMovers(void)
+{
+    m2WorldDef serial = m2DefaultWorldDef();
+    m2WorldDef inlined = m2DefaultWorldDef();
+    HeldTask inlineHost = {0};
+    inlined.enqueueTask = InlineEnqueue;
+    inlined.finishTask = InlineFinish;
+    inlined.userTaskContext = &inlineHost;
+    CHECK(RunTeleports(inlined) == RunTeleports(serial),
+          "platforms teleported around one disc keep the serial bits on the hooks");
+}
+
 int main(void)
 {
     TestWorkerCountIsNonSemantic();
     TestAnyHostShapeKeepsTheBits();
     TestPairSearchOnWorkersKeepsTheBits();
+    TestFewPairsAmongManyMovers();
 
     if (s_failures > 0)
     {
