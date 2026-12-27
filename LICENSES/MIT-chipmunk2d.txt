@@ -1,5 +1,6 @@
 Chipmunk2D, https://github.com/slembcke/Chipmunk2D
-Its LICENSE.txt follows.
+Its LICENSE.txt follows. The source file of the ratchet joint says
+"2013 Scott Lembcke and Howling Moon Software".
 
 Copyright (c) 2007-2015 Scott Lembcke and Howling Moon Software
 
