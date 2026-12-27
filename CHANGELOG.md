@@ -9,6 +9,13 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.13.1](https://github.com/Rawframe-Project/maul2d/compare/v1.13.0...v1.13.1) (2026-12-27)
+
+
+### Fixed
+
+* credit the code from Box2D, LiquidFun and Chipmunk2D ([#479](https://github.com/Rawframe-Project/maul2d/issues/479)) ([281fea6](https://github.com/Rawframe-Project/maul2d/commit/281fea6de3f5d4d15a26c4880183b867e5970bae))
+
 ## [1.13.0](https://github.com/Rawframe-Project/maul2d/compare/v1.12.1...v1.13.0) (2026-12-27)
 
 This release makes a step cheaper, most of all in piles and pyramids. **Every body steps to the same bits as in 1.12.1, but snapshots and tapes written by 1.12 are refused** with `m2_errorVersion`, and the world's hash can differ. Restore old snapshots with the version that wrote them. One golden line moves, `M2_JOURNAL_HASH`: a pair of shapes that does not touch no longer keeps the normal of a test that found nothing, and the hash covers that normal. The bytes of a snapshot and of a tape stay as they are, as do `M2_SNAPSHOT_VERSION` and `M2_JOURNAL_VERSION`.
