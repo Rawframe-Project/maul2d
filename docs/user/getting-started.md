@@ -5,7 +5,7 @@ Maul2D is a deterministic 2D physics engine for games, written in C. It builds w
 ## Requirements
 
 - CMake 3.25 or newer.
-- GCC 14 or Clang 19 or newer, or Apple Clang. On Windows, `clang-cl`: the Visual Studio component "C++ Clang tools for Windows" (`-T ClangCL`). MSVC's own `cl` compiles the public headers but not the library.
+- GCC 14 or Clang 19 or newer, or Apple Clang. On Windows, `clang-cl`: the Visual Studio component "C++ Clang tools for Windows". MSVC's own `cl` compiles the public headers but not the library.
 - Emscripten for WebAssembly builds.
 
 The public headers are plain C17 and C++17, so a program that includes them needs neither a C23 compiler nor C at all.
@@ -17,6 +17,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build
 cmake --install build --prefix /path/to/prefix
+```
+
+On Windows, Visual Studio's generator picks the compiler by its toolset and the build type at each step:
+
+```sh
+cmake -B build -T ClangCL
+cmake --build build --config Release
+ctest --test-dir build -C Release
+cmake --install build --config Release --prefix C:/path/to/prefix
 ```
 
 Then, from CMake:

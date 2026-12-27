@@ -17,16 +17,19 @@ static b2WorldId s_world;
 static b2BodyId s_bodies[DIFF_MAX_BODIES];
 static int s_bodyCount;
 
-static void RunBox2DRange(const DiffPoolTask* task, int start, int end, uint32_t worker)
+// Box2D splits its own loops: a task runs once, on any worker.
+static void RunBox2DTask(const DiffPoolTask* task, int start, int end, uint32_t worker)
 {
-    ((b2TaskCallback*)task->function)(start, end, worker, task->context);
+    (void)start;
+    (void)end;
+    (void)worker;
+    ((b2TaskCallbackFcn*)task->function)(task->context);
 }
 
-static void* EnqueueBox2D(b2TaskCallback* task, int itemCount, int minRange, void* taskContext,
-                          void* userContext)
+static void* EnqueueBox2D(b2TaskCallbackFcn* task, void* taskContext, void* userContext)
 {
     (void)userContext;
-    return DiffPoolEnqueue(RunBox2DRange, (void*)task, taskContext, itemCount, minRange);
+    return DiffPoolEnqueue(RunBox2DTask, (void*)task, taskContext, 1, 1);
 }
 
 static void FinishBox2D(void* userTask, void* userContext)
@@ -64,7 +67,7 @@ static int AddBody(const DiffBodyDef* d)
     }
     b2BodyDef def = b2DefaultBodyDef();
     def.type = d->type == DIFF_DYNAMIC ? b2_dynamicBody : b2_staticBody;
-    def.position = (b2Vec2){d->x, d->y};
+    def.position = (b2Pos){d->x, d->y};
     def.linearVelocity = (b2Vec2){d->vx, d->vy};
     def.gravityScale = d->gravityScale;
     def.isBullet = d->bullet;
@@ -72,8 +75,8 @@ static int AddBody(const DiffBodyDef* d)
     return s_bodyCount++;
 }
 
-// Sensor events are off by default in Box2D v3.1, on sensors and visitors
-// both; Maul2D reports every overlap, so every shape turns them on.
+// Contact and sensor events are off by default in Box2D v3.2, on sensors
+// and visitors both; Maul2D reports every one, so every shape turns them on.
 static b2ShapeDef ShapeDef(const DiffMaterial* m)
 {
     b2ShapeDef def = b2DefaultShapeDef();
@@ -81,6 +84,7 @@ static b2ShapeDef ShapeDef(const DiffMaterial* m)
     def.material.restitution = m->restitution;
     def.isSensor = m->sensor;
     def.enableSensorEvents = true;
+    def.enableContactEvents = true;
     return def;
 }
 
@@ -98,20 +102,33 @@ static void AddCircle(int body, float radius, const DiffMaterial* m)
     (void)b2CreateCircleShape(s_bodies[body], &def, &circle);
 }
 
-static b2Vec2 LocalPoint(int body, float x, float y)
+static b2Vec2 Position(int body)
 {
-    b2Vec2 p = b2Body_GetPosition(s_bodies[body]);
-    return (b2Vec2){x - p.x, y - p.y};
+    return b2ToVec2(b2Body_GetPosition(s_bodies[body]));
+}
+
+// A joint's frame at a world point. Every body still has its first
+// rotation, which is none.
+static b2Transform LocalFrame(int body, float x, float y, b2Rot rotation)
+{
+    b2Vec2 p = Position(body);
+    return (b2Transform){{x - p.x, y - p.y}, rotation};
+}
+
+static void SetJointBase(b2JointDef* base, int a, int b, b2Vec2 pivot, b2Rot rotation)
+{
+    base->bodyIdA = s_bodies[a];
+    base->bodyIdB = s_bodies[b];
+    base->localFrameA = LocalFrame(a, pivot.x, pivot.y, rotation);
+    base->localFrameB = LocalFrame(b, pivot.x, pivot.y, rotation);
 }
 
 static void AddDistanceSpring(int a, int b, float hertz, float dampingRatio)
 {
-    b2Vec2 pa = b2Body_GetPosition(s_bodies[a]);
-    b2Vec2 pb = b2Body_GetPosition(s_bodies[b]);
     b2DistanceJointDef def = b2DefaultDistanceJointDef();
-    def.bodyIdA = s_bodies[a];
-    def.bodyIdB = s_bodies[b];
-    def.length = b2Distance(pa, pb);
+    def.base.bodyIdA = s_bodies[a];
+    def.base.bodyIdB = s_bodies[b];
+    def.length = b2Distance(Position(a), Position(b));
     def.enableSpring = true;
     def.hertz = hertz;
     def.dampingRatio = dampingRatio;
@@ -121,10 +138,7 @@ static void AddDistanceSpring(int a, int b, float hertz, float dampingRatio)
 static void AddRevolute(int a, int b, float pivotX, float pivotY, float motorSpeed, float maxTorque)
 {
     b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
-    def.bodyIdA = s_bodies[a];
-    def.bodyIdB = s_bodies[b];
-    def.localAnchorA = LocalPoint(a, pivotX, pivotY);
-    def.localAnchorB = LocalPoint(b, pivotX, pivotY);
+    SetJointBase(&def.base, a, b, (b2Vec2){pivotX, pivotY}, b2Rot_identity);
     def.enableMotor = maxTorque > 0.0f;
     def.motorSpeed = motorSpeed;
     def.maxMotorTorque = maxTorque;
@@ -134,13 +148,9 @@ static void AddRevolute(int a, int b, float pivotX, float pivotY, float motorSpe
 static void AddPrismaticSpring(int a, int b, float axisX, float axisY, float hertz,
                                float dampingRatio)
 {
-    b2Vec2 pb = b2Body_GetPosition(s_bodies[b]);
     b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
-    def.bodyIdA = s_bodies[a];
-    def.bodyIdB = s_bodies[b];
-    def.localAnchorA = LocalPoint(a, pb.x, pb.y);
-    def.localAnchorB = (b2Vec2){0.0f, 0.0f};
-    def.localAxisA = (b2Vec2){axisX, axisY};
+    // The joint slides along its frames' x axis, a unit axis here.
+    SetJointBase(&def.base, a, b, Position(b), (b2Rot){axisX, axisY});
     def.enableSpring = true;
     def.hertz = hertz;
     def.dampingRatio = dampingRatio;
@@ -156,7 +166,7 @@ static void Step(void)
 static DiffBodyState GetState(int body)
 {
     b2BodyId id = s_bodies[body];
-    b2Vec2 p = b2Body_GetPosition(id);
+    b2Pos p = b2Body_GetPosition(id);
     b2Rot q = b2Body_GetRotation(id);
     b2Vec2 v = b2Body_GetLinearVelocity(id);
     DiffBodyState s;

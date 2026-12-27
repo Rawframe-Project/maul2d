@@ -1,4 +1,4 @@
-# The differential harness: Box2D v3.1.1 at a pinned commit, so the
+# The differential harness: Box2D v3.2.0 at a pinned commit, so the
 # comparison's tolerances hold, fetched for this harness alone and never
 # linked into the library. Its samples, unit tests and benchmarks build
 # only when it is the top-level project, so nothing else of it builds. A
@@ -6,14 +6,13 @@
 include(FetchContent)
 FetchContent_Declare(box2d
     GIT_REPOSITORY https://github.com/erincatto/box2d.git
-    GIT_TAG 8c661469c9507d3ad6fbd2fea3f1aa71669c2fe3) # v3.1.1
-# AVX2, as Maul2D picks on the same machine, so the speed comparison
-# sets the two libraries' best builds side by side. Box2D's results are
-# the same on every SIMD path.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    set(BOX2D_AVX2 ON CACHE BOOL "" FORCE)
-endif()
+    GIT_TAG 178495ba35695aefe9c321e569d2277f06db3b90) # v3.2.0
 FetchContent_MakeAvailable(box2d)
+# Maul2D's own flags, so the speed comparison sets two like builds side by
+# side. Box2D's results are the same with either.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    target_compile_options(box2d PRIVATE -mavx2 -mfma)
+endif()
 find_package(Threads REQUIRED)
 
 # differential compares results and is the test; differential_speed times
