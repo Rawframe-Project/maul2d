@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2026 Erin Catto (Box2D)
 //
 // Preparing contacts for the solver. What a contact needs lies in rows of
 // four floats: its masses, its normal, its points, its bodies' velocities.

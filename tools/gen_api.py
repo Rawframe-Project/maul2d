@@ -60,9 +60,12 @@ def parts():
 def summary(lines):
     """The header's opening comment, after the license lines."""
     text = []
-    for line in lines[2:]:
+    for line in lines[1:]:
         if not line.startswith("//"):
             break
+        # Ours, and one for each project whose code the header follows.
+        if line.startswith("// Copyright "):
+            continue
         text.append(line[2:].strip())
     return " ".join(t for t in text if t)
 

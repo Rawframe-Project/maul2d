@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2026 Erin Catto (Box2D)
 //
 // Kept contacts in lanes: the arithmetic of m2ContactGoesOn in its order,
 // none of it fused, for contacts far within its limits.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The task dispatch: the host's task hooks when it installed them, serial
 // in the caller otherwise. The staged runner keeps one host task open for

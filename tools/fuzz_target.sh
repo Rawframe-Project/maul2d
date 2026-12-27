@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Sirac Ozmen
 #
-# Runs one libFuzzer target, or merges a corpus with it, and reports a
-# finding without its input.
+# Runs one libFuzzer target, merges a corpus with it, or times it over a
+# corpus, and reports a finding without its input.
 #
 #   tools/fuzz_target.sh TARGET [LIBFUZZER ARGUMENT...]
-#   tools/fuzz_target.sh --merge TARGET MERGED INPUT_DIR...
+#   tools/fuzz_target.sh --merge [--set-cover] TARGET MERGED INPUT_DIR...
+#   tools/fuzz_target.sh --times [--slow MS] TARGET INPUT_DIR...
+#                        [-- LIBFUZZER ARGUMENT...]
 #
 # The target runs with an explicit seed, never 0 (which libFuzzer takes
 # as "pick one"), and writes its findings to out/fuzz-crashes/NAME/ and
@@ -54,22 +56,55 @@
 # so the script looks for a finding itself (a new file under
 # out/fuzz-crashes/NAME/ or a sanitizer report in the log) and reports
 # it as a run does, exiting 1, so that a corpus holding a finding is not
-# saved.
+# saved. --set-cover merges with -set_cover_merge=1, which keeps fewer
+# inputs for the same coverage and takes a little longer.
+#
+# --times runs every input once and prints numbers alone: how many
+# inputs, their seconds, the longest, how many inputs and seconds lie in
+# each band of time, and the edges and features they cover together, for
+# which it reads them a second time. libFuzzer names each input as it
+# times it, so its log stays on the machine as well. With --slow, an
+# input that takes longer than MS milliseconds is a finding of the kind
+# "slow", kept, sealed and reported like a crash. An input that ends the
+# target is kept as "unfinished", since libFuzzer writes no finding for
+# an input it was given by name. Without any input the target does not
+# run, since libFuzzer would start to fuzz.
 #
 # AddressSanitizer's register dump is turned off: registers may hold the
 # input's bytes.
 set -euo pipefail
 
-merge=0
-if [ "${1:-}" = --merge ]; then
-  merge=1
-  shift
-fi
-if [ $# -lt 1 ] || { [ "$merge" = 1 ] && [ $# -lt 3 ]; }; then
+usage() {
   echo "usage: tools/fuzz_target.sh TARGET [LIBFUZZER ARGUMENT...]" >&2
-  echo "       tools/fuzz_target.sh --merge TARGET MERGED INPUT_DIR..." >&2
+  echo "       tools/fuzz_target.sh --merge [--set-cover] TARGET MERGED INPUT_DIR..." >&2
+  echo "       tools/fuzz_target.sh --times [--slow MS] TARGET INPUT_DIR... [-- LIBFUZZER ARGUMENT...]" >&2
   exit 2
-fi
+}
+mode=run
+merge=-merge=1
+slow=
+case ${1:-} in
+  --merge)
+    mode=merge
+    shift
+    if [ "${1:-}" = --set-cover ]; then
+      merge=-set_cover_merge=1
+      shift
+    fi
+    [ $# -ge 3 ] || usage
+    ;;
+  --times)
+    mode="times"
+    shift
+    if [ "${1:-}" = --slow ]; then
+      slow=${2:-}
+      [[ $slow =~ ^[0-9]+$ ]] || usage
+      shift 2
+    fi
+    [ $# -ge 2 ] || usage
+    ;;
+esac
+[ $# -ge 1 ] || usage
 export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}dump_registers=0"
 target=$1
 shift
@@ -83,15 +118,87 @@ mkdir -p "$crashes" "$out/fuzz-logs" "$out/fuzz-reports"
 rm -f "$report"
 touch "$stamp"
 
-if [ "$merge" = 1 ]; then
+# Whether the run that wrote the log left a finding.
+found() {
+  [ -n "$(find "$crashes" -maxdepth 1 -type f -newer "$stamp")" ] ||
+    grep -q -E '^==[0-9]+== *ERROR: |: runtime error: ' "$log"
+}
+
+# Keeps the inputs a list on stdin names as findings of the kind $1. The
+# list is read from the log, where the target may print what it likes, so
+# only a path that was among the inputs is taken, and an error, which
+# would name it, goes to the log.
+keep() {
+  local kind=$1 input sum
+  while IFS= read -r input; do
+    grep -q -z -F -x -e "$input" "$inputs" || continue
+    { sum=$(sha1sum <"$input") && cp -- "$input" "$crashes/$kind-${sum%% *}"; } 2>>"$log" || return 1
+  done
+}
+
+if [ "$mode" = merge ]; then
   log="$out/fuzz-logs/$name.merge.log"
   merged=$1
   shift
   mkdir -p "$merged"
-  if "$target" -merge=1 -artifact_prefix="$crashes/" "$merged" "$@" >"$log" 2>&1 &&
-    [ -z "$(find "$crashes" -maxdepth 1 -type f -newer "$stamp")" ] &&
-    ! grep -q -E '^==[0-9]+== *ERROR: |: runtime error: ' "$log"; then
+  if "$target" "$merge" -artifact_prefix="$crashes/" "$merged" "$@" >"$log" 2>&1 &&
+    ! found; then
     echo "$name: merged into $(find "$merged" -maxdepth 1 -type f | wc -l) files"
+    exit 0
+  fi
+elif [ "$mode" = times ]; then
+  log="$out/fuzz-logs/$name.times.log"
+  inputs="$out/fuzz-logs/$name.inputs"
+  dirs=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    dirs+=("$1")
+    shift
+  done
+  [ $# = 0 ] || shift
+  [ ${#dirs[@]} -gt 0 ] || usage
+  find "${dirs[@]}" -type f -print0 | sort -z >"$inputs"
+  if [ ! -s "$inputs" ]; then
+    echo "$name: no inputs"
+    exit 0
+  fi
+  ran=1
+  xargs -0 "$target" "$@" -artifact_prefix="$crashes/" <"$inputs" >"$log" 2>&1 || ran=0
+  given=$(tr -d -c '\0' <"$inputs" | wc -c)
+  numbers=$(awk -v given="$given" '
+    BEGIN { bands = split("10 30 100 300 1000 3000", below, " ") }
+    /^Executed .* in [0-9]+ ms$/ {
+      ms = $(NF - 1); count++; sum += ms
+      if (ms > longest) longest = ms
+      for (b = 1; b <= bands && ms >= below[b]; b++);
+      n[b]++; time[b] += ms
+    }
+    END {
+      printf "  %d of %d inputs ran, in %.1f s, the longest %d ms\n", count, given, sum / 1000, longest
+      for (b = 1; b <= bands + 1; b++)
+        printf "  %-13s %6d inputs %9.1f s\n", \
+          (b > bands ? "3000 ms on" : "under " below[b] " ms"), n[b], time[b] / 1000
+    }' "$log")
+  if [ "$ran" = 0 ]; then
+    awk '/^Running: / { if (open != "") print open; open = substr($0, 10) }
+      /^Executed .* in [0-9]+ ms$/ { open = "" }
+      END { if (open != "") print open }' "$log" >"$inputs.unfinished"
+    keep unfinished <"$inputs.unfinished" || ran=0
+  fi
+  if [ -n "$slow" ]; then
+    awk -v slow="$slow" '/^Executed .* in [0-9]+ ms$/ && $(NF - 1) + 0 > slow + 0 {
+      sub(/^Executed /, ""); sub(/ in [0-9]+ ms$/, ""); print }' "$log" >"$inputs.slow"
+    keep slow <"$inputs.slow" || ran=0
+  fi
+  if [ "$ran" = 1 ]; then
+    # The first directory is where libFuzzer writes, so it gets an empty one.
+    scratch=$(mktemp -d)
+    "$target" "$@" -runs=0 -artifact_prefix="$crashes/" "$scratch" "${dirs[@]}" >>"$log" 2>&1 || ran=0
+    rm -r "$scratch"
+    covered=$(sed -n -E 's/^#[0-9]+[[:space:]]+INITED cov: ([0-9]+) ft: ([0-9]+) .*/  \1 edges and \2 features covered/p' "$log")
+    numbers="$numbers${covered:+$'\n'$covered}"
+  fi
+  printf '%s\n' "$name:" "$numbers"
+  if [ "$ran" = 1 ] && ! found; then
     exit 0
   fi
 else

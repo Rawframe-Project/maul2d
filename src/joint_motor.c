@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The motor joint: drives body B toward an offset pose relative to
 // body A within force and torque budgets, hard or as a spring.

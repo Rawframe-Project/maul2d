@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The joint kernel. Every lane does the scalar solver's operations in the
 // scalar solver's order (WarmStartRevolute and SolveRevolute, then

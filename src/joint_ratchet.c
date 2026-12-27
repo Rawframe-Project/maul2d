@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2007 to 2015 Scott Lembcke and Howling Moon Software (Chipmunk2D)
+// Copyright (c) 2013 Scott Lembcke and Howling Moon Software (Chipmunk2D)
 //
 // The ratchet joint: rotation runs free one way and holds at the
 // engaged tooth the other way.

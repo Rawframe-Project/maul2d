@@ -1,6 +1,6 @@
-# Install rules: the library, the public headers, an exported CMake
-# package (find_package(<lib>) with target <lib>::<lib>) and a
-# relocatable pkg-config file.
+# Install rules: the library, the public headers, the license texts, an
+# exported CMake package (find_package(<lib>) with target <lib>::<lib>)
+# and a relocatable pkg-config file.
 
 include(CMakePackageConfigHelpers)
 
@@ -20,6 +20,13 @@ if(DEFINED MAUL_PUBLIC_HEADERS)
 else()
     install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/${PROJECT_NAME}
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
+# The library's license, and the texts of the code it follows.
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${PROJECT_NAME})
+if(IS_DIRECTORY ${PROJECT_SOURCE_DIR}/LICENSES)
+    install(DIRECTORY ${PROJECT_SOURCE_DIR}/LICENSES/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${PROJECT_NAME})
 endif()
 install(EXPORT ${PROJECT_NAME}Targets
     NAMESPACE ${PROJECT_NAME}::

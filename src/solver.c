@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The step: the solver stages in order, and the joint break pass. Like
 // Box2D v3's solver, the step is a list of stages over blocks: preparing
