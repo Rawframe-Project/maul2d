@@ -201,6 +201,10 @@ static void ApplyChainLaws(m2Manifold* manifold, const m2ChainSegment* chain)
             kept += 1;
         }
     }
+    for (int32_t k = kept; k < manifold->pointCount; ++k)
+    {
+        memset(&manifold->points[k], 0, sizeof(manifold->points[k]));
+    }
     manifold->pointCount = kept;
 }
 

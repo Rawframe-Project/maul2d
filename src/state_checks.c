@@ -68,9 +68,11 @@ M2_NODISCARD static bool CheckGeometry(const uint8_t* data, size_t count)
 }
 
 // A point count that fits, finite geometry, and the accumulated impulses
-// within M2_IMPULSE_LIMIT, where the solver holds them.
+// within M2_IMPULSE_LIMIT, where the solver holds them. Points past
+// pointCount must be all zeros, as every contact test leaves them.
 M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
 {
+    static const m2ManifoldPoint none = {0};
     for (size_t i = 0; i < count; ++i)
     {
         m2Manifold m;
@@ -80,12 +82,20 @@ M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
         {
             return false;
         }
-        for (int32_t k = 0; k < 2; ++k)
+        for (int32_t k = 0; k < m.pointCount; ++k)
         {
             const m2ManifoldPoint* p = &m.points[k];
             if (!m2FiniteVec2(p->anchorA) || !m2FiniteVec2(p->anchorB) ||
                 !m2FiniteF(p->separation) || !m2ValidImpulse(p->normalImpulse) ||
                 !m2ValidImpulse(p->tangentImpulse))
+            {
+                return false;
+            }
+        }
+        for (int32_t k = m.pointCount; k < 2; ++k)
+        {
+            // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bit-exact compare
+            if (memcmp(&m.points[k], &none, sizeof(none)) != 0)
             {
                 return false;
             }

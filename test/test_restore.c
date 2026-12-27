@@ -3694,6 +3694,120 @@ static void TestDropCountsStopAtInt32Max(void)
     CHECK(count == INT32_MAX, "a count past 32 bits stops there too");
 }
 
+static void TestUnusedContactPointsRefused(void)
+{
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 4;
+    scene.world = NewWorld(&def);
+    m2BodyDef groundDef = m2DefaultBodyDef();
+    scene.ground = NewBody(scene.world, &groundDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(5.0f, 0.5f);
+    NewPolygonShape(scene.world, scene.ground, &shapeDef, &slab);
+    m2BodyDef ballDef = m2DefaultBodyDef();
+    ballDef.type = m2_dynamicBody;
+    ballDef.position = (m2Pos2){0.0, 1.0};
+    scene.boxA = NewBody(scene.world, &ballDef);
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    NewCircleShape(scene.world, scene.boxA, &shapeDef, &ball);
+    ballDef.position = (m2Pos2){2.0, 1.1};
+    scene.boxB = NewBody(scene.world, &ballDef);
+    NewCircleShape(scene.world, scene.boxB, &shapeDef, &ball);
+    for (int32_t i = 0; i < 60; ++i)
+    {
+        Step(scene.world, 1.0f / 60.0f, 4);
+    }
+    TakeValid(&scene, "unused contact point scene");
+    int32_t pairCount = scene.world->contacts.pairCount;
+    int32_t onePair = -1;
+    for (int32_t i = 0; i < pairCount; ++i)
+    {
+        if (scene.world->contacts.manifolds[i].pointCount == 1)
+        {
+            onePair = i;
+            break;
+        }
+    }
+    CHECK(onePair >= 0, "circle-on-slab contact has pointCount 1");
+    if (onePair >= 0)
+    {
+        size_t at = (size_t)onePair * sizeof(m2Manifold) + offsetof(m2Manifold, points) +
+                    sizeof(m2ManifoldPoint) + offsetof(m2ManifoldPoint, separation);
+        CHECK(RestoreWithFloat(&scene, &scene.world->contacts.manifolds, at, 0.25f) ==
+                  m2_errorFormat,
+              "non-zero point past pointCount 1 is refused");
+    }
+    // Also check pointCount 0 by setting pointCount = 0 with points[0] still non-zero.
+    if (onePair >= 0)
+    {
+        uint8_t* bytes = (uint8_t*)malloc((size_t)scene.size);
+        CHECK(bytes != NULL, "copy for pointCount 0 test");
+        if (bytes != NULL)
+        {
+            memcpy(bytes, scene.valid, (size_t)scene.size);
+            size_t pcAt = (size_t)onePair * sizeof(m2Manifold) + offsetof(m2Manifold, pointCount);
+            int32_t zero = 0;
+            memcpy(ImageField(scene.world, bytes, &scene.world->contacts.manifolds) + pcAt, &zero,
+                   sizeof(zero));
+            CHECK(RestoreInto(scene.world, scene.world, bytes) == m2_errorFormat,
+                  "non-zero point past pointCount 0 is refused");
+            free(bytes);
+        }
+    }
+    FreeScene(&scene);
+}
+
+static void TestUnusedJointImpulsesRefused(void)
+{
+    Scene scene = MakeJointScene();
+    const m2Joints* j = &scene.world->joints;
+    size_t at = Slot(&scene, m2_distanceJoint);
+    CHECK(RestoreWithFloat(&scene, &j->jointImpulse, at * 2 + sizeof(float), 1.0f) ==
+              m2_errorFormat,
+          "distance joint rejects impulse.y");
+    CHECK(RestoreWithFloat(&scene, &j->jointMotorImpulse, at, 1.0f) == m2_errorFormat,
+          "distance joint rejects motor impulse");
+    CHECK(RestoreWithFloat(&scene, &j->jointSpringImpulse, at, 1.0f) == m2_errorFormat,
+          "distance joint rejects spring impulse");
+    CHECK(RestoreWithFloat(&scene, &j->jointLowerImpulse, at, 1.0f) == m2_success,
+          "distance joint accepts lower limit impulse");
+
+    at = Slot(&scene, m2_wheelJoint);
+    CHECK(RestoreWithFloat(&scene, &j->jointSpringImpulse, at, 1.0f) == m2_errorFormat,
+          "wheel joint rejects spring impulse");
+    CHECK(RestoreWithFloat(&scene, &j->jointMotorImpulse, at, 1.0f) == m2_success,
+          "wheel joint accepts motor impulse");
+
+    at = Slot(&scene, m2_weldJoint);
+    CHECK(RestoreWithFloat(&scene, &j->jointLowerImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointUpperImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointSpringImpulse, at, 1.0f) == m2_errorFormat,
+          "weld joint rejects limit and spring impulses");
+
+    at = Slot(&scene, m2_gearJoint);
+    CHECK(RestoreWithFloat(&scene, &j->jointImpulse, at * 2 + sizeof(float), 1.0f) ==
+                  m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointMotorImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointLowerImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointUpperImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointSpringImpulse, at, 1.0f) == m2_errorFormat,
+          "gear joint rejects unused impulses");
+
+    at = Slot(&scene, m2_filterJoint);
+    CHECK(RestoreWithFloat(&scene, &j->jointImpulse, at * 2, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointImpulse, at * 2 + sizeof(float), 1.0f) ==
+                  m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointMotorImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointLowerImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointUpperImpulse, at, 1.0f) == m2_errorFormat &&
+              RestoreWithFloat(&scene, &j->jointSpringImpulse, at, 1.0f) == m2_errorFormat,
+          "filter joint rejects all impulses");
+    FreeScene(&scene);
+}
+
 int main(void)
 {
     TestHostileStructures();
@@ -3711,6 +3825,8 @@ int main(void)
     TestJointKindBounds();
     TestVanishingSpringsStep();
     TestStoredImpulsesStayInRange();
+    TestUnusedContactPointsRefused();
+    TestUnusedJointImpulsesRefused();
     TestRestingBoxes();
     TestResleptBodyRefreshesItsContacts();
     TestSpentSlotsRetire();

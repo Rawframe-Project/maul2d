@@ -494,6 +494,65 @@ M2_NODISCARD static bool JointKindValid(const JointFields* f)
     return false;
 }
 
+// Each kind's unused impulse slots stay 0, as m2FinishJoint leaves them
+// and no solver row for that kind writes them. A slot a kind can write
+// (a limit, motor or spring impulse) stays allowed even when its switch
+// is off, because turning it off leaves the old impulse there.
+typedef struct JointImpulses
+{
+    m2Vec2 point;
+    float motor;
+    float lower;
+    float upper;
+    float spring;
+} JointImpulses;
+
+M2_NODISCARD static bool JointImpulsesValid(m2JointType type, const JointImpulses* imp)
+{
+    bool allowX = true;
+    bool allowY = false;
+    bool allowMotor = false;
+    bool allowLimits = false;
+    bool allowSpring = false;
+    switch (type)
+    {
+    case m2_revoluteJoint:
+    case m2_prismaticJoint:
+        allowY = true;
+        allowMotor = true;
+        allowLimits = true;
+        allowSpring = true;
+        break;
+    case m2_wheelJoint:
+        allowY = true;
+        allowMotor = true;
+        allowLimits = true;
+        break;
+    case m2_weldJoint:
+    case m2_motorJoint:
+    case m2_mouseJoint:
+        allowY = true;
+        allowMotor = true;
+        break;
+    case m2_distanceJoint:
+        allowLimits = true;
+        break;
+    case m2_gearJoint:
+    case m2_pulleyJoint:
+    case m2_ratchetJoint:
+        break;
+    case m2_filterJoint:
+        allowX = false;
+        break;
+    default:
+        return false;
+    }
+    return (allowX || imp->point.x == 0.0f) && (allowY || imp->point.y == 0.0f) &&
+           (allowMotor || imp->motor == 0.0f) &&
+           (allowLimits || (imp->lower == 0.0f && imp->upper == 0.0f)) &&
+           (allowSpring || imp->spring == 0.0f);
+}
+
 M2_NODISCARD static bool CheckJoints(const m2World* world, const m2StateBlock* in)
 {
     m2StateColumn bodyAlive = M2_IN(bodies.alive);
@@ -506,6 +565,11 @@ M2_NODISCARD static bool CheckJoints(const m2World* world, const m2StateBlock* i
     m2StateColumn uppers = M2_IN(joints.jointUpper);
     m2StateColumn references = M2_IN(joints.jointRefAngle);
     m2StateColumn dampings = M2_IN(joints.jointDamping);
+    m2StateColumn impulses = M2_IN(joints.jointImpulse);
+    m2StateColumn motorImpulses = M2_IN(joints.jointMotorImpulse);
+    m2StateColumn lowerImpulses = M2_IN(joints.jointLowerImpulse);
+    m2StateColumn upperImpulses = M2_IN(joints.jointUpperImpulse);
+    m2StateColumn springImpulses = M2_IN(joints.jointSpringImpulse);
     for (int32_t j = 0; j < Held(in, m2_extent_joint); ++j)
     {
         if (ReadU8(jointAlive, j) == 0)
@@ -522,7 +586,10 @@ M2_NODISCARD static bool CheckJoints(const m2World* world, const m2StateBlock* i
         }
         JointFields fields = {ReadU8(types, j),   ReadF32(lengths, j),    ReadF32(lowers, j),
                               ReadF32(uppers, j), ReadF32(references, j), ReadF32(dampings, j)};
-        if (!JointKindValid(&fields))
+        JointImpulses imp = {ReadVec2(impulses, j), ReadF32(motorImpulses, j),
+                             ReadF32(lowerImpulses, j), ReadF32(upperImpulses, j),
+                             ReadF32(springImpulses, j)};
+        if (!JointKindValid(&fields) || !JointImpulsesValid((m2JointType)fields.type, &imp))
         {
             return false;
         }
