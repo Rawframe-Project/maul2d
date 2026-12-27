@@ -48,7 +48,7 @@ Measured on a Ryzen 9 9950X under WSL2, all built with Clang 20 at `-O3` with AV
 
 With four workers the times spread more from one session to the next, by up to a fifth.
 
-v3.2.0 keeps a contact that hardly moves from step to step, as Maul2D does since 1.11 ([overview.md](overview.md)); v3.1.1 makes every contact anew.
+v3.2.0 keeps a contact that has moved less than 5 cm, Maul2D since 1.11 one within 5 mm ([overview.md](overview.md#kept-contacts)); v3.1.1 makes every contact anew. Maul2D solves friction twice a substep, Box2D once. Solving it once would save 1 to 3% of the pyramid's step and change every result, so it stays.
 
 ## Targets
 
@@ -67,7 +67,7 @@ Against v3.1.1 all are met but two: the joint grid takes 1.04 times as long with
 The issues carry callgrind profiles. In short:
 
 - **Workers (#389).** The solve runs as Box2D's does: one task for the whole solve, whose ranges take blocks of each stage the calling thread publishes, with joints and contacts colored together and their selection, preparation, integration and the impulse store split into blocks. The pair search's tree queries run on the hooks too when many shapes moved. The solve's last stage also finds the bodies that left their fat boxes. What still runs on the calling thread is the refit of those (each proxy is refitted in place or reinserted into its tree, an order the tree's shape depends on), the merge of the pair list, the coloring of the constraints in slot and pair order, and islands and sleep, which cost next to nothing while sleep is off. In the joint grid the refit is the largest of these.
-- **Contacts (#465).** Every step chooses the contacts to solve, colors them and prepares each one from its shapes, bodies and manifold. Box2D v3.2.0 keeps a contact's color and its place while it touches, so little of this is left to do. This is the largest gap in the pyramid.
+- **Contacts (#465).** Every step chooses the contacts to solve and colors them. A block whose contacts all went on as they were keeps its rows ([overview.md](overview.md#kept-contacts)); the others are prepared from their shapes, bodies and manifolds. Box2D v3.2.0 keeps a contact's color and its place while it touches, so little of this is left to do. This is the largest gap in the pyramid.
 - **Pairs (#391).** A proxy that leaves its fat box but stays near, inside the box of its leaf's ancestor four levels up, keeps its leaf and refits the boxes above it; one that jumps is reinserted. Each moved shape then asks the trees for its neighbors. Box2D instead rebuilds its trees in bulk, which would leave a tree out of AVL balance, and the snapshot check and the fixed query stack rely on that balance; it then finds the pairs in one walk of a tree against itself.
 - **Joints (#392).** A color's revolute joints with no motor, limit or spring are solved eight at a time in SIMD lanes, as contacts are; Box2D solves its joints one at a time. The point pair keeps its f64 mass (`docs/internals/determinism.md`), in f64 lanes. Every other joint, and the overflow, passes through the generic scalar dispatch.
 - **Bullets (#393).** Of the instructions beyond Box2D's, about 60% go into the trees and the pairs, and about a tenth into continuous collision.
