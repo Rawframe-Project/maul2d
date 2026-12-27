@@ -99,7 +99,7 @@ Parts of these files follow other projects' code, rewritten in our own form. Eac
 
 | Source and license | Files in `src/` |
 |---|---|
-| Box2D v3, MIT (`LICENSES/MIT-box2d.txt`) | `solver_base.h`, `solver.c`, `contact_solver.c`, `contact_kernel.c` and `contact_prepare.c` (soft rows and the order of a substep), `kept_contact.c` and `kept_lanes.c` (contact recycling), `pair_search.c` (the walk of the trees against each other), `integrate.c` (the step of a velocity and its caps), `parallel.c` (sharing a stage's blocks), `manifold.c` (clipping), `ray_cast.c` (circles and sharp polygons), `joint_row.h`, `joint_row.c`, `joint_solver.c`, `joint_kernel.c`, `joint_revolute.c`, `joint_prismatic.c`, `joint_wheel.c`, `joint_weld.c`, `joint_distance.c`, `joint_motor.c`, `joint_mouse.c` (a joint's rows and limits) |
+| Box2D v3, MIT (`LICENSES/MIT-box2d.txt`) | `solver_base.h`, `solver.c`, `contact_solver.c`, `contact_kernel.c` and `contact_prepare.c` (soft rows and the order of a substep), `kept_contact.c` and `kept_lanes.c` (contact recycling), `integrate.c` (the step of a velocity and its caps), `parallel.c` (sharing a stage's blocks), `manifold.c` (clipping), `ray_cast.c` (circles and sharp polygons), `joint_row.h`, `joint_row.c`, `joint_solver.c`, `joint_kernel.c`, `joint_revolute.c`, `joint_prismatic.c`, `joint_wheel.c`, `joint_weld.c`, `joint_distance.c`, `joint_motor.c`, `joint_mouse.c` (a joint's rows and limits) |
 | Box2D 2.4, MIT (the same text) | `joint_pulley.c` (the rope row) |
 | LiquidFun, zlib license (`LICENSES/Zlib-liquidfun.txt`) | `particle_solver.c` (elastic triads, spring nets, powder), `world.c` (the strengths particles start with) |
 | Chipmunk2D, MIT (`LICENSES/MIT-chipmunk2d.txt`) | `joint_ratchet.c` (the choice of a tooth) |

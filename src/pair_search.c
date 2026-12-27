@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2026 Erin Catto (Box2D)
 //
 // The candidate pairs of the shapes that moved: which pairs may form, and
 // the search for them. The trees are walked against each other, so shapes
 // that moved near each other share the way down, where a query for each
 // starts at the root again. Only branches with a moved leaf are entered.
 //
-// Follows Box2D v3.2's broad_phase.c; the method is in Ericson's Real-Time
-// Collision Detection, 6.3.2.
-// Theirs: marking what lies above the moved leaves, and parting the walk of
-// two trees at seeds found breadth first.
-// Ours: the marks beside the tree, a tree with itself parted the same way,
-// one box tested at a time, the pair rules, and the search shape by shape
-// when the table is full.
-// Their license is in LICENSES/MIT-box2d.txt.
+// The method is in Ericson's Real-Time Collision Detection, 6.3: two nodes
+// whose boxes meet are opened, down to the leaves. That marks above the
+// moved leaves let the walk skip the rest is an idea of Box2D v3.2.
 
 #include "pair_search.h"
 
@@ -185,56 +179,54 @@ static int32_t SearchEach(const m2World* world, uint64_t* keys, int64_t* dropped
 // Below this many moved shapes the walk stays on the calling thread: handing
 // it out costs more than it takes.
 #define M2_PARALLEL_MOVERS 128
-// Below this many moved shapes the walk stays on the calling thread: handing
-// it out costs more than it takes.
-#define M2_PARALLEL_MOVERS 128
-// Candidates a range of the walk gathers before it claims room for them.
+// Candidates a thread gathers before it claims room for them.
 #define M2_PAIR_STAGING 64
-// The most pairs of nodes that the walk is parted into, and the room to find
-// them in.
-#define M2_WALK_SEEDS 64
-#define M2_SEED_QUEUE (4 * M2_WALK_SEEDS)
-// Each tree with itself and with each other one.
-#define M2_TREE_PAIRS (M2_TREE_COUNT * (M2_TREE_COUNT + 1) / 2)
+// The most meetings the walk is parted into for the threads, and the most
+// openings spent on that.
+#define M2_WALK_PARTS   64
+#define M2_PART_ROUNDS  128
+#define M2_OPENED_COUNT 4
 
-typedef struct NodePair
+// Two nodes whose leaves are to be paired with each other. A node of a tree
+// that meets itself holds every pair among its own leaves.
+typedef struct Meeting
 {
     int32_t a;
     int32_t b;
-} NodePair;
+} Meeting;
 
-// Two trees whose nodes are walked against each other, or one with itself.
-typedef struct WalkedTrees
+// Two trees that meet, or one that meets itself.
+typedef struct TreesMet
 {
-    int32_t treeA;
-    int32_t treeB;
     const m2TreeNode* nodesA;
     const m2TreeNode* nodesB;
     const uint8_t* marksA;
     const uint8_t* marksB;
-} WalkedTrees;
+    int32_t treeA;
+    int32_t treeB;
+} TreesMet;
 
-// A part of the walk: everything under a pair of nodes.
-typedef struct Seed
+// A part of the walk: a meeting and whose nodes they are.
+typedef struct Part
 {
-    int32_t trees; // which of the walk's
-    NodePair pair;
-} Seed;
+    int32_t treeA;
+    int32_t treeB;
+    Meeting meeting;
+} Part;
 
-typedef struct TreeWalk
+typedef struct PairWalk
 {
     m2World* world;
-    volatile long* cursor; // pairScratch slots claimed, past capacity once full
-    const Seed* seeds;
-    int32_t seedCount;
-    volatile long* nextSeed; // seeds claimed
-    WalkedTrees trees[M2_TREE_PAIRS];
-} TreeWalk;
+    Part parts[M2_WALK_PARTS];
+    int32_t partCount;
+    volatile long nextPart; // parts claimed
+    volatile long found;    // pairScratch slots claimed, past capacity once full
+} PairWalk;
 
-// One range's candidates.
+// One thread's candidates that have no room in pairScratch yet.
 typedef struct Staging
 {
-    const TreeWalk* walk;
+    PairWalk* walk;
     int32_t count;
     bool full; // the table is: nothing more is looked for
     uint64_t keys[M2_PAIR_STAGING];
@@ -247,7 +239,7 @@ static void Flush(Staging* staged)
         return;
     }
     const m2World* world = staged->walk->world;
-    int32_t at = m2ClaimSlots(staged->walk->cursor, staged->count, world->contacts.pairCapacity);
+    int32_t at = m2ClaimSlots(&staged->walk->found, staged->count, world->contacts.pairCapacity);
     if (at >= 0)
     {
         memcpy(world->contacts.pairScratch + at, staged->keys,
@@ -279,157 +271,123 @@ static void StageFor(Staging* staged, int32_t mover, int32_t other, int32_t othe
     }
 }
 
-// 1 when two boxes meet, else 0: m2Aabb_Overlaps with every bound compared,
-// so that nothing branches.
-static inline int32_t BoxesMeet(const m2Aabb* a, const m2Aabb* b)
+static TreesMet MeetTrees(const m2World* world, int32_t treeA, int32_t treeB)
 {
-    uint32_t x = (uint32_t)(a->lowerBound.x <= b->upperBound.x) &
-                 (uint32_t)(b->lowerBound.x <= a->upperBound.x);
-    uint32_t y = (uint32_t)(a->lowerBound.y <= b->upperBound.y) &
-                 (uint32_t)(b->lowerBound.y <= a->upperBound.y);
-    return (int32_t)(x & y);
+    return (TreesMet){world->broadphase.treeNodes[treeA],
+                      world->broadphase.treeNodes[treeB],
+                      world->broadphase.movedNodes[treeA],
+                      world->broadphase.movedNodes[treeB],
+                      treeA,
+                      treeB};
 }
 
-M2_NODISCARD static bool IsLeafPair(const WalkedTrees* trees, NodePair pair)
+// Writes a meeting and returns 1 when it can hold a candidate, else 0: a
+// leaf under one of the two moved, and their boxes meet. Every bound is
+// compared, so that nothing branches.
+static inline int32_t Place(const TreesMet* met, int32_t nodeA, int32_t nodeB, Meeting* out)
 {
-    return trees->nodesA[pair.a].height == 0 && trees->nodesB[pair.b].height == 0;
+    const m2Aabb* a = &met->nodesA[nodeA].aabb;
+    const m2Aabb* b = &met->nodesB[nodeB].aabb;
+    int32_t moved = met->marksA[nodeA] | met->marksB[nodeB];
+    int32_t x = (int32_t)(a->lowerBound.x <= b->upperBound.x) &
+                (int32_t)(b->lowerBound.x <= a->upperBound.x);
+    int32_t y = (int32_t)(a->lowerBound.y <= b->upperBound.y) &
+                (int32_t)(b->lowerBound.y <= a->upperBound.y);
+    out->a = nodeA;
+    out->b = nodeB;
+    return moved & x & y;
 }
 
-// Whether a pair of nodes can hold a candidate: one of the two has a moved
-// leaf, and their boxes meet.
-static inline int32_t IsWorthwhile(const WalkedTrees* trees, int32_t a, int32_t b)
+// The same for a node that is to meet itself: a leaf has no pair within.
+static int32_t PlaceWithin(const TreesMet* met, int32_t node, Meeting* out)
 {
-    return (int32_t)(trees->marksA[a] | trees->marksB[b]) &
-           BoxesMeet(&trees->nodesA[a].aabb, &trees->nodesB[b].aabb);
+    out->a = node;
+    out->b = node;
+    return met->marksA[node] != 0 && met->nodesA[node].height > 0 ? 1 : 0;
 }
 
-// Writes a pair of nodes and returns 1 when it is worthwhile, else 0. The
-// boxes are found by the indices in hand: read back from the pair just
-// written, they would wait for the write.
-static inline int32_t Place(const WalkedTrees* trees, int32_t a, int32_t b, NodePair* out)
+// Levels of nodes under the two: 0 for two leaves.
+static int32_t LevelsUnder(const TreesMet* met, Meeting m)
 {
-    out->a = a;
-    out->b = b;
-    return IsWorthwhile(trees, a, b);
+    return met->nodesA[m.a].height + met->nodesB[m.b].height;
 }
 
-// A node of a tree with itself holds the pairs within each of its children
-// and those between the two.
-static int32_t ExpandWithin(const WalkedTrees* trees, int32_t node, NodePair out[4])
+// Writes the meetings one step down that can hold a candidate, and returns
+// how many. A node that meets itself holds the pairs within each child and
+// those between the two; of two nodes both are opened, or the one that is
+// no leaf.
+static int32_t Open(const TreesMet* met, Meeting m, Meeting out[M2_OPENED_COUNT])
 {
-    int32_t child1 = trees->nodesA[node].child1;
-    int32_t child2 = trees->nodesA[node].child2;
+    const m2TreeNode* a = met->nodesA + m.a;
+    const m2TreeNode* b = met->nodesB + m.b;
+    M2_ASSERT(a->height + b->height > 0);
     int32_t count = 0;
-    out[count] = (NodePair){child1, child1};
-    count += trees->marksA[child1] != 0 && trees->nodesA[child1].height > 0 ? 1 : 0;
-    out[count] = (NodePair){child2, child2};
-    count += trees->marksA[child2] != 0 && trees->nodesA[child2].height > 0 ? 1 : 0;
-    return count + Place(trees, child1, child2, out + count);
+    if (a == b)
+    {
+        count += PlaceWithin(met, a->child1, out + count);
+        count += PlaceWithin(met, a->child2, out + count);
+        return count + Place(met, a->child1, a->child2, out + count);
+    }
+    if (a->height > 0 && b->height > 0)
+    {
+        count += Place(met, a->child1, b->child1, out + count);
+        count += Place(met, a->child2, b->child1, out + count);
+        count += Place(met, a->child1, b->child2, out + count);
+        return count + Place(met, a->child2, b->child2, out + count);
+    }
+    if (a->height > 0)
+    {
+        count += Place(met, a->child1, m.b, out + count);
+        return count + Place(met, a->child2, m.b, out + count);
+    }
+    count += Place(met, m.a, b->child1, out + count);
+    return count + Place(met, m.a, b->child2, out + count);
 }
 
-// Writes the worthwhile pairs among the children of a pair of nodes, a leaf
-// standing for itself, to out, which has room for four. Returns how many.
-static int32_t Expand(const WalkedTrees* trees, NodePair pair, NodePair out[4])
+// Stages the candidates of a part. An opening leaves at most three others
+// waiting, once for each level of the higher tree, and no tree has 64.
+static void WalkPart(Staging* staged, const Part* part)
 {
-    if (pair.a == pair.b && trees->treeA == trees->treeB)
+    TreesMet met = MeetTrees(staged->walk->world, part->treeA, part->treeB);
+    Meeting waiting[M2_TREE_STACK_CAPACITY + M2_OPENED_COUNT];
+    int32_t count = 1;
+    waiting[0] = part->meeting;
+    while (count > 0 && !staged->full)
     {
-        return ExpandWithin(trees, pair.a, out);
-    }
-    const m2TreeNode* a = trees->nodesA + pair.a;
-    const m2TreeNode* b = trees->nodesB + pair.b;
-    bool splitA = a->height > 0;
-    bool splitB = b->height > 0;
-    int32_t firstA = splitA ? a->child1 : pair.a;
-    int32_t firstB = splitB ? b->child1 : pair.b;
-    int32_t count = 0;
-    count += Place(trees, firstA, firstB, out + count);
-    if (splitA)
-    {
-        count += Place(trees, a->child2, firstB, out + count);
-    }
-    if (splitB)
-    {
-        count += Place(trees, firstA, b->child2, out + count);
-    }
-    if (splitA && splitB)
-    {
-        count += Place(trees, a->child2, b->child2, out + count);
-    }
-    return count;
-}
-
-// Stages the candidates among the leaves under a worthwhile pair of nodes.
-// The stack holds at most three waiting pairs for each level of the deeper
-// tree and the four in hand, and no tree has 64 levels.
-static void WalkPair(const WalkedTrees* trees, Staging* staged, NodePair from)
-{
-    NodePair stack[M2_TREE_STACK_CAPACITY];
-    int32_t top = 0;
-    stack[top++] = from;
-    while (top > 0 && !staged->full)
-    {
-        NodePair pair = stack[--top];
-        if (IsLeafPair(trees, pair))
+        count -= 1;
+        Meeting m = waiting[count];
+        if (LevelsUnder(&met, m) > 0)
         {
-            int32_t a = trees->nodesA[pair.a].userData;
-            int32_t b = trees->nodesB[pair.b].userData;
-            StageFor(staged, a, b, trees->treeB);
-            StageFor(staged, b, a, trees->treeA);
+            M2_ASSERT(count <= M2_TREE_STACK_CAPACITY);
+            count += Open(&met, m, waiting + count);
             continue;
         }
-        M2_ASSERT(top + 4 <= M2_TREE_STACK_CAPACITY);
-        top += Expand(trees, pair, stack + top);
+        int32_t a = met.nodesA[m.a].userData;
+        int32_t b = met.nodesB[m.b].userData;
+        StageFor(staged, a, b, met.treeB);
+        StageFor(staged, b, a, met.treeA);
     }
 }
 
-// Walks seeds until none is left. A host may hand out the range in a few
-// large pieces, and the seeds weigh unlike each other, so each thread claims
-// the next one whatever its own range is.
-static void WalkSeeds(int32_t begin, int32_t end, void* context)
+// Walks parts until none is left. A host may hand out a range in a few large
+// pieces, and the parts weigh unlike each other, so each thread claims the
+// next one whatever its own range is.
+static void WalkParts(int32_t begin, int32_t end, void* context)
 {
     (void)begin;
     (void)end;
-    const TreeWalk* walk = (const TreeWalk*)context;
+    PairWalk* walk = (PairWalk*)context;
     Staging staged;
     staged.walk = walk;
     staged.count = 0;
     staged.full = false;
-    int32_t i = m2ClaimSlots(walk->nextSeed, 1, walk->seedCount);
+    int32_t i = m2ClaimSlots(&walk->nextPart, 1, walk->partCount);
     while (i >= 0)
     {
-        WalkPair(&walk->trees[walk->seeds[i].trees], &staged, walk->seeds[i].pair);
-        i = m2ClaimSlots(walk->nextSeed, 1, walk->seedCount);
+        WalkPart(&staged, &walk->parts[i]);
+        i = m2ClaimSlots(&walk->nextPart, 1, walk->partCount);
     }
     Flush(&staged);
-}
-
-// Parts the walk under the first count seeds of the queue: from there down,
-// breadth first, to at most M2_WALK_SEEDS. Returns how many, which it leaves
-// in the queue from first on.
-static int32_t PartSeeds(const TreeWalk* walk, Seed queue[M2_SEED_QUEUE], int32_t count,
-                         int32_t* first)
-{
-    int32_t at = 0;
-    // Each round takes one out and puts at most four in.
-    while (at < count && count + 4 <= M2_SEED_QUEUE && count - at + 3 <= M2_WALK_SEEDS)
-    {
-        Seed seed = queue[at];
-        const WalkedTrees* trees = &walk->trees[seed.trees];
-        if (IsLeafPair(trees, seed.pair))
-        {
-            break;
-        }
-        at += 1;
-        NodePair under[4];
-        int32_t found = Expand(trees, seed.pair, under);
-        for (int32_t i = 0; i < found; ++i)
-        {
-            queue[count] = (Seed){seed.trees, under[i]};
-            count += 1;
-        }
-    }
-    *first = at;
-    return count - at;
 }
 
 // Marks each moved shape's leaf and the nodes above it.
@@ -443,13 +401,12 @@ static void MarkMoved(m2World* world)
             continue;
         }
         int32_t tree = m2ShapeTreeIndex(world, shape);
-        const m2TreeNode* nodes = world->broadphase.treeNodes[tree];
         uint8_t* marks = world->broadphase.movedNodes[tree];
         int32_t node = world->broadphase.proxyIds[shape];
         while (node != M2_NULL_NODE && marks[node] == 0)
         {
             marks[node] = 1;
-            node = nodes[node].parent;
+            node = world->broadphase.treeNodes[tree][node].parent;
         }
     }
 }
@@ -460,64 +417,96 @@ static void ClearMarks(m2World* world)
 {
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
-        int32_t root = world->broadphase.trees[t].root;
-        if (root != M2_NULL_NODE && world->broadphase.movedNodes[t][root] != 0)
+        const m2DynamicTree* tree = &world->broadphase.trees[t];
+        if (tree->root != M2_NULL_NODE && world->broadphase.movedNodes[t][tree->root] != 0)
         {
-            memset(world->broadphase.movedNodes[t], 0, (size_t)world->broadphase.treeNodeCapacity);
+            memset(world->broadphase.movedNodes[t], 0, (size_t)tree->nodesUsed);
         }
     }
 }
 
-// Fills in the pairs of trees and a seed for each two roots that can hold a
-// candidate. Returns how many seeds.
-static int32_t SeedRoots(TreeWalk* walk, Seed queue[M2_SEED_QUEUE])
+// The walk's first parts: each tree with itself, but for the static one,
+// whose shapes never look for each other, and with each other tree.
+static void MeetRoots(PairWalk* walk)
 {
-    const m2Broadphase* broadphase = &walk->world->broadphase;
-    int32_t count = 0;
-    int32_t at = 0;
+    const m2DynamicTree* trees = walk->world->broadphase.trees;
     for (int32_t a = 0; a < M2_TREE_COUNT; ++a)
     {
         for (int32_t b = a; b < M2_TREE_COUNT; ++b)
         {
-            WalkedTrees* trees = &walk->trees[at];
-            *trees = (WalkedTrees){a,
-                                   b,
-                                   broadphase->treeNodes[a],
-                                   broadphase->treeNodes[b],
-                                   broadphase->movedNodes[a],
-                                   broadphase->movedNodes[b]};
-            NodePair roots = {broadphase->trees[a].root, broadphase->trees[b].root};
-            bool still = a == b && a == (int32_t)m2_staticBody; // no static shape looks for another
-            if (!still && roots.a != M2_NULL_NODE && roots.b != M2_NULL_NODE)
+            bool still = a == b && a == (int32_t)m2_staticBody;
+            if (still || trees[a].root == M2_NULL_NODE || trees[b].root == M2_NULL_NODE)
             {
-                queue[count] = (Seed){at, roots};
-                count += IsWorthwhile(trees, roots.a, roots.b);
+                continue;
             }
-            at += 1;
+            TreesMet met = MeetTrees(walk->world, a, b);
+            Part* part = &walk->parts[walk->partCount];
+            part->treeA = a;
+            part->treeB = b;
+            walk->partCount += a == b ? PlaceWithin(&met, trees[a].root, &part->meeting)
+                                      : Place(&met, trees[a].root, trees[b].root, &part->meeting);
         }
     }
-    return count;
 }
 
-static void WalkTrees(m2World* world, volatile long* cursor)
+// Opens the part with the most levels under it again and again, the lower
+// one of equals, so that no thread is left with most of the work: two leaves
+// or a small tree stay whole while a large one is opened further.
+static void SplitParts(PairWalk* walk)
 {
-    Seed queue[M2_SEED_QUEUE];
-    TreeWalk walk;
+    int32_t levels[M2_WALK_PARTS];
+    for (int32_t i = 0; i < walk->partCount; ++i)
+    {
+        TreesMet met = MeetTrees(walk->world, walk->parts[i].treeA, walk->parts[i].treeB);
+        levels[i] = LevelsUnder(&met, walk->parts[i].meeting);
+    }
+    for (int32_t round = 0; round < M2_PART_ROUNDS && walk->partCount > 0 &&
+                            walk->partCount + M2_OPENED_COUNT - 1 <= M2_WALK_PARTS;
+         ++round)
+    {
+        int32_t at = 0;
+        for (int32_t i = 1; i < walk->partCount; ++i)
+        {
+            at = levels[i] > levels[at] ? i : at;
+        }
+        if (levels[at] == 0)
+        {
+            return;
+        }
+        Part part = walk->parts[at];
+        TreesMet met = MeetTrees(walk->world, part.treeA, part.treeB);
+        Meeting opened[M2_OPENED_COUNT] = {0};
+        int32_t count = Open(&met, part.meeting, opened);
+        walk->partCount -= 1;
+        walk->parts[at] = walk->parts[walk->partCount];
+        levels[at] = levels[walk->partCount];
+        for (int32_t i = 0; i < count; ++i)
+        {
+            walk->parts[walk->partCount] = (Part){part.treeA, part.treeB, opened[i]};
+            levels[walk->partCount] = LevelsUnder(&met, opened[i]);
+            walk->partCount += 1;
+        }
+    }
+}
+
+// Returns how many candidates it found, or more than the table holds when
+// they do not fit.
+static long WalkTrees(m2World* world)
+{
+    PairWalk walk;
     walk.world = world;
-    walk.cursor = cursor;
-    walk.seeds = queue;
-    volatile long nextSeed = 0;
-    walk.nextSeed = &nextSeed;
-    walk.seedCount = SeedRoots(&walk, queue);
+    walk.partCount = 0;
+    walk.nextPart = 0;
+    walk.found = 0;
+    MeetRoots(&walk);
     if (world->broadphase.movedCount < M2_PARALLEL_MOVERS || world->enqueueTask == NULL)
     {
-        WalkSeeds(0, walk.seedCount, &walk);
-        return;
+        WalkParts(0, walk.partCount, &walk);
+        return walk.found;
     }
-    int32_t first = 0;
-    walk.seedCount = PartSeeds(&walk, queue, walk.seedCount, &first);
-    walk.seeds = queue + first;
-    m2RunParallel(world, WalkSeeds, &walk, walk.seedCount, 1);
+    SplitParts(&walk);
+    m2RunParallel(world, WalkParts, &walk, walk.partCount, 1);
+    return walk.found;
 }
 
 #ifndef NDEBUG
@@ -542,16 +531,15 @@ M2_NODISCARD static bool LikeSearch(const m2World* world, int32_t count)
 
 int32_t m2CollectCandidates(m2World* world, int64_t* dropped)
 {
-    volatile long cursor = 0;
     MarkMoved(world);
-    WalkTrees(world, &cursor);
+    long found = WalkTrees(world);
     ClearMarks(world);
-    if (cursor > (long)world->contacts.pairCapacity)
+    if (found > (long)world->contacts.pairCapacity)
     {
         return SearchEach(world, world->contacts.pairScratch, dropped);
     }
 #ifndef NDEBUG
-    M2_ASSERT(LikeSearch(world, (int32_t)cursor));
+    M2_ASSERT(LikeSearch(world, (int32_t)found));
 #endif
-    return (int32_t)cursor;
+    return (int32_t)found;
 }
