@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // Ray casts against one shape in its body frame. The ray is p1 + t d for
 // t in [0, maxFraction]; a hit reports the first t, the surface point

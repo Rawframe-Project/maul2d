@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // The mouse joint: pulls one point of body B toward a target with a
 // soft spring and a force budget.

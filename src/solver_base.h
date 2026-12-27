@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023 Erin Catto (Box2D)
 //
 // Types, tuning constants and small helpers every solver module shares:
 // soft rows, the speed bound and the graph color count.

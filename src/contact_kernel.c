@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2026 Erin Catto (Box2D)
 //
 // The contact kernel. Each stage gathers the velocities of a block's
 // bodies into lane vectors, works through the contact rows of every lane

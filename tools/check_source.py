@@ -51,6 +51,8 @@ MARKERS = re.compile(
     r"|\bregistry [A-Z]\d|\b[Pp]hase \d\b|\b[Rr]ound \d+\b"
     r"|\bintegration audit|\baudit [A-Z]\d|\bred[- ]team|\blesson\b|\bledger\b"
 )
+# Someone's copyright line keeps its years as they wrote them, 2006-2016.
+COPYRIGHT = re.compile(r"//\s*Copyright (\([cC]\) )?\d{4}")
 TODO = re.compile(r"\b(TODO|FIXME|XXX)\b")
 
 FAMILY_BANS = {
@@ -245,7 +247,7 @@ def check_c_file(path, rel, in_src, bans, findings):
             findings.append(f"{rel}:{number}: use // comments, not /* */")
         comment = comment_text(line)
         if comment is not None:
-            if MARKERS.search(comment):
+            if MARKERS.search(comment) and not COPYRIGHT.match(comment):
                 findings.append(f"{rel}:{number}: development-history marker: {line.strip()}")
             if TODO.search(comment):
                 findings.append(f"{rel}:{number}: TODO or FIXME; open an issue instead")

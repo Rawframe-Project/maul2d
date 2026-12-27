@@ -1,7 +1,8 @@
 Box2D, https://github.com/erincatto/box2d
 The LICENSE of its version 3 follows. That of version 2.4 is the same text with
 the line "Copyright (c) 2019 Erin Catto".
-The source files of version 3 say "2023 Erin Catto" or "2026 Erin Catto".
+The source files of version 3.2.0 say "2023 Erin Catto" or "2026 Erin Catto",
+and each file here that follows one says the same.
 
 Two of them name more than that:
 - solver.h: "The solver threading model is inspired by

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
-// Copyright (c) 2022 Erin Catto (Box2D)
+// Copyright (c) 2023, 2026 Erin Catto (Box2D)
 //
 // Contact constraints: one per touching manifold that can move, selected
 // fresh every step, colored, laid out in lane blocks, then prepared block
