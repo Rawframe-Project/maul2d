@@ -206,20 +206,32 @@ static void ApplyChainLaws(m2Manifold* manifold, const m2ChainSegment* chain)
 static m2Manifold ComputeManifoldRaw(const m2ShapeGeometry* ga, const m2ShapeGeometry* gb,
                                      m2RelativePose pose);
 
-m2Manifold m2ComputeManifold(const m2ShapeGeometry* ga, const m2ShapeGeometry* gb,
+static m2Manifold TestShapes(const m2ShapeGeometry* ga, const m2ShapeGeometry* gb,
                              m2RelativePose pose)
 {
     if (gb->type == m2_chainSegmentShape && ga->type != m2_chainSegmentShape)
     {
         // Canonical: the chain plays shape A so its laws apply in its
         // own frame; the manifold flips back on the way out.
-        m2Manifold m = m2ComputeManifold(gb, ga, InvertPose(pose));
+        m2Manifold m = TestShapes(gb, ga, InvertPose(pose));
         return FlipManifold(m, pose);
     }
     m2Manifold m = ComputeManifoldRaw(ga, gb, pose);
     if (ga->type == m2_chainSegmentShape)
     {
         ApplyChainLaws(&m, &ga->chainSegment);
+    }
+    return m;
+}
+
+m2Manifold m2ComputeManifold(const m2ShapeGeometry* ga, const m2ShapeGeometry* gb,
+                             m2RelativePose pose)
+{
+    m2Manifold m = TestShapes(ga, gb, pose);
+    if (m.pointCount == 0)
+    {
+        // No point, no normal: a pair that does not touch leaves nothing.
+        memset(&m, 0, sizeof(m));
     }
     return m;
 }
@@ -375,6 +387,22 @@ static void InheritImpulses(m2Manifold* fresh, const m2Manifold* previous)
     }
 }
 
+#ifndef NDEBUG
+// Whether two shapes' contact test finds no point, and each
+// one's reach box lies around it.
+M2_NODISCARD static bool TestFindsNothing(const m2World* world, int32_t shapeA, int32_t shapeB)
+{
+    m2Transform xfA = world->bodies.transforms[world->shapes.shapeBody[shapeA]];
+    m2Transform xfB = world->bodies.transforms[world->shapes.shapeBody[shapeB]];
+    const m2ShapeGeometry* a = &world->shapes.shapeGeometry[shapeA];
+    const m2ShapeGeometry* b = &world->shapes.shapeGeometry[shapeB];
+    m2Manifold found = m2ComputeManifold(a, b, m2MakeRelativePose(xfA, xfB));
+    return found.pointCount == 0 &&
+           m2Aabb_Contains(world->broadphase.reachBoxes[shapeA], m2ComputeShapeAabb(a, xfA)) &&
+           m2Aabb_Contains(world->broadphase.reachBoxes[shapeB], m2ComputeShapeAabb(b, xfB));
+}
+#endif
+
 // Pair i's contact, from the last step's in place `old`, -1 for a new pair.
 static void UpdateContact(m2World* world, int32_t i, int32_t old)
 {
@@ -384,7 +412,8 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     m2Manifold* manifold = &world->contacts.manifolds[i];
     m2KeptContact* kept = &world->contacts.keptContacts[i];
     m2Keeping keeping = m2_keepNothing;
-    if (old >= 0 && m2IsKept(&world->contacts.keptScratch[old]))
+    bool wasKept = old >= 0 && m2IsKept(&world->contacts.keptScratch[old]);
+    if (wasKept)
     {
         *manifold = world->contacts.manifoldScratch[old];
         *kept = world->contacts.keptScratch[old];
@@ -394,7 +423,19 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
             return;
         }
     }
-    else if (old >= 0 && ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
+    if (!m2Aabb_Overlaps(world->broadphase.reachBoxes[shapeA],
+                         world->broadphase.reachBoxes[shapeB]))
+    {
+        // Too far apart to touch, which the contact test would find too. A
+        // kept contact measures by itself and has had its say.
+#ifndef NDEBUG
+        M2_ASSERT(TestFindsNothing(world, shapeA, shapeB));
+#endif
+        memset(manifold, 0, sizeof(*manifold));
+        memset(kept, 0, sizeof(*kept));
+        return;
+    }
+    if (old >= 0 && !wasKept && ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
     {
         // Frozen pair: the stored manifold is exactly what
         // m2ComputeManifold would return - skip the arithmetic, keep the

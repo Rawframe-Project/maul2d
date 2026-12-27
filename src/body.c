@@ -598,9 +598,7 @@ static M2_NOINLINE void BodySetTypeWorker(m2World* world, m2BodyId bodyId, m2Bod
         }
         m2TreeRemove(&world->broadphase.trees[oldTree], world->broadphase.treeNodes[oldTree],
                      world->broadphase.proxyIds[shape]);
-        world->broadphase.proxyIds[shape] =
-            m2TreeInsert(&world->broadphase.trees[type], world->broadphase.treeNodes[type],
-                         m2Fatten(m2ShapeTightAabb(world, shape)), shape);
+        m2InsertProxy(world, shape);
         M2_ASSERT(world->broadphase.proxyIds[shape] != M2_NULL_NODE);
         m2PushMoved(world, shape);
     }
@@ -754,12 +752,9 @@ static void EnableBody(m2World* world, m2BodyId bodyId, int32_t index)
 {
     m2JournalRecord(world, m2_opEnableBody, &bodyId, (int32_t)sizeof(bodyId));
     world->bodies.disabled[index] = 0;
-    int32_t tree = world->bodies.types[index];
     for (int32_t s = world->bodies.bodyShapeHead[index]; s != -1; s = world->shapes.shapeNext[s])
     {
-        world->broadphase.proxyIds[s] =
-            m2TreeInsert(&world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
-                         m2Fatten(m2ShapeTightAabb(world, s)), s);
+        m2InsertProxy(world, s);
         M2_ASSERT(world->broadphase.proxyIds[s] != M2_NULL_NODE); // the pool never fills
         m2PushMoved(world, s);
     }

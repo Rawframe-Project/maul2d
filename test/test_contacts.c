@@ -974,8 +974,123 @@ static void TestCapsulesMeetEndToEnd(void)
     }
 }
 
+// Two boxes a gap apart, each far from its body's origin: whether they touch
+// in the next step. An assertion build also holds that a pair the step takes
+// for too far apart has no contact.
+static bool TouchesAcross(double gap, float offset, float angle)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Rot turn = m2MakeRot(angle);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        // The boxes face each other across the line through (offset, 0).
+        double side = i == 0 ? -0.5 - 0.5 * gap : 0.5 + 0.5 * gap;
+        m2BodyDef bodyDef = m2DefaultBodyDef();
+        bodyDef.type = i == 0 ? m2_staticBody : m2_dynamicBody;
+        bodyDef.position = (m2Pos2){-(double)turn.s * side, (double)turn.c * side};
+        // The second body is turned further than its box shows, so that the
+        // contact test has to turn the box back over the whole offset.
+        m2Rot more = m2MakeRot(i == 0 ? 0.0f : 0.7f);
+        bodyDef.rotation = m2MakeRot(i == 0 ? angle : angle + 0.7f);
+        m2Vec2 corners[4] = {{offset - 0.5f, -0.5f},
+                             {offset + 0.5f, -0.5f},
+                             {offset + 0.5f, 0.5f},
+                             {offset - 0.5f, 0.5f}};
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            m2Vec2 v = corners[k];
+            corners[k] = (m2Vec2){more.c * v.x + more.s * v.y, -more.s * v.x + more.c * v.y};
+        }
+        m2Polygon box;
+        CHECK(m2MakePolygon(corners, 4, 0.0f, &box) == m2_success, "a box far from its origin");
+        NewPolygonShape(world, NewBody(world, &bodyDef), &shapeDef, &box);
+    }
+    Step(world, 1.0f / 60.0f, 4);
+    bool touching = m2World_GetCounters(world).touchingCount == 1;
+    m2DestroyWorld(world);
+    return touching;
+}
+
+// Two boxes side by side 2^49 m from the world's origin, where doubles lie
+// 12.5 cm apart: they touch by where their bodies are, though the bounds of
+// their boxes round to places that far apart.
+static void TestTouchFarOut(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.5624f, 0.5624f);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2BodyDef bodyDef = m2DefaultBodyDef();
+        bodyDef.type = i == 0 ? m2_staticBody : m2_dynamicBody;
+        bodyDef.position = (m2Pos2){562949953421312.0 + 1.125 * (double)i, 0.0};
+        NewPolygonShape(world, NewBody(world, &bodyDef), &shapeDef, &box);
+    }
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetCounters(world).touchingCount == 1, "a gap of 0.2 mm far out touches");
+    m2DestroyWorld(world);
+}
+
+// A kept contact measures its gap along the normal of its last full test:
+// two boxes that turn by 0.9 degrees together and slide 4.5 mm come to a gap
+// of 20.02 mm, which it takes for 19.95. It goes on, whatever their boxes say.
+static void TestKeptContactGoesByItsOwnMeasure(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    def.enableSleep = false;
+    m2World* world = NewWorld(&def);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    shapeDef.friction = 0.0f;
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    const float turn = 0.0157f;
+    m2Rot q = m2MakeRot(turn);
+    m2Pos2 from = {-(double)q.s * 1.01998, (double)q.c * 1.01998};
+    m2Pos2 to = {0.0045, 1.02002};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2BodyDef bodyDef = m2DefaultBodyDef();
+        bodyDef.type = m2_dynamicBody;
+        bodyDef.rotation = q;
+        bodyDef.angularVelocity = -60.0f * turn;
+        if (i == 1)
+        {
+            bodyDef.position = from;
+            bodyDef.linearVelocity =
+                (m2Vec2){(float)(60.0 * (to.x - from.x)), (float)(60.0 * (to.y - from.y))};
+        }
+        NewPolygonShape(world, NewBody(world, &bodyDef), &shapeDef, &box);
+    }
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetCounters(world).touchingCount == 1, "a gap of 19.98 mm touches");
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(m2World_GetCounters(world).touchingCount == 1, "and the kept contact goes on");
+    m2DestroyWorld(world);
+}
+
+static void TestTouchAtTheEdgeOfReach(void)
+{
+    CHECK(TouchesAcross(0.0199, 0.0f, 0.0f), "a gap within the speculative distance touches");
+    CHECK(TouchesAcross(0.02 + 1e-9, 0.0f, 0.0f), "as does one that rounds to it");
+    CHECK(!TouchesAcross(0.0201, 0.0f, 0.0f), "and a wider one does not");
+    for (int32_t i = 0; i < 400; ++i)
+    {
+        float offset = (float)(i % 4) * 30000.0f; // near the limit of a shape's place
+        int32_t gap = i / 4;
+        (void)TouchesAcross(0.015 + 0.0003 * (double)gap, offset, 0.37f * (float)i);
+    }
+}
+
 int main(void)
 {
+    TestTouchAtTheEdgeOfReach();
+    TestTouchFarOut();
+    TestKeptContactGoesByItsOwnMeasure();
     TestCapsulesMeetEndToEnd();
     TestBallOnACapsulesLine();
     TestCollisionFilters();
