@@ -269,3 +269,37 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
         PreparePoint(&from, &shared, k, &block->points[k]);
     }
 }
+
+void m2RefreshContactLanes(const m2World* world, const int32_t* order, m2ContactBlock* block)
+{
+    Vec n = {m2F8Load(block->normalX), m2F8Load(block->normalY)};
+    const m2Manifold* manifolds[M2_LANES];
+    for (int32_t lane = 0; lane < M2_LANES; ++lane)
+    {
+        // The lanes past the last constraint read the first again.
+        int32_t pair = order[lane < block->lanes ? lane : 0];
+        block->pairIndex[lane] = pair;
+        manifolds[lane] = &world->contacts.manifolds[pair];
+    }
+    for (int32_t k = 0; k < block->pointCount; ++k)
+    {
+        m2LanePoint* point = &block->points[k];
+        const float* rows[M2_LANES];
+        for (int32_t lane = 0; lane < M2_LANES; ++lane)
+        {
+            rows[lane] = &manifolds[lane]->points[k].anchorB.y;
+        }
+        m2f8 impulses[4];
+        m2F8LoadRows4(rows, impulses);
+        Vec apart = {m2F8Sub(m2F8Load(point->armBX), m2F8Load(point->armAX)),
+                     m2F8Sub(m2F8Load(point->armBY), m2F8Load(point->armAY))};
+        m2F8Store(point->gap, m2F8Sub(impulses[1], Dot(apart, n)));
+        m2F8Store(point->normalImpulse, impulses[2]);
+        m2F8Store(point->tangentImpulse, impulses[3]);
+    }
+    for (int32_t lane = 0; block->rolls && lane < block->lanes; ++lane)
+    {
+        bool rolls = block->rollingResistance[lane] > 0.0f;
+        block->rollingImpulse[lane] = rolls ? manifolds[lane]->rollingImpulse : 0.0f;
+    }
+}

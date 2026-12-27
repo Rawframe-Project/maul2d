@@ -27,6 +27,7 @@
 
 #include <stdckdint.h>
 #include <stdint.h>
+#include <string.h>
 
 size_t m2ConstraintScratchBytes(int32_t pairCapacity, int32_t jointCapacity)
 {
@@ -41,14 +42,36 @@ size_t m2ConstraintScratchBytes(int32_t pairCapacity, int32_t jointCapacity)
     return over ? SIZE_MAX : bytes;
 }
 
+// The pairs a block's lanes were prepared from, by key; 0 past the last lane.
+// No pair has the key 0, since its shapes differ.
+typedef struct BlockPairs
+{
+    uint64_t keys[M2_LANES];
+} BlockPairs;
+
+_Static_assert(sizeof(m2ContactBlock) % sizeof(uint64_t) == 0,
+               "the pairs after the blocks must be aligned");
+
+// Full blocks, plus one partial block per color and point count.
+static size_t BlockCapacity(int32_t pairCapacity)
+{
+    return (size_t)(pairCapacity / M2_LANES) + (size_t)(2 * M2_GRAPH_COLORS);
+}
+
+static BlockPairs* PairsOfBlocks(const m2World* world)
+{
+    m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
+    void* pairs = blocks + BlockCapacity(world->contacts.pairCapacity);
+    return (BlockPairs*)pairs;
+}
+
 size_t m2ContactBlockScratchBytes(int32_t pairCapacity)
 {
-    // Full blocks, plus one partial block per color and point count.
     // Saturates instead of wrapping on 32-bit targets, so the world's
     // checked allocation refuses it.
-    size_t blocks = (size_t)(pairCapacity / M2_LANES) + (size_t)(2 * M2_GRAPH_COLORS);
     size_t bytes = 0;
-    return ckd_mul(&bytes, blocks, sizeof(m2ContactBlock)) ? SIZE_MAX : bytes;
+    size_t each = sizeof(m2ContactBlock) + sizeof(BlockPairs);
+    return ckd_mul(&bytes, BlockCapacity(pairCapacity), each) ? SIZE_MAX : bytes;
 }
 
 M2_NODISCARD static bool IsDynamic(const m2World* world, int32_t body)
@@ -150,22 +173,77 @@ void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h)
         blockCount = AddBlocks(world, twos, end - twos, 1, blockCount);
     }
     plan->blockStart[M2_GRAPH_COLORS] = blockCount;
+    plan->reusable = world->solver.preparedStep == h ? world->solver.preparedBlocks : 0;
+    world->solver.preparedBlocks = blockCount;
+    world->solver.preparedStep = h;
 }
+
+// Notes the pairs of a block's lanes, and returns whether all of them were
+// there at the last step and their contacts went on whole since.
+M2_NODISCARD static bool SamePairs(const m2World* world, const m2ContactBlock* block,
+                                   BlockPairs* made)
+{
+    const int32_t* order = world->solver.colorOrder + block->first;
+    bool same = true;
+    for (int32_t lane = 0; lane < M2_LANES; ++lane)
+    {
+        uint64_t key = lane < block->lanes ? world->contacts.pairKeys[order[lane]] : 0;
+        bool whole = lane >= block->lanes || world->contacts.unchangedPairs[order[lane]] != 0;
+        same = same && whole && made->keys[lane] == key;
+        made->keys[lane] = key;
+    }
+    return same;
+}
+
+static void PrepareBlock(const m2World* world, const m2ContactPlan* plan, m2ContactBlock* block)
+{
+    m2PrepareContactLanes(world, plan->constraints, plan->soft,
+                          world->solver.colorOrder + block->first, block->lanes, block->pointCount,
+                          block);
+    for (int32_t lane = block->lanes; lane < M2_LANES; ++lane)
+    {
+        m2PadContactLane(world, block, lane, world->bodies.bodyCapacity);
+    }
+    m2MarkContactBlock(block);
+}
+
+#ifndef NDEBUG
+// Whether a block brought up to this step is the one prepared anew, but for
+// the approach speeds, which only a block that bounces reads.
+M2_NODISCARD static bool LikePrepared(const m2World* world, const m2ContactPlan* plan,
+                                      const m2ContactBlock* block)
+{
+    m2ContactBlock anew = *block;
+    PrepareBlock(world, plan, &anew);
+    for (int32_t k = 0; k < block->pointCount; ++k)
+    {
+        memcpy(anew.points[k].approach, block->points[k].approach, sizeof(anew.points[k].approach));
+    }
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bit-exact compare
+    return memcmp(&anew, block, sizeof(anew)) == 0;
+}
+#endif
 
 void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end)
 {
     m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
+    BlockPairs* made = PairsOfBlocks(world);
     for (int32_t b = begin; b < end; ++b)
     {
         m2ContactBlock* block = blocks + b;
-        m2PrepareContactLanes(world, plan->constraints, plan->soft,
-                              world->solver.colorOrder + block->first, block->lanes,
-                              block->pointCount, block);
+        if (!SamePairs(world, block, made + b) || b >= plan->reusable || block->bounces)
+        {
+            PrepareBlock(world, plan, block);
+            continue;
+        }
+        m2RefreshContactLanes(world, world->solver.colorOrder + block->first, block);
         for (int32_t lane = block->lanes; lane < M2_LANES; ++lane)
         {
             m2PadContactLane(world, block, lane, world->bodies.bodyCapacity);
         }
-        m2MarkContactBlock(block);
+#ifndef NDEBUG
+        M2_ASSERT(LikePrepared(world, plan, block));
+#endif
     }
 }
 

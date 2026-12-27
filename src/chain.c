@@ -342,6 +342,7 @@ static void ChainMaterialInternal(m2World* world, m2ChainId chainId, int32_t cha
         world->chains.chainRestitution[chainIndex] = value;
     }
     int32_t body = world->chains.chainBody[chainIndex];
+    m2MarkContactsChanged(world, body);
     for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
     {
         if (world->shapes.shapeChain[s] != chainIndex)

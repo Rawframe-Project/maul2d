@@ -21,6 +21,7 @@ typedef struct m2ContactPlan
     int32_t colorStart[M2_GRAPH_COLORS + 2]; // the last range is the overflow
     int32_t blockStart[M2_GRAPH_COLORS + 1];
     m2Softness soft[2]; // between dynamic bodies, and against an anchored one
+    int32_t reusable;   // the first blocks, which the last step prepared
     float invH;
     bool reversed; // points in reverse order this substep
 } m2ContactPlan;
@@ -34,7 +35,9 @@ void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t 
 // colored ones in blocks; the blocks are filled by m2PrepareContactBlocks.
 void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h);
 
-// Prepares the constraints of blocks [begin, end) and packs them.
+// Prepares the constraints of blocks [begin, end) and packs them. A block
+// whose contacts all went on whole from the last step is only brought up
+// to this one.
 void m2PrepareContactBlocks(m2World* world, const m2ContactPlan* plan, int32_t begin, int32_t end);
 
 // Prepares the overflow's constraints [begin, end), counted from its start.

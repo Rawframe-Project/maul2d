@@ -19,4 +19,10 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
                            const m2Softness soft[2], const int32_t* order, int32_t count,
                            int32_t pointCount, m2ContactBlock* block);
 
+// Brings a block up to this step whose lanes held the same pairs, order, at
+// the last one, when every one of their contacts went on whole
+// (contacts.unchangedPairs) and none bounces: only the gaps and the impulses
+// follow, which gives the bits m2PrepareContactLanes would.
+void m2RefreshContactLanes(const m2World* world, const int32_t* order, m2ContactBlock* block);
+
 #endif // MAUL2D_SRC_CONTACT_PREPARE_H
