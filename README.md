@@ -76,6 +76,17 @@ target_link_libraries(game PRIVATE maul2d::maul2d)
 
 Then build [your first world](docs/user/getting-started.md#a-first-world), or copy one of the [recipes](docs/user/recipes.md).
 
+## How fast is it?
+
+<img src="docs/media/benchmark.svg" width="100%" alt="Maul2D against Box2D 3.2.0, 1 thread: pyramid of 5,050 boxes 1.53 to 1.04 ms, net of 7,080 joints 0.88 to 0.9 ms, 1,000 bullets 0.34 to 0.24 ms, 2,400 falling bodies 0.7 to 0.41 ms. Maul2D against Box2D 3.2.0, 4 threads: pyramid of 5,050 boxes 0.55 to 0.35 ms, net of 7,080 joints 0.43 to 0.31 ms, 1,000 bullets 0.2 to 0.17 ms, 2,400 falling bodies 0.34 to 0.22 ms.">
+
+Each heading is one match. The bar runs to the side of the winner, orange for Maul2D and grey for the rival, and the two times stand on the right. The bars are on a logarithmic scale: read the factors, not the lengths. Both engines step the same scenes on the same threads.
+
+- **Behind:** Box2D 3.2.0 is ahead in seven of the eight, by 1.15 to 1.72 times. It keeps the order in which it solves its contacts while they touch; Maul2D works that out again in every step, which is the largest gap in the pyramid.
+- **Even:** the net of joints on one thread, where Maul2D needs 0.60 times the instructions.
+
+Against Box2D 3.1.1 Maul2D is faster in seven of the same eight. The times are the best of 24 runs, on Linux under WSL 2. The [performance page](docs/internals/performance.md) has the method, the instruction counts, both versions of Box2D and the open targets.
+
 ## Maul2D or Box2D?
 
 [Box2D](https://github.com/erincatto/box2d) is excellent. Maul2D's solver follows its v3 design, and the [performance page](docs/internals/performance.md) times Maul2D against Box2D on the same scenes and lists the targets not met yet.
