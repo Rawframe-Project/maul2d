@@ -642,8 +642,7 @@ static void TestRefusedReplayKeepsCounters(void)
     CHECK(m2World_ReplayJournal(target, tape, size - 3) == m2_errorFormat,
           "a tape cut short in its last record is refused");
     m2Counters after = m2World_GetCounters(target);
-    CHECK(memcmp(&before, &after, sizeof(m2Counters)) == 0,
-          "every count is as it was before the call");
+    CHECK(SameCounters(&before, &after), "every count is as it was before the call");
 
     m2DestroyWorld(target);
     free(tape);

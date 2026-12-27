@@ -311,4 +311,20 @@ static inline bool ReplayJournal(m2World* world, const void* data, int64_t size)
     return m2World_ReplayJournal(world, data, size) == m2_success;
 }
 
+// Whether two reports are alike in every count. Their bytes can differ: a
+// copy leaves the struct's padding as it finds it.
+M2_NODISCARD static inline bool SameCounters(const m2Counters* a, const m2Counters* b)
+{
+    return a->bodyCount == b->bodyCount && a->awakeCount == b->awakeCount &&
+           a->shapeCount == b->shapeCount && a->jointCount == b->jointCount &&
+           a->contactCount == b->contactCount && a->touchingCount == b->touchingCount &&
+           a->constraintCount == b->constraintCount && a->colorCount == b->colorCount &&
+           a->overflowCount == b->overflowCount && a->stepCount == b->stepCount &&
+           a->pairsDropped == b->pairsDropped &&
+           a->particlePairsDropped == b->particlePairsDropped &&
+           a->particleBodyContactsDropped == b->particleBodyContactsDropped &&
+           a->particleCreatesRefused == b->particleCreatesRefused &&
+           a->misuseCount == b->misuseCount;
+}
+
 #endif // MAUL2D_TEST_HELPERS_H

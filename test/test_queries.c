@@ -1455,7 +1455,8 @@ static void TestBadListCapacities(void)
 
     ListArrays a;
     memset(&a, 0x5A, sizeof(a));
-    ListArrays untouched = a;
+    ListArrays untouched;
+    memcpy(&untouched, &a, sizeof(a)); // an assignment may leave the padding out
     CHECK(ReadLists(world, scene.body, scene.chain, scene.sensor, above, &a, -1) == 0,
           "a capacity of -1 is refused");
     CHECK(m2World_GetCounters(world).misuseCount == misuse + 38, "each counting one misuse");
