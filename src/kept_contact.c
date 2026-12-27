@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Which contacts are kept over steps, and when a kept one is tested again.
+//
+// Follows the contact recycling in Box2D v3.2's physics_world.c, whose
+// comment asks to be cited.
+// Theirs: keeping a contact while the shapes have moved and turned little
+// against each other, by one sum of both, and its separation brought up
+// along the old normal.
+// Ours: the distance, the turns, what is kept past one degree, and which
+// contacts are never kept.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "kept_contact.h"
 

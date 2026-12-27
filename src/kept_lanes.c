@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Kept contacts in lanes: the arithmetic of m2ContactGoesOn in its order,
 // none of it fused, for contacts far within its limits.
+//
+// Follows the contact recycling in Box2D v3.2's physics_world.c, as
+// kept_contact.c does.
+// Theirs: the measure of how far the shapes have moved, and the new
+// separation.
+// Ours: the lanes, and the bound that spares the exact measure.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "kept_lanes.h"
 

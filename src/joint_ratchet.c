@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2007 to 2015 Scott Lembcke and Howling Moon Software (Chipmunk2D)
 //
 // The ratchet joint: rotation runs free one way and holds at the
 // engaged tooth the other way.
+//
+// Follows Chipmunk2D's cpRatchetJoint.c.
+// Theirs: how the engaged tooth is chosen.
+// Ours: the angle over many turns, the soft row, the bounds, and the
+// create call.
+// Their license is in LICENSES/MIT-chipmunk2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

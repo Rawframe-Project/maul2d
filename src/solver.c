@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The step: the solver stages in order, and the joint break pass. Like
 // Box2D v3's solver, the step is a list of stages over blocks: preparing
@@ -8,6 +9,12 @@
 // runs the whole solve, and the calling thread publishes each stage in
 // turn; the overflow runs on the calling thread between stages. A block
 // writes only its own items, so the split never changes a bit.
+//
+// Follows Box2D v3's solver.c.
+// Theirs: the order of a step's stages and of a substep's passes.
+// Ours: the stages for choosing and storing, the breaking of joints, the
+// fixed order of everything.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "solver.h"
 

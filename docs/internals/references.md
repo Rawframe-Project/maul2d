@@ -1,8 +1,11 @@
 # References
 
-Published sources behind maul2d's algorithms. Code is written from
-these descriptions, never copied from other implementations (see
-[Outside code and data](maul-conventions.md#outside-code-and-data)).
+Published sources behind maul2d's algorithms. Most of the code is written
+from these descriptions. Parts of some files follow the code of Box2D,
+LiquidFun and Chipmunk2D instead, and
+[where the code comes from](overview.md#where-the-code-comes-from) lists
+them. The public API's shape follows Box2D v3's: many names are Box2D's
+with another prefix.
 
 ## Elementary functions
 

@@ -226,4 +226,8 @@ if(MAUL2D_BUILD_TESTBED)
 endif()
 if(MAUL2D_INSTALL)
     include(cmake/Install.cmake)
+    # The texts whoever passes the library on passes on with it.
+    install(FILES LICENSE LICENSES/MIT-box2d.txt LICENSES/MIT-chipmunk2d.txt
+        LICENSES/Zlib-liquidfun.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${PROJECT_NAME})
 endif()

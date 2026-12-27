@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Joint rows: building, measuring, applying and solving them.
+//
+// Follows Box2D v3's joints.
+// Theirs: how a soft row turns a speed and an error into an impulse, and
+// two rows solved at once.
+// Ours: rows as data, the f64 mass of a point, all three rows of a weld at
+// once, and the bounds.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "joint_row.h"
 

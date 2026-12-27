@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The joint solver's stages. Prepare fills what every joint shares and
 // hands the rest to its kind. Each pass then loads the two bodies,
@@ -9,6 +10,13 @@
 // color's joints share no dynamic body, so they run in any order. A
 // color's plain revolute joints run eight at a time in blocks
 // (joint_kernel.c), to the bits this path would give them.
+//
+// Follows Box2D v3's joint.c and its joints.
+// Theirs: what is worked out of a joint before the substeps, how a pose is
+// brought up to the substep, and the two limits, one after the other.
+// Ours: joints by kind, the choice of plain ones for the lanes, and soft
+// limits.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "joint_solver.h"
 

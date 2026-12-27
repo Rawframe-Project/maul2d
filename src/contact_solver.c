@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Contact constraints: one per touching manifold that can move, selected
 // fresh every step, colored, laid out in lane blocks, then prepared block
 // by block. Every stage runs the one kernel in contact_kernel.c: colored
 // blocks in parallel, and the overflow, whose constraints may share
 // bodies, one constraint at a time through a single-lane block.
+//
+// Follows Box2D v3's contact_solver.c and solver.c.
+// Theirs: twice the stiffness against a body that is not dynamic, and
+// contacts laid out by color for the lanes, with an overflow solved one by
+// one.
+// Ours: choosing the contacts at every step, and blocks by point count.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "contact_solver.h"
 

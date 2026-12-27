@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Preparing contacts for the solver. What a contact needs lies in rows of
 // four floats: its masses, its normal, its points, its bodies' velocities.
 // Eight contacts' rows are read into lanes at once, and the arithmetic then
 // runs on all eight, with the operations of one contact alone in their
 // order, none of them fused.
+//
+// Follows Box2D v3's contact_solver.c.
+// Theirs: what is worked out of a contact before the substeps, and the
+// stiffer row against a body that is not dynamic.
+// Ours: reading it in rows of eight contacts, and the materials.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "contact_prepare.h"
 

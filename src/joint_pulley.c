@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2019 Erin Catto (Box2D)
 //
 // The pulley joint: two ropes over fixed ground anchors sharing one
 // total length, one side geared by a ratio.
+//
+// Follows Box2D 2.4's b2_pulley_joint.cpp.
+// Theirs: the rope row, and a side that goes limp when it is short.
+// Ours: the soft row, the bounds, and the create call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

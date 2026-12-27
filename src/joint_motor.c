@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The motor joint: drives body B toward an offset pose relative to
 // body A within force and torque budgets, hard or as a spring.
+//
+// Follows Box2D v3's motor_joint.c.
+// Theirs: the angle and the point rows, their budgets, and the correction
+// factor.
+// Ours: rows as data that one solver takes, the bounds on every impulse
+// and speed, soft limits, and the create call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

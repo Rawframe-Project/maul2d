@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Contact manifolds between convex shapes, all in body A's frame with B
 // placed by the relative pose. Circles are points with a radius;
@@ -17,6 +18,13 @@
 //
 // Every contact point sits halfway between the two surfaces. Kernels are
 // pure functions of their inputs.
+//
+// Follows Box2D v3's manifold.c.
+// Theirs: the steps of clipping one polygon's edge to the other's face,
+// and the point between two rounded corners.
+// Ours: the search for the face and the edge, the order of the two points,
+// contacts of circles, and shapes that meet end to end.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "core.h"
 #include "geometry.h"

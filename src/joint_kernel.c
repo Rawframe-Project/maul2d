@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The joint kernel. Every lane does the scalar solver's operations in the
 // scalar solver's order (WarmStartRevolute and SolveRevolute, then
 // m2SolvePointPair), so a joint comes out with the same bits in a block
 // and alone. A change to one is a change to both; test_joints compares
 // them. The point pair's mass is in f64 for the reason joint_row.c gives.
+//
+// Follows Box2D v3's revolute_joint.c, as joint_revolute.c does.
+// Theirs: the point rows of a revolute joint.
+// Ours: the lanes, the f64 mass, and the bounds.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "joint_kernel.h"
 

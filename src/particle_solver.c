@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND Zlib
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2013 Google, Inc. (LiquidFun)
 //
 // The particle pass, once per step before the rigid solve. The model is
 // double density relaxation (Clavet, Beaudoin and Poulin, 2005) moved
@@ -30,6 +31,13 @@
 // speed, cohesion a negative one, and nothing moves faster than the
 // critical speed. Bodies take the equal and opposite impulse of every
 // contact push, which is what floats a crate.
+//
+// Altered from LiquidFun's b2ParticleSystem.cpp.
+// Theirs: the elastic triads, the spring nets and the push between powder
+// grains.
+// Ours: the density, pressure and viscosity, the contacts with bodies, and
+// all else here.
+// Their license is in LICENSES/Zlib-liquidfun.txt.
 
 #include "body.h"
 #include "dynamic_tree.h"

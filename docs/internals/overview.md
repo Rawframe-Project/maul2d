@@ -90,3 +90,18 @@ What is kept is state: both bodies' rotations and the two separations at the ful
 ## Assertions
 
 `M2_ASSERT` (`src/core.h`) checks internal invariants only: it traps in builds without `NDEBUG` and compiles out of Release. Caller input is validated and refused with a status in every build. `m2World_Validate` walks the invariants a world can state about itself and returns false at the first broken one; the validate build asserts it after every step.
+
+## Where the code comes from
+
+Parts of these files follow other projects' code, rewritten in our own form. Each file opens with both copyright lines, its source, and what is theirs and what is ours.
+
+| Source and license | Files in `src/` |
+|---|---|
+| Box2D v3, MIT (`LICENSES/MIT-box2d.txt`) | `solver_base.h`, `solver.c`, `contact_solver.c`, `contact_kernel.c` and `contact_prepare.c` (soft rows and the order of a substep), `kept_contact.c` and `kept_lanes.c` (contact recycling), `integrate.c` (the step of a velocity and its caps), `parallel.c` (sharing a stage's blocks), `manifold.c` (clipping), `ray_cast.c` (circles and sharp polygons), `joint_row.h`, `joint_row.c`, `joint_solver.c`, `joint_kernel.c`, `joint_revolute.c`, `joint_prismatic.c`, `joint_wheel.c`, `joint_weld.c`, `joint_distance.c`, `joint_motor.c`, `joint_mouse.c` (a joint's rows and limits) |
+| Box2D 2.4, MIT (the same text) | `joint_pulley.c` (the rope row) |
+| LiquidFun, zlib license (`LICENSES/Zlib-liquidfun.txt`) | `particle_solver.c` (elastic triads, spring nets, powder), `world.c` (the strengths particles start with) |
+| Chipmunk2D, MIT (`LICENSES/MIT-chipmunk2d.txt`) | `joint_ratchet.c` (the choice of a tooth) |
+
+A header that only declares what these files share is not listed. The rest is this library's own code, some of it written from the published methods in [references.md](references.md). The differential harness fetches Box2D when it is built; nothing of it is linked into the library or shipped with it.
+
+Whoever passes the library on, as source or inside a program, passes on `LICENSE` and the three texts with it. `cmake --install` puts all four in `share/licenses/maul2d/`, and the package test checks that they are there. A change that takes code from outside adds the notice and the text in the same pull request.

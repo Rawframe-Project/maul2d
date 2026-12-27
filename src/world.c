@@ -1,8 +1,16 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND Zlib
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2013 Google, Inc. (LiquidFun)
 //
 // The world: creation and destruction, the step, world settings,
 // enumeration; world_validate.c holds the invariant check.
+//
+// The strengths the particles start with are those of LiquidFun's
+// b2ParticleSystem.h.
+// Theirs: damping, viscous, powder, spring and elastic strength in
+// m2DefaultWorldDef.
+// Ours: all else here.
+// Their license is in LICENSES/Zlib-liquidfun.txt.
 
 #include "world.h"
 

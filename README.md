@@ -125,4 +125,10 @@ Bug reports and questions are welcome. Pull requests are accepted for issues a m
 
 ## License
 
-[MIT](LICENSE). The library uses no outside code. The testbed is built on [raylib](https://github.com/raysan5/raylib).
+Maul2D is under the [MIT license](LICENSE). Parts of some source files follow other projects' code, rewritten in our own form, and stay under those projects' licenses too. Each file says at its top what is theirs and what is ours, and the overview [lists them](docs/internals/overview.md#where-the-code-comes-from):
+
+- The contact solver, kept contacts, the joints, the step of a velocity, the sharing of work among threads, the clipping of polygons and some ray tests follow [Box2D](https://github.com/erincatto/box2d), copyright 2019 and 2022 Erin Catto, under the [MIT license](LICENSES/MIT-box2d.txt). The shape of the public API follows Box2D v3's as well.
+- The elastic, spring and powder particles and the strengths particles start with follow [LiquidFun](https://github.com/google/liquidfun), copyright 2013 Google, Inc., under the [zlib license](LICENSES/Zlib-liquidfun.txt).
+- The ratchet joint's choice of a tooth follows [Chipmunk2D](https://github.com/slembcke/Chipmunk2D), copyright 2007-2015 Scott Lembcke and Howling Moon Software, under the [MIT license](LICENSES/MIT-chipmunk2d.txt).
+
+If you pass the library on, as source or inside a program, pass on `LICENSE` and the three texts in [LICENSES/](LICENSES) with it. An installed package has all four in `share/licenses/maul2d/`. The testbed is built on [raylib](https://github.com/raysan5/raylib).
