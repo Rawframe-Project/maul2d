@@ -14,6 +14,7 @@
 #include "maul2d/base.h"
 #include "maul2d/joint.h"
 
+#include <stddef.h>
 #include <string.h>
 
 static int32_t ReadInt32(const uint8_t* bytes)
@@ -52,6 +53,37 @@ M2_NODISCARD static bool CheckBytes(const uint8_t* data, size_t count, uint8_t m
     return true;
 }
 
+// Whether a geometry holds zeros past its shape in the union, as every writer
+// leaves it. What lies past a polygon's count, m2SnapshotCheck compares.
+M2_NODISCARD static bool UnusedIsZero(const m2ShapeGeometry* g)
+{
+    size_t used = sizeof(*g);
+    switch (g->type)
+    {
+    case m2_circleShape:
+        used = offsetof(m2ShapeGeometry, circle) + sizeof(g->circle);
+        break;
+    case m2_capsuleShape:
+        used = offsetof(m2ShapeGeometry, capsule) + sizeof(g->capsule);
+        break;
+    case m2_segmentShape:
+        used = offsetof(m2ShapeGeometry, segment) + sizeof(g->segment);
+        break;
+    case m2_chainSegmentShape:
+        used = offsetof(m2ShapeGeometry, chainSegment) + sizeof(g->chainSegment);
+        break;
+    default:
+        break;
+    }
+    const uint8_t* bytes = (const uint8_t*)g;
+    uint8_t set = 0;
+    for (size_t i = used; i < sizeof(*g); ++i)
+    {
+        set |= bytes[i];
+    }
+    return set == 0;
+}
+
 M2_NODISCARD static bool CheckGeometry(const uint8_t* data, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
@@ -59,7 +91,8 @@ M2_NODISCARD static bool CheckGeometry(const uint8_t* data, size_t count)
         m2ShapeGeometry g;
         memcpy(&g, data + i * sizeof(g), sizeof(g));
         if (!InRange(g.type, m2_circleShape, m2_chainSegmentShape) ||
-            (g.type == m2_polygonShape && !InRange(g.polygon.count, 3, M2_MAX_POLYGON_VERTICES)))
+            (g.type == m2_polygonShape && !InRange(g.polygon.count, 3, M2_MAX_POLYGON_VERTICES)) ||
+            !UnusedIsZero(&g))
         {
             return false;
         }
@@ -154,7 +187,8 @@ M2_NODISCARD static bool CheckTreeNodes(const uint8_t* data, size_t count, int64
         m2TreeNode node;
         memcpy(&node, data + i * sizeof(node), sizeof(node));
         if (!InRange(node.child1, -1, nodes - 1) || !InRange(node.child2, -1, nodes - 1) ||
-            !InRange(node.parent, -1, nodes - 1) || !InRange(node.userData, -1, shapes - 1))
+            !InRange(node.parent, -1, nodes - 1) || !InRange(node.userData, -1, shapes - 1) ||
+            node.pad != 0)
         {
             return false;
         }

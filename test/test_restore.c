@@ -457,6 +457,15 @@ static void TreeBoxShrinks(const Scene* scene, uint8_t* block)
     PutNode(nodes, root, top);
 }
 
+static void TreeNodePadSet(const Scene* scene, uint8_t* block)
+{
+    int32_t root = 0;
+    uint8_t* nodes = DynamicTreeNodes(scene, block, &root);
+    m2TreeNode top = GetNode(nodes, root);
+    top.pad = 1;
+    PutNode(nodes, root, top);
+}
+
 // The free list is dropped: its nodes belong nowhere.
 static void TreeLosesFreeNodes(const Scene* scene, uint8_t* block)
 {
@@ -587,6 +596,26 @@ static void EditGeometry(const Scene* scene, uint8_t* block, m2BodyId owner,
 static void TurnFirstNormal(m2ShapeGeometry* geometry)
 {
     geometry->polygon.normals[0] = (m2Vec2){0.0f, 1.0f};
+}
+
+static void FifthVertex(m2ShapeGeometry* geometry)
+{
+    geometry->polygon.vertices[4].y = 1.0f; // a box has four
+}
+
+static void FifthNormal(m2ShapeGeometry* geometry)
+{
+    geometry->polygon.normals[4].x = -0.0f;
+}
+
+static void VertexPastTheCount(const Scene* scene, uint8_t* block)
+{
+    EditGeometry(scene, block, scene->boxA, FifthVertex);
+}
+
+static void NormalPastTheCount(const Scene* scene, uint8_t* block)
+{
+    EditGeometry(scene, block, scene->boxA, FifthNormal);
 }
 
 static void PolygonNormalLies(const Scene* scene, uint8_t* block)
@@ -2545,6 +2574,9 @@ static void TestHostileStructures(void)
     ExpectRefused(&scene, TreeRootHasAParent, "a tree root that names a parent is refused");
     ExpectRefused(&scene, FreeListLoops, "a free list that loops is refused");
     ExpectRefused(&scene, GroundGeometryBroken, "a broken ground geometry is refused");
+    ExpectRefused(&scene, VertexPastTheCount, "a vertex past a polygon's count is refused");
+    ExpectRefused(&scene, NormalPastTheCount, "a normal past it is refused, be it minus zero");
+    ExpectRefused(&scene, TreeNodePadSet, "a tree node's padding is refused unless zero");
     ExpectRefused(&scene, ShapeTypeMinusOne, "a shape type of -1 is refused");
     ExpectRefused(&scene, ShapeTypeInt32Min, "a shape type of INT32_MIN is refused");
     ExpectRefused(&scene, ParticleFlagUndefined, "a particle flag no m2_*Particle has is refused");
@@ -3694,6 +3726,77 @@ static void TestDropCountsStopAtInt32Max(void)
     CHECK(count == INT32_MAX, "a count past 32 bits stops there too");
 }
 
+// Where a shape's stored geometry lies in a snapshot of its world.
+static int64_t FindGeometry(const m2World* world, const uint8_t* bytes, int64_t size, int32_t shape)
+{
+    m2ShapeGeometry geometry = world->shapes.shapeGeometry[shape];
+    for (int64_t at = 0; at + (int64_t)sizeof(geometry) <= size; ++at)
+    {
+        if (memcmp(bytes + at, &geometry, sizeof(geometry)) == 0)
+        {
+            return at;
+        }
+    }
+    return -1;
+}
+
+// Counts the bytes of a shape's geometry that a restore takes with another
+// value. It must take none past what the shape says, from byte used on.
+static int32_t UnusedBytesTaken(m2World* world, int32_t shape, size_t used)
+{
+    static uint8_t s_bytes[1 << 18];
+    int64_t size = 0;
+    m2Result written = m2World_Snapshot(world, s_bytes, (int64_t)sizeof(s_bytes), &size);
+    int64_t at = written == m2_success ? FindGeometry(world, s_bytes, size, shape) : -1;
+    if (at < 0)
+    {
+        return -1;
+    }
+    int32_t taken = 0;
+    for (size_t i = used; i < sizeof(m2ShapeGeometry); ++i)
+    {
+        s_bytes[at + (int64_t)i] = 1;
+        taken += m2World_Restore(world, s_bytes, size) != m2_errorFormat ? 1 : 0;
+        s_bytes[at + (int64_t)i] = 0;
+    }
+    return m2World_Restore(world, s_bytes, size) == m2_success ? taken : -1;
+}
+
+// A world writes zeros where a shape's geometry says nothing, so a
+// snapshot with anything else there is not one a world wrote.
+static void TestUnusedGeometryIsRefused(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 4;
+    def.shapeCapacity = 8;
+    m2World* world = NewWorld(&def);
+    m2BodyDef bodyDef = m2DefaultBodyDef();
+    m2BodyId body = NewBody(world, &bodyDef);
+    m2ShapeDef shapeDef = m2DefaultShapeDef();
+    m2Circle circle = {{0.0f, 3.0f}, 0.25f};
+    NewCircleShape(world, body, &shapeDef, &circle);
+    m2Capsule capsule = {{0.0f, 5.0f}, {1.0f, 5.0f}, 0.25f};
+    NewCapsuleShape(world, body, &shapeDef, &capsule);
+    m2Segment segment = {{0.0f, 7.0f}, {1.0f, 7.0f}};
+    NewSegmentShape(world, body, &shapeDef, &segment);
+    m2Vec2 points[4] = {{3.0f, 9.0f}, {2.0f, 9.0f}, {1.0f, 9.0f}, {0.0f, 9.0f}};
+    m2ChainDef chain = m2DefaultChainDef();
+    chain.points = points;
+    chain.count = 4;
+    NewChain(world, body, &chain);
+
+    CHECK(UnusedBytesTaken(world, 0, offsetof(m2ShapeGeometry, circle) + sizeof(m2Circle)) == 0,
+          "bytes past a circle are refused");
+    CHECK(UnusedBytesTaken(world, 1, offsetof(m2ShapeGeometry, capsule) + sizeof(m2Capsule)) == 0,
+          "bytes past a capsule are refused");
+    CHECK(UnusedBytesTaken(world, 2, offsetof(m2ShapeGeometry, segment) + sizeof(m2Segment)) == 0,
+          "bytes past a segment are refused");
+    CHECK(UnusedBytesTaken(world, 3,
+                           offsetof(m2ShapeGeometry, chainSegment) + sizeof(m2ChainSegment)) == 0,
+          "bytes past a chain's link are refused");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
     TestHostileStructures();
@@ -3726,6 +3829,7 @@ int main(void)
     TestHeaderCounts();
     TestRollbackFromAFullerWorld();
     TestSizeGoesByContent();
+    TestUnusedGeometryIsRefused();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);
