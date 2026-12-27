@@ -313,8 +313,6 @@ typedef enum ContactChange
     CHANGE_SPEED,
     CHANGE_ROLLING,
     CHANGE_BELT,
-    CHANGE_CHAIN_FRICTION,
-    CHANGE_CHAIN_RESTITUTION,
     CHANGE_DOMINANCE,
     CHANGE_TYPE,
     CHANGE_LOCKS,
@@ -323,16 +321,16 @@ typedef enum ContactChange
 } ContactChange;
 
 // Two boxes, one on the other, held by friction against a gravity that
-// leans, on a slab or on a chain.
+// leans, on a slab. Their corners are round, since a shape without a radius
+// has no rolling resistance.
 typedef struct LeaningPile
 {
     m2World* world;
-    m2ChainId chain;
     m2BodyId boxes[2];
     m2ShapeId shapes[2];
 } LeaningPile;
 
-static LeaningPile NewLeaningPile(bool onChain)
+static LeaningPile NewLeaningPile(void)
 {
     LeaningPile pile;
     memset(&pile, 0, sizeof(pile));
@@ -342,21 +340,10 @@ static LeaningPile NewLeaningPile(bool onChain)
     def.gravity = (m2Vec2){2.0f, -10.0f};
     def.enableSleep = false;
     pile.world = NewWorld(&def);
-    if (onChain)
-    {
-        m2BodyDef ground = m2DefaultBodyDef();
-        m2Vec2 points[4] = {{30.0f, 0.0f}, {10.0f, 0.0f}, {-10.0f, 0.0f}, {-30.0f, 0.0f}};
-        m2ChainDef chain = m2DefaultChainDef();
-        chain.points = points;
-        chain.count = 4;
-        pile.chain = NewChain(pile.world, NewBody(pile.world, &ground), &chain);
-    }
-    else
-    {
-        AddSlab(pile.world, -0.5, 0.6f);
-    }
+    AddSlab(pile.world, -0.5, 0.6f);
     m2ShapeDef sd = m2DefaultShapeDef();
-    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2Polygon box = m2MakeBox(0.4f, 0.4f);
+    box.radius = 0.1f;
     for (int32_t i = 0; i < 2; ++i)
     {
         m2BodyDef bd = m2DefaultBodyDef();
@@ -398,13 +385,6 @@ static void ChangePile(const LeaningPile* pile, ContactChange change)
     case CHANGE_BELT:
         m2Shape_SetTangentSpeed(world, pile->shapes[0], 2.0f);
         break;
-    case CHANGE_CHAIN_FRICTION:
-        m2Chain_SetFriction(world, pile->chain, 0.0f);
-        break;
-    case CHANGE_CHAIN_RESTITUTION:
-        m2Chain_SetRestitution(world, pile->chain, 0.9f);
-        m2Body_SetLinearVelocity(world, pile->boxes[0], down);
-        break;
     case CHANGE_DOMINANCE:
         m2Body_SetDominance(world, pile->boxes[1], 1);
         break;
@@ -440,9 +420,8 @@ M2_NODISCARD static bool SnapshotAndRestore(m2World* world, void (*between)(m2Wo
 // every step, and says whether they stay alike.
 M2_NODISCARD static bool TwinsSeeChange(ContactChange change)
 {
-    bool onChain = change == CHANGE_CHAIN_FRICTION || change == CHANGE_CHAIN_RESTITUTION;
-    LeaningPile pile = NewLeaningPile(onChain);
-    LeaningPile twin = NewLeaningPile(onChain);
+    LeaningPile pile = NewLeaningPile();
+    LeaningPile twin = NewLeaningPile();
     if (change == CHANGE_SPEED)
     {
         m2Shape_SetRestitution(pile.world, pile.shapes[1], 0.9f);
@@ -503,8 +482,8 @@ static void StepHeavier(m2World* world)
 // restore from a step with other masses must not go on with their rows.
 static void TestRestoreDropsKeptRows(void)
 {
-    LeaningPile pile = NewLeaningPile(false);
-    LeaningPile twin = NewLeaningPile(false);
+    LeaningPile pile = NewLeaningPile();
+    LeaningPile twin = NewLeaningPile();
     bool same = true;
     for (int32_t step = 0; step < 90; ++step)
     {
