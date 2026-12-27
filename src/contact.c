@@ -431,6 +431,7 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): allocated at creation
     m2Manifold* manifold = &world->contacts.manifolds[i];
     m2KeptContact* kept = &world->contacts.keptContacts[i];
+    world->contacts.unchangedPairs[i] = 0;
     m2Keeping keeping = m2_keepNothing;
     bool wasKept = old >= 0 && m2IsKept(&world->contacts.keptScratch[old]);
     if (wasKept)
@@ -440,6 +441,7 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
         keeping = m2ContactGoesOn(world, shapeA, shapeB, kept, manifold);
         if (keeping == m2_keepContact)
         {
+            m2MarkUnchanged(world, i, shapeA, shapeB);
             return;
         }
     }
@@ -538,6 +540,7 @@ void m2UpdateContacts(m2World* world)
 {
     m2UpdateContactsCtx ctx = {world};
     m2RunParallel(world, UpdateContactsRange, &ctx, world->contacts.pairCount, 16);
+    memset(world->contacts.changedBodies, 0, (size_t)world->bodies.maxBodyIndex);
 }
 
 static M2_NOINLINE m2ContactEvents WorldGetContactEventsWorker(const m2World* world)

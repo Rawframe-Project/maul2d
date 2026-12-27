@@ -219,6 +219,7 @@ void m2KeptGroupGoesOn(m2World* world, const m2KeptGroup* group, bool done[M2_KE
             manifold->points[k].separation = separations[k][lane];
             manifold->points[k].flags |= 1; // persisted
         }
+        m2MarkUnchanged(world, pair, shapeA, shapeB);
 #ifndef NDEBUG
         M2_ASSERT(SameSeparations(manifold, &alone));
 #endif

@@ -101,6 +101,7 @@ void m2RecomputeMass(m2World* world, int32_t bodyIndex)
                            WorldShapeMass};
     m2BodyMass mass = m2BodyMassFromShapes(world->bodies.types[bodyIndex],
                                            world->bodies.fixedRotations[bodyIndex] != 0, &shapes);
+    m2MarkContactsChanged(world, bodyIndex);
     world->bodies.invMass[bodyIndex] = mass.invMass;
     world->bodies.invInertia[bodyIndex] = mass.invInertia;
     // The body now rotates about this point: velocities, solver

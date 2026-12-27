@@ -77,6 +77,16 @@ typedef enum m2Keeping
 M2_NODISCARD m2Keeping m2ContactGoesOn(const m2World* world, int32_t shapeA, int32_t shapeB,
                                        const m2KeptContact* kept, m2Manifold* manifold);
 
+// Notes that the whole contact went on: its normal, arms and impulses are
+// those of the last step, and its rows can be too unless a body changed.
+static inline void m2MarkUnchanged(m2World* world, int32_t pair, int32_t shapeA, int32_t shapeB)
+{
+    const uint8_t* changed = world->contacts.changedBodies;
+    const int32_t* bodies = world->shapes.shapeBody;
+    world->contacts.unchangedPairs[pair] =
+        changed[bodies[shapeA]] == 0 && changed[bodies[shapeB]] == 0 ? 1 : 0;
+}
+
 // Gives a contact that keeps its arms the normal and the separations of a
 // full test; false when the test found other points.
 M2_NODISCARD bool m2RenewNormal(const m2World* world, int32_t shapeA, int32_t shapeB,

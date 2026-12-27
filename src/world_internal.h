@@ -319,6 +319,9 @@ typedef struct m2Contacts
     // swaps with the arrays above; step-transient.
     m2Manifold* manifoldScratch;
     m2KeptContact* keptScratch;
+    // What a contact's rows are made from, over steps: derived, never saved.
+    uint8_t* unchangedPairs; // the last update left the pair's contact whole
+    uint8_t* changedBodies;  // per body: see m2MarkContactsChanged
 } m2Contacts;
 
 // A dynamic body's velocity change for each substep, the same in every
@@ -361,7 +364,9 @@ typedef struct m2SolverScratch
     int32_t* movingBodies;    // the bodies the integrator moves, ascending (step-transient)
     m2BodyKick* bodyKicks;    // per moving body, by its place in movingBodies (step-transient)
     void* constraintScratch;  // a contact constraint per pair, then a joint one per joint
-    void* contactBlocks;      // wide SoA blocks (step-transient)
+    void* contactBlocks;      // wide SoA blocks, then what each was made from
+    int32_t preparedBlocks;   // how many of them the last step left (0: none to reuse)
+    float preparedStep;       // the substep they were made for
     void* jointBlocks;        // wide SoA blocks of plain joints (step-transient)
     int32_t* islandParent;    // union-find scratch (step-transient)
     uint8_t* islandDisturbed; // island flags scratch (step-transient)
@@ -530,6 +535,15 @@ typedef struct m2StatePrefix
 
 // The prefix this release writes for a format.
 m2StatePrefix m2MakeStatePrefix(uint32_t magic, uint32_t formatVersion, int32_t headerBytes);
+
+// Every write to what a contact is prepared from goes by here: a body's
+// mass, inertia, center of mass, type and dominance, and the materials of its
+// shapes. The body's contacts are then prepared anew at the next step
+// (m2PrepareContactBlocks).
+static inline void m2MarkContactsChanged(m2World* world, int32_t body)
+{
+    world->contacts.changedBodies[body] = 1;
+}
 
 // Whether a caller's byte count of 0 or more can describe memory on this
 // target, that is, whether a size_t holds it. Only a 32-bit target says no.

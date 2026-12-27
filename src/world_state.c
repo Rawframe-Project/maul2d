@@ -375,6 +375,8 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(contacts.pairMergeScratch, uint64_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.manifoldScratch, m2Manifold, pair, 0, 0),
     M2_STATE_ARRAY(contacts.keptScratch, m2KeptContact, pair, 0, 0),
+    M2_STATE_ARRAY(contacts.unchangedPairs, uint8_t, pair, 0, 0),
+    M2_STATE_ARRAY(contacts.changedBodies, uint8_t, body, 0, 0),
     M2_STATE_ARRAY(solver.bodyStates, m2BodyState, body, 1, 0),
     M2_STATE_ARRAY(solver.movingBodies, int32_t, body, 0, 0),
     M2_STATE_ARRAY(solver.bodyKicks, m2BodyKick, body, 0, 0),

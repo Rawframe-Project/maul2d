@@ -146,6 +146,7 @@ static M2_NOINLINE m2Result CreateBodyWorker(m2World* world, const m2BodyDef* de
     world->bodies.forces[index] = (m2Vec2){0.0f, 0.0f};
     world->bodies.torques[index] = 0.0f;
     world->bodies.disabled[index] = def->enable ? 0 : 1;
+    m2MarkContactsChanged(world, index);
     world->bodies.dominances[index] = def->dominance;
     world->bodies.userData[index] = def->userData;
     world->bodies.types[index] = (uint8_t)def->type;
@@ -588,6 +589,7 @@ static M2_NOINLINE void BodySetTypeWorker(m2World* world, m2BodyId bodyId, m2Bod
     // purges stale pairs and re-forms the valid ones, which is exactly
     // the end-event path for pairs that stop making sense.
     int32_t oldTree = world->bodies.types[index];
+    m2MarkContactsChanged(world, index);
     world->bodies.types[index] = (uint8_t)type;
     for (int32_t shape = world->bodies.bodyShapeHead[index]; shape != -1;
          shape = world->shapes.shapeNext[shape])
@@ -819,6 +821,7 @@ static M2_NOINLINE void BodySetDominanceWorker(m2World* world, m2BodyId bodyId, 
         record.value = (uint8_t)dominance;
         m2JournalRecord(world, m2_opSetDominance, &record, (int32_t)sizeof(record));
     }
+    m2MarkContactsChanged(world, index);
     world->bodies.dominances[index] = dominance;
     m2WakeIfDynamic(world, index);
 }
@@ -872,6 +875,7 @@ static M2_NOINLINE void BodySetMassDataWorker(m2World* world, m2BodyId bodyId, m
         record.data = massData;
         m2JournalRecord(world, m2_opSetMassData, &record, (int32_t)sizeof(record));
     }
+    m2MarkContactsChanged(world, index);
     world->bodies.invMass[index] = invMass;
     world->bodies.invInertia[index] = world->bodies.fixedRotations[index] == 0 ? invInertia : 0.0f;
     world->bodies.localCenters[index] = massData.center;

@@ -410,6 +410,7 @@ bool m2SetShapeParamInternal(m2World* world, m2ShapeId shapeId, uint8_t param, f
         record.param = param;
         m2JournalRecord(world, m2_opShapeParam, &record, (int32_t)sizeof(record));
     }
+    m2MarkContactsChanged(world, world->shapes.shapeBody[index]);
     if (param == m2_shapeParamFriction)
     {
         world->shapes.shapeFriction[index] = value;

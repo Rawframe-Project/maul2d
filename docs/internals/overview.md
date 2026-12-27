@@ -85,6 +85,8 @@ A contact is soft, and its points follow the boxes' lean when it is made anew at
 
 Only polygons with two points further than 5 mm apart keep a contact: a small box pushed over a floor of separate boxes would stop for good on the side of the next one, which it touches by the little it has sunk in. A sensor's pair keeps none, since nothing solves it. Nor does a pair with a sleeping body, so a frozen manifold is still the one its shapes give, and a new geometry drops what is kept. `test_columns` has a scene for each rule. The bound of 5 mm is a balance: at 50 mm, Box2D's, wheels made of polygons lose a tenth of their way, and at 2 mm the smallest columns lean.
 
+A contact that went on whole has the normal, the arms and the masses it had, so its rows are the same but for the gaps. When every contact of a solver block went on whole, in the same lanes and at the same substep length, the solver therefore keeps the block's rows from the last step and only brings its gaps and impulses up to this one (`m2RefreshContactLanes`), which gives the bits that preparing it anew would. A call that changes a mass, a type, a dominance or a material marks the body (`m2MarkContactsChanged`), and its contacts are prepared anew. The rows are not state: no snapshot holds them, and a restore drops them. An assertion compares every kept block with one prepared anew.
+
 What is kept is state: both bodies' rotations and the two separations at the full test, 24 bytes a pair beside its manifold. The two anchors of a point were one place in the world then, so how far they lie apart is how far the bodies have moved.
 
 ## Assertions

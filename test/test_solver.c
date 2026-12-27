@@ -273,6 +273,230 @@ static void TestColorOverflowHoldsFriction(void)
     m2DestroyWorld(world);
 }
 
+// Boxes dropped on an edge must turn flat, the overflow's included: its
+// contacts turn a body as the lanes' do.
+static void TestColorOverflowTurnsBodies(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    m2World* world = NewWorld(&def);
+    m2BodyId boxes[OVERFLOW_BOXES];
+    (void)AddOverflowPlank(world, boxes);
+    m2Rot tilt = {0.96f, 0.28f};
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        m2Pos2 p = m2Body_GetPosition(world, boxes[i]);
+        m2Body_SetTransform(world, boxes[i], (m2Pos2){p.x, 0.9}, tilt);
+    }
+
+    CHECK(StepCountingOverflow(world, 120) > 0, "the plank's contacts overflow the colors");
+    bool flat = true;
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        float s = m2Body_GetTransform(world, boxes[i]).q.s;
+        flat = flat && s > -0.01f && s < 0.01f;
+    }
+    CHECK(flat, "every box lies flat on the plank");
+
+    m2DestroyWorld(world);
+}
+
+// What a call can change under a contact that stays as it is.
+typedef enum ContactChange
+{
+    CHANGE_NOTHING,
+    CHANGE_MASS,
+    CHANGE_DENSITY,
+    CHANGE_FRICTION,
+    CHANGE_RESTITUTION,
+    CHANGE_SPEED,
+    CHANGE_ROLLING,
+    CHANGE_BELT,
+    CHANGE_DOMINANCE,
+    CHANGE_TYPE,
+    CHANGE_LOCKS,
+    CHANGE_STEP_LENGTH,
+    CHANGE_COUNT
+} ContactChange;
+
+// Two boxes, one on the other, held by friction against a gravity that
+// leans, on a slab. Their corners are round, since a shape without a radius
+// has no rolling resistance.
+typedef struct LeaningPile
+{
+    m2World* world;
+    m2BodyId boxes[2];
+    m2ShapeId shapes[2];
+} LeaningPile;
+
+static LeaningPile NewLeaningPile(void)
+{
+    LeaningPile pile;
+    memset(&pile, 0, sizeof(pile));
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 8;
+    def.shapeCapacity = 16;
+    def.gravity = (m2Vec2){2.0f, -10.0f};
+    def.enableSleep = false;
+    pile.world = NewWorld(&def);
+    AddSlab(pile.world, -0.5, 0.6f);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.4f, 0.4f);
+    box.radius = 0.1f;
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){0.0, 0.5 + (double)i};
+        pile.boxes[i] = NewBody(pile.world, &bd);
+        pile.shapes[i] = NewPolygonShape(pile.world, pile.boxes[i], &sd, &box);
+    }
+    return pile;
+}
+
+static void ChangePile(const LeaningPile* pile, ContactChange change)
+{
+    m2World* world = pile->world;
+    m2MassData heavy = {5.0f, {0.1f, 0.0f}, 2.0f};
+    m2Vec2 down = {0.0f, -3.0f};
+    switch (change)
+    {
+    case CHANGE_MASS:
+        m2Body_SetMassData(world, pile->boxes[1], heavy);
+        break;
+    case CHANGE_DENSITY:
+        m2Shape_SetDensity(world, pile->shapes[1], 7.0f);
+        m2Body_ApplyMassFromShapes(world, pile->boxes[1]);
+        break;
+    case CHANGE_FRICTION:
+        m2Shape_SetFriction(world, pile->shapes[1], 0.0f);
+        break;
+    case CHANGE_RESTITUTION:
+        m2Shape_SetRestitution(world, pile->shapes[1], 0.9f);
+        m2Body_SetLinearVelocity(world, pile->boxes[1], down);
+        break;
+    case CHANGE_SPEED:
+        m2Body_SetLinearVelocity(world, pile->boxes[1], down);
+        break;
+    case CHANGE_ROLLING:
+        m2Shape_SetRollingResistance(world, pile->shapes[1], 0.5f);
+        break;
+    case CHANGE_BELT:
+        m2Shape_SetTangentSpeed(world, pile->shapes[0], 2.0f);
+        break;
+    case CHANGE_DOMINANCE:
+        m2Body_SetDominance(world, pile->boxes[1], 1);
+        break;
+    case CHANGE_TYPE:
+        m2Body_SetType(world, pile->boxes[0], m2_kinematicBody);
+        break;
+    case CHANGE_LOCKS:
+        m2Body_SetMotionLocks(world, pile->boxes[1], (m2MotionLocks){.angularZ = true});
+        break;
+    case CHANGE_NOTHING:
+    case CHANGE_STEP_LENGTH:
+    case CHANGE_COUNT:
+        break;
+    }
+}
+
+M2_NODISCARD static bool SnapshotAndRestore(m2World* world, void (*between)(m2World* world))
+{
+    static uint8_t s_bytes[1 << 20];
+    int64_t size = 0;
+    if (m2World_Snapshot(world, s_bytes, (int64_t)sizeof(s_bytes), &size) != m2_success)
+    {
+        return false;
+    }
+    if (between != NULL)
+    {
+        between(world);
+    }
+    return m2World_Restore(world, s_bytes, size) == m2_success;
+}
+
+// Steps two piles that get the same change, the second one restored before
+// every step, and says whether they stay alike.
+M2_NODISCARD static bool TwinsSeeChange(ContactChange change)
+{
+    LeaningPile pile = NewLeaningPile();
+    LeaningPile twin = NewLeaningPile();
+    if (change == CHANGE_SPEED)
+    {
+        m2Shape_SetRestitution(pile.world, pile.shapes[1], 0.9f);
+        m2Shape_SetRestitution(twin.world, twin.shapes[1], 0.9f);
+    }
+    bool same = true;
+    for (int32_t step = 0; step < 90; ++step)
+    {
+        if (step == 60)
+        {
+            ChangePile(&pile, change);
+            ChangePile(&twin, change);
+        }
+        float dt = change == CHANGE_STEP_LENGTH && step >= 60 ? 1.0f / 90.0f : 1.0f / 60.0f;
+        same = same && SnapshotAndRestore(twin.world, NULL);
+        Step(pile.world, dt, 4);
+        Step(twin.world, dt, 4);
+        same = same && m2World_Hash(pile.world) == m2World_Hash(twin.world);
+    }
+    m2DestroyWorld(pile.world);
+    m2DestroyWorld(twin.world);
+    return same;
+}
+
+// The solver brings the rows of a contact that stayed as it was up to the
+// step instead of making them anew. A world restored before every step has
+// none to go on from, so the two part as soon as a change goes unseen.
+static void TestRestingContactsSeeEveryChange(void)
+{
+    for (int32_t change = 0; change < CHANGE_COUNT; ++change)
+    {
+        bool same = TwinsSeeChange((ContactChange)change);
+        if (!same)
+        {
+            printf("change %d went unseen\n", (int)change);
+        }
+        CHECK(same, "a resting contact follows a change as one made anew does");
+    }
+}
+
+// Makes every body five times as heavy for one step.
+static void StepHeavier(m2World* world)
+{
+    m2BodyId bodies[8];
+    int32_t count = m2World_GetBodies(world, bodies, 8);
+    m2MassData heavy = {5.0f, {0.1f, 0.0f}, 2.0f};
+    for (int32_t i = 0; i < count; ++i)
+    {
+        if (m2Body_GetType(world, bodies[i]) == m2_dynamicBody)
+        {
+            m2Body_SetMassData(world, bodies[i], heavy);
+        }
+    }
+    Step(world, 1.0f / 60.0f, 4);
+}
+
+// What the solver keeps of a contact belongs to the steps just taken: a
+// restore from a step with other masses must not go on with their rows.
+static void TestRestoreDropsKeptRows(void)
+{
+    LeaningPile pile = NewLeaningPile();
+    LeaningPile twin = NewLeaningPile();
+    bool same = true;
+    for (int32_t step = 0; step < 90; ++step)
+    {
+        same = same && (step < 60 || SnapshotAndRestore(twin.world, StepHeavier));
+        Step(pile.world, 1.0f / 60.0f, 4);
+        Step(twin.world, 1.0f / 60.0f, 4);
+        same = same && m2World_Hash(pile.world) == m2World_Hash(twin.world);
+    }
+    CHECK(same, "a restored contact has the rows of its own past");
+    m2DestroyWorld(pile.world);
+    m2DestroyWorld(twin.world);
+}
+
 static void TestSpinsAboutCenterOfMass(void)
 {
     // A body whose shape sits away from its origin must rotate about
@@ -700,6 +924,9 @@ int main(void)
     TestPyramid();
     TestColorOverflow();
     TestColorOverflowHoldsFriction();
+    TestColorOverflowTurnsBodies();
+    TestRestingContactsSeeEveryChange();
+    TestRestoreDropsKeptRows();
     TestLockedAxesHoldAmongManyBodies();
     TestBodyLanesMatchTheScalarPath();
 
