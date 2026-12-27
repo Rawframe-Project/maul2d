@@ -40,6 +40,7 @@ typedef struct m2ContactBlock
     int32_t first; // its first constraint's place in solver.colorOrder
     bool bounces;  // some lane has restitution
     bool rolls;    // some lane has rolling resistance
+    bool allWrite; // every lane has two dynamic bodies
     int32_t bodyA[M2_LANES];
     int32_t bodyB[M2_LANES];
     int32_t pairIndex[M2_LANES];
@@ -68,17 +69,17 @@ typedef struct m2ContactBlock
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
                        const m2ContactConstraint* c);
 void m2PadContactLane(const m2World* world, m2ContactBlock* block, int32_t lane, int32_t dummyBody);
-// Notes which rows a block needs beside those every contact has, once all
-// its lanes are packed; the stages leave the others out.
+// Notes which rows a block needs beside those every contact has, and whether
+// all its lanes write, once they are packed; the stages leave the rest out.
 void m2MarkContactBlock(m2ContactBlock* block);
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c);
 // Reads everything a lane's preparation wrote back into its constraint,
-// whose bodies, masses, pair and point count it keeps.
+// whose bodies, pair and point count it keeps.
 void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c);
 
-// Runs one stage on one block. The block's constraints share no dynamic
-// body, so blocks of one color may run at once.
-void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH,
-                       bool reversed);
+// Runs one stage on count blocks in turn. A block's constraints share no
+// dynamic body, so blocks of one color may run at once.
+void m2RunContactStage(m2World* world, m2ContactBlock* blocks, int32_t count, m2ContactStage stage,
+                       float invH, bool reversed);
 
 #endif // MAUL2D_SRC_CONTACT_KERNEL_H

@@ -14,6 +14,14 @@
 
 #include "maul2d/base.h"
 
+#include <stddef.h>
+
+// Rows read where they lie in the manifold and the kept contact.
+_Static_assert(offsetof(m2Manifold, rollingImpulse) == offsetof(m2Manifold, normal) + 12,
+               "the rolling impulse must end the normal's row");
+_Static_assert(offsetof(m2KeptContact, rotationB) == offsetof(m2KeptContact, rotationA) + 8,
+               "both rotations must be one row");
+
 typedef struct Vec
 {
     m2f8 x;
@@ -27,18 +35,18 @@ typedef struct Rows
     float copy[M2_LANES][4];
 } Rows;
 
-// What a block's lanes are made from.
+// What a block's lanes are made from: rows in their arrays, or copies.
 typedef struct Sources
 {
     const m2Manifold* manifolds[M2_LANES];
-    Rows masses;            // invMassA, invIA, invMassB, invIB
-    Rows rotations;         // those the manifold is posed by, A's and B's
-    Rows normals;           // the manifold's, then its rolling impulse
-    Rows centers;           // the local centers of mass, A's and B's
-    Rows velocityA;         // x, y, spin
-    Rows velocityB;         // the same
-    Rows materials;         // friction before its root, restitution, belt, rolling
-    float softer[M2_LANES]; // 1 between dynamic bodies, 0 against an anchored one
+    Rows massA;                       // inverse mass and inertia, center of mass
+    Rows massB;                       // the same
+    Rows rotations;                   // those the manifold is posed by, A's and B's
+    const float* normals[M2_LANES];   // the manifold's, a count, its rolling impulse
+    const float* velocityA[M2_LANES]; // x, y, spin
+    const float* velocityB[M2_LANES]; // the same
+    Rows materials;                   // friction before its root, restitution, belt, rolling
+    float softer[M2_LANES];           // 1 between dynamic bodies, 0 against an anchored one
 } Sources;
 
 // A shape's rounding: the radius a rolling resistance acts through.
@@ -85,10 +93,30 @@ static void PutPair(Rows* rows, int32_t lane, m2Vec2 a, m2Vec2 b)
     rows->at[lane] = row;
 }
 
-static void PutVelocity(const m2World* world, Rows* rows, int32_t lane, int32_t body)
+// A body's row of masses, or for the side that a pair takes as static a copy
+// without them.
+static void PutMass(const m2World* world, Rows* rows, int32_t lane, int32_t body, bool still)
 {
-    m2Vec2 v = world->bodies.linearVelocities[body];
-    PutPair(rows, lane, v, (m2Vec2){world->bodies.angularVelocities[body], 0.0f});
+    const m2BodyMassRow* row = &world->solver.bodyMasses[body];
+    rows->at[lane] = &row->invMass;
+    if (still)
+    {
+        PutPair(rows, lane, (m2Vec2){0.0f, 0.0f}, row->localCenter);
+    }
+}
+
+// The rotations a manifold is posed by: a kept contact holds both in a row.
+static void PutRotations(const m2World* world, Rows* rows, int32_t lane, int32_t pair, int32_t a,
+                         int32_t b)
+{
+    const m2KeptContact* kept = &world->contacts.keptContacts[pair];
+    rows->at[lane] = &kept->rotationA.c;
+    if (!m2IsKept(kept))
+    {
+        m2Rot qA = world->bodies.transforms[a].q;
+        m2Rot qB = world->bodies.transforms[b].q;
+        PutPair(rows, lane, (m2Vec2){qA.c, qA.s}, (m2Vec2){qB.c, qB.s});
+    }
 }
 
 static void ReadLane(const m2World* world, const m2ContactConstraint* c, Sources* from,
@@ -97,8 +125,8 @@ static void ReadLane(const m2World* world, const m2ContactConstraint* c, Sources
     int32_t a = c->bodyA;
     int32_t b = c->bodyB;
     int32_t pair = c->pairIndex;
-    bool movesA = world->bodies.types[a] == (uint8_t)m2_dynamicBody;
-    bool movesB = world->bodies.types[b] == (uint8_t)m2_dynamicBody;
+    bool movesA = (world->solver.bodyMarks[a] & M2_BODY_DYNAMIC) != 0;
+    bool movesB = (world->solver.bodyMarks[b] & M2_BODY_DYNAMIC) != 0;
     block->bodyA[lane] = a;
     block->bodyB[lane] = b;
     block->pairIndex[lane] = pair;
@@ -107,14 +135,16 @@ static void ReadLane(const m2World* world, const m2ContactConstraint* c, Sources
     from->softer[lane] = movesA && movesB ? 1.0f : 0.0f;
     const m2Manifold* manifold = &world->contacts.manifolds[pair];
     from->manifolds[lane] = manifold;
-    PutPair(&from->normals, lane, manifold->normal, (m2Vec2){manifold->rollingImpulse, 0.0f});
-    from->masses.at[lane] = &c->invMassA;
-    m2Rot qA = m2ContactRotationA(world, pair, a);
-    m2Rot qB = m2ContactRotationB(world, pair, b);
-    PutPair(&from->rotations, lane, (m2Vec2){qA.c, qA.s}, (m2Vec2){qB.c, qB.s});
-    PutPair(&from->centers, lane, world->bodies.localCenters[a], world->bodies.localCenters[b]);
-    PutVelocity(world, &from->velocityA, lane, a);
-    PutVelocity(world, &from->velocityB, lane, b);
+    from->normals[lane] = &manifold->normal.x;
+    // Between dynamic bodies of different dominance the stronger side acts
+    // as if it were static, which has no inverse mass.
+    const int8_t* ranks = world->bodies.dominances;
+    bool ranked = movesA && movesB;
+    PutMass(world, &from->massA, lane, a, ranked && ranks[a] > ranks[b]);
+    PutMass(world, &from->massB, lane, b, ranked && ranks[b] > ranks[a]);
+    PutRotations(world, &from->rotations, lane, pair, a, b);
+    from->velocityA[lane] = &world->solver.bodyStates[a].v.x;
+    from->velocityB[lane] = &world->solver.bodyStates[b].v.x;
     MixMaterials(world, world->contacts.pairKeys[pair], from->materials.copy[lane]);
     from->materials.at[lane] = from->materials.copy[lane];
 }
@@ -231,11 +261,20 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
         ReadLane(world, constraints + order[lane < count ? lane : 0], &from, block, lane);
     }
     Shared shared;
-    m2F8LoadRows4(from.masses.at, shared.masses);
+    m2f8 a[4];
+    m2f8 b[4];
+    m2F8LoadRows4(from.massA.at, a);
+    m2F8LoadRows4(from.massB.at, b);
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        shared.masses[k] = a[k];
+        shared.masses[2 + k] = b[k];
+        shared.centers[k] = a[2 + k];
+        shared.centers[2 + k] = b[2 + k];
+    }
     m2F8LoadRows4(from.rotations.at, shared.rotations);
-    m2F8LoadRows4(from.centers.at, shared.centers);
-    m2F8LoadRows4(from.velocityA.at, shared.velocityA);
-    m2F8LoadRows4(from.velocityB.at, shared.velocityB);
+    m2F8LoadRows4(from.velocityA, shared.velocityA);
+    m2F8LoadRows4(from.velocityB, shared.velocityB);
     m2F8Store(block->invMassA, shared.masses[0]);
     m2F8Store(block->invIA, shared.masses[1]);
     m2F8Store(block->invMassB, shared.masses[2]);
@@ -250,13 +289,13 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
     PrepareSoftness(&from, soft, block);
 
     m2f8 normals[4];
-    m2F8LoadRows4(from.normals.at, normals);
+    m2F8LoadRows4(from.normals, normals);
     shared.normal = Turn(shared.rotations[0], shared.rotations[1], (Vec){normals[0], normals[1]});
     m2F8Store(block->normalX, shared.normal.x);
     m2F8Store(block->normalY, shared.normal.y);
     m2F8Store(block->rollingMass, InverseOrZero(m2F8Add(shared.masses[1], shared.masses[3])));
     m2F8Store(block->rollingImpulse,
-              m2F8Select(m2F8GT(materials[3], m2F8Zero()), normals[2], m2F8Zero()));
+              m2F8Select(m2F8GT(materials[3], m2F8Zero()), normals[3], m2F8Zero()));
     for (int32_t k = 0; k < pointCount; ++k)
     {
         PreparePoint(&from, &shared, k, &block->points[k]);

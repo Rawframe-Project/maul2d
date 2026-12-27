@@ -45,9 +45,9 @@ static m2BodyState StartState(const m2World* world, int32_t i)
     return state;
 }
 
-// Lists the bodies the integrator moves, in slot order, and starts every
-// body's solver state, and the padding lanes' dummy after them: the
-// contacts read a still body's too.
+// Lists the bodies the integrator moves, in slot order. Starts every body's
+// solver state, masses and marks, since the contacts read a still body's
+// too, and the state of the padding lanes' dummy after them.
 static int32_t ListMovingBodies(m2World* world)
 {
     int32_t count = 0;
@@ -56,6 +56,14 @@ static int32_t ListMovingBodies(m2World* world)
     for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
     {
         world->solver.bodyStates[i] = StartState(world, i);
+        world->solver.bodyMasses[i] = (m2BodyMassRow){
+            world->bodies.invMass[i], world->bodies.invInertia[i], world->bodies.localCenters[i]};
+        bool dynamic = world->bodies.types[i] == (uint8_t)m2_dynamicBody;
+        bool solves = dynamic && world->bodies.asleep[i] == 0;
+        M2_ASSERT(world->bodies.alive[i] == 0 || dynamic ||
+                  (world->bodies.invMass[i] == 0.0f && world->bodies.invInertia[i] == 0.0f));
+        world->solver.bodyMarks[i] =
+            (uint8_t)((dynamic ? M2_BODY_DYNAMIC : 0u) | (solves ? M2_BODY_SOLVES : 0u));
         if (Moving(world, i))
         {
             world->solver.movingBodies[count] = i;

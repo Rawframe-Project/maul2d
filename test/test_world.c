@@ -4329,6 +4329,53 @@ static void TestDominance(void)
     m2DestroyWorld(world);
 }
 
+// A dominant bar spins about its center of mass, two meters from its
+// origin, under a ball one meter from that center. The ball must leave at
+// the bar's speed there, and the bar must not feel it, whichever of the
+// two came first.
+static void TestDominantBarSpinsOn(void)
+{
+    for (int32_t barFirst = 0; barFirst < 2; ++barFirst)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        m2BodyId bar = {0};
+        m2BodyId ball = {0};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.friction = 0.0f;
+        for (int32_t i = 0; i < 2; ++i)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            if (i == barFirst)
+            {
+                bd.position = (m2Pos2){3.0, 0.5};
+                ball = NewBody(world, &bd);
+                m2Circle round = {{0.0f, 0.0f}, 0.25f};
+                NewCircleShape(world, ball, &sd, &round);
+                continue;
+            }
+            bd.dominance = 1;
+            bar = NewBody(world, &bd);
+            m2Polygon board = m2MakeBox(1.5f, 0.25f);
+            for (int32_t k = 0; k < board.count; ++k)
+            {
+                board.vertices[k].x += 2.0f;
+            }
+            NewPolygonShape(world, bar, &sd, &board);
+            m2Body_SetAngularVelocity(world, bar, 1.0f);
+        }
+        Step(world, 1.0f / 60.0f, 4);
+        float speed = m2Body_GetLinearVelocity(world, ball).y;
+        CHECK(speed > 0.9f && speed < 1.1f, "the ball leaves at the bar's speed under it");
+        m2Vec2 v = m2Body_GetLinearVelocity(world, bar);
+        CHECK(v.x == 0.0f && v.y == 0.0f && m2Body_GetAngularVelocity(world, bar) == 1.0f,
+              "the bar spins on as if nothing touched it");
+        m2DestroyWorld(world);
+    }
+}
+
 static m2BodyId LockedBody(m2World* world, m2MotionLocks locks)
 {
     m2BodyDef bd = m2DefaultBodyDef();
@@ -5205,6 +5252,7 @@ int main(void)
     TestStaticBodiesHaveNoVelocity();
     TestRuntimeGravity();
     TestDominance();
+    TestDominantBarSpinsOn();
     TestShatterBody();
     TestWaterVolume();
     TestFloatingDraft();

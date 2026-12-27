@@ -43,68 +43,41 @@ size_t m2ContactBlockScratchBytes(int32_t pairCapacity)
     return ckd_mul(&bytes, blocks, sizeof(m2ContactBlock)) ? SIZE_MAX : bytes;
 }
 
-M2_NODISCARD static bool IsDynamic(const m2World* world, int32_t body)
-{
-    return world->bodies.types[body] == (uint8_t)m2_dynamicBody;
-}
-
-// The pair's masses. Between dynamic bodies of different dominance the
-// stronger side acts as if it were static; statics outrank everything.
-static void PairMasses(const m2World* world, m2ContactConstraint* c)
-{
-    int32_t rankA = IsDynamic(world, c->bodyA) ? (int32_t)world->bodies.dominances[c->bodyA] : 128;
-    int32_t rankB = IsDynamic(world, c->bodyB) ? (int32_t)world->bodies.dominances[c->bodyB] : 128;
-    bool keepA = rankA <= rankB;
-    bool keepB = rankB <= rankA;
-    c->invMassA = keepA ? world->bodies.invMass[c->bodyA] : 0.0f;
-    c->invIA = keepA ? world->bodies.invInertia[c->bodyA] : 0.0f;
-    c->invMassB = keepB ? world->bodies.invMass[c->bodyB] : 0.0f;
-    c->invIB = keepB ? world->bodies.invInertia[c->bodyB] : 0.0f;
-}
-
-// True when the pair is solved this step: no sensor, something can move,
-// and at least one side is awake.
-M2_NODISCARD static bool PairSolves(const m2World* world, int32_t shapeA, int32_t shapeB)
-{
-    if (world->shapes.shapeSensor[shapeA] != 0 || world->shapes.shapeSensor[shapeB] != 0)
-    {
-        return false;
-    }
-    int32_t bodyA = world->shapes.shapeBody[shapeA];
-    int32_t bodyB = world->shapes.shapeBody[shapeB];
-    bool awakeA = IsDynamic(world, bodyA) && world->bodies.asleep[bodyA] == 0;
-    bool awakeB = IsDynamic(world, bodyB) && world->bodies.asleep[bodyB] == 0;
-    return awakeA || awakeB;
-}
-
+// A pair is solved when its shapes touch, neither is a sensor, and one of its
+// bodies is dynamic and awake.
 void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t begin, int32_t end)
 {
+    const uint8_t* sensors = world->shapes.shapeSensor;
+    const uint8_t* marks = world->solver.bodyMarks;
+    int32_t dummy = world->bodies.bodyCapacity;
     for (int32_t i = begin; i < end; ++i)
     {
-        const m2Manifold* manifold = &world->contacts.manifolds[i];
-        int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
-        int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-        if (manifold->pointCount == 0 || !PairSolves(world, shapeA, shapeB))
+        int32_t pointCount = world->contacts.manifolds[i].pointCount;
+        if (pointCount == 0)
+        {
+            world->contacts.pairScratch[i] = 0;
+            continue;
+        }
+        uint64_t key = world->contacts.pairKeys[i];
+        int32_t shapeA = (int32_t)(key >> 32);
+        int32_t shapeB = (int32_t)(key & 0xFFFFFFFFu);
+        int32_t a = world->shapes.shapeBody[shapeA];
+        int32_t b = world->shapes.shapeBody[shapeB];
+        uint32_t markA = marks[a];
+        uint32_t markB = marks[b];
+        if (((markA | markB) & M2_BODY_SOLVES) == 0 || (sensors[shapeA] | sensors[shapeB]) != 0)
         {
             world->contacts.pairScratch[i] = 0;
             continue;
         }
         m2ContactConstraint* c = constraints + i;
         c->pairIndex = i;
-        c->bodyA = world->shapes.shapeBody[shapeA];
-        c->bodyB = world->shapes.shapeBody[shapeB];
-        PairMasses(world, c);
-        // A solving pair has a dynamic body. Its int8 dominance ranks below
-        // the 128 of a static or kinematic body, and the lower side keeps
-        // its mass, so a dynamic body always does, and a dynamic body's
-        // inverse mass is positive: the contact always has something to
-        // move.
-        M2_ASSERT(c->invMassA + c->invMassB > 0.0f);
-        c->pointCount = manifold->pointCount;
-        int32_t dummy = world->bodies.bodyCapacity;
+        c->bodyA = a;
+        c->bodyB = b;
+        c->pointCount = pointCount;
         world->contacts.pairScratch[i] =
-            m2ContactEdge(IsDynamic(world, c->bodyA) ? c->bodyA : dummy,
-                          IsDynamic(world, c->bodyB) ? c->bodyB : dummy, c->pointCount);
+            m2ContactEdge((markA & M2_BODY_DYNAMIC) != 0 ? a : dummy,
+                          (markB & M2_BODY_DYNAMIC) != 0 ? b : dummy, pointCount);
     }
 }
 
@@ -183,10 +156,7 @@ void m2RunContactBlocks(m2World* world, const m2ContactPlan* plan, m2ContactStag
                         int32_t begin, int32_t end)
 {
     m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
-    for (int32_t b = begin; b < end; ++b)
-    {
-        m2RunContactBlock(world, blocks + b, stage, plan->invH, plan->reversed);
-    }
+    m2RunContactStage(world, blocks + begin, end - begin, stage, plan->invH, plan->reversed);
 }
 
 // The overflow in pair order, each constraint alone in lane 0 of a block
@@ -212,7 +182,7 @@ void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactSt
         block.pointCount = c->pointCount;
         m2PackContactLane(world, &block, 0, c);
         m2MarkContactBlock(&block);
-        m2RunContactBlock(world, &block, stage, plan->invH, plan->reversed);
+        m2RunContactStage(world, &block, 1, stage, plan->invH, plan->reversed);
         m2UnpackContactLane(&block, 0, c);
     }
 }

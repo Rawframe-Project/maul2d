@@ -43,4 +43,17 @@ static inline void m2StoreBodyVelocities(m2BodyState* states, const int32_t* bod
     m2F8StoreRows4(rows, columns);
 }
 
+// The same for lanes that all write.
+static inline void m2StoreEveryVelocity(m2BodyState* states, const int32_t* bodies, m2f8 vx,
+                                        m2f8 vy, m2f8 w)
+{
+    float* rows[8];
+    for (int32_t lane = 0; lane < 8; ++lane)
+    {
+        rows[lane] = &states[bodies[lane]].v.x;
+    }
+    m2f8 columns[4] = {vx, vy, w, m2F8Zero()};
+    m2F8StoreRows4(rows, columns);
+}
+
 #endif // MAUL2D_SRC_BODY_ROWS_H

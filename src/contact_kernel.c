@@ -88,6 +88,12 @@ static Pair GatherPair(const m2World* world, const m2ContactBlock* b)
 static void ScatterPair(m2World* world, const m2ContactBlock* b, const Pair* p)
 {
     m2BodyState* states = world->solver.bodyStates;
+    if (b->allWrite)
+    {
+        m2StoreEveryVelocity(states, b->bodyA, p->vAx, p->vAy, p->wA);
+        m2StoreEveryVelocity(states, b->bodyB, p->vBx, p->vBy, p->wB);
+        return;
+    }
     m2StoreBodyVelocities(states, b->bodyA, b->writeA, p->vAx, p->vAy, p->wA);
     m2StoreBodyVelocities(states, b->bodyB, b->writeB, p->vBx, p->vBy, p->wB);
 }
@@ -150,8 +156,8 @@ static m2f8 Separation(const m2LanePoint* point, const Arms* r, const Drift* d, 
 // overlapping while solving, target = the soft push rate times the
 // separation, never faster than M2_CONTACT_PUSH_MAX_SPEED, on a soft
 // row; overlapping while relaxing, no target on a rigid row.
-static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, float invH,
-                       bool reversed)
+static inline void NormalRows(Pair* p, m2ContactBlock* b, m2LanePoint* const order[2],
+                              const Drift* d, bool soft, float invH)
 {
     m2f8 zero = m2F8Zero();
     m2f8 one = m2F8Set1(1.0f);
@@ -162,7 +168,7 @@ static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, fl
     m2f8 softDecay = soft ? m2F8Load(b->impulseScale) : zero;
     for (int32_t i = 0; i < b->pointCount; ++i)
     {
-        m2LanePoint* point = &b->points[reversed ? b->pointCount - 1 - i : i];
+        m2LanePoint* point = order[i];
         Arms r = LoadArms(point);
         m2f8 s = Separation(point, &r, d, p);
         m2f8 open = m2F8GT(s, zero);
@@ -185,7 +191,7 @@ static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, fl
 // The friction rows. The tangent is the normal turned a quarter left; a
 // positive belt speed carries a body resting on an upward-facing surface
 // toward +x.
-static void FrictionRows(Pair* p, m2ContactBlock* b, bool reversed)
+static inline void FrictionRows(Pair* p, m2ContactBlock* b, m2LanePoint* const order[2])
 {
     m2f8 tx = m2F8Neg(p->ny);
     m2f8 ty = p->nx;
@@ -194,7 +200,7 @@ static void FrictionRows(Pair* p, m2ContactBlock* b, bool reversed)
     m2f8 limit = m2F8Set1(M2_IMPULSE_LIMIT);
     for (int32_t i = 0; i < b->pointCount; ++i)
     {
-        m2LanePoint* point = &b->points[reversed ? b->pointCount - 1 - i : i];
+        m2LanePoint* point = order[i];
         Arms r = LoadArms(point);
         m2f8 vt = m2F8Add(RelativeSpeed(p, &r, tx, ty), belt);
         m2f8 old = m2F8Load(point->tangentImpulse);
@@ -297,38 +303,61 @@ static void Store(m2World* world, const m2ContactBlock* b)
     }
 }
 
-void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH,
-                       bool reversed)
+// A pass over the rows of one block: soft while solving, rigid while
+// relaxing. Every other substep takes the points in reverse.
+static inline void SolveRows(m2World* world, m2ContactBlock* b, bool soft, float invH,
+                             bool reversed)
 {
-    if (stage == m2_stageStore)
+    int32_t first = reversed ? b->pointCount - 1 : 0;
+    m2LanePoint* const order[2] = {&b->points[first], &b->points[first ^ 1]};
+    Pair p = GatherPair(world, b);
+    Drift d = GatherDrift(world, b);
+    NormalRows(&p, b, order, &d, soft, invH);
+    FrictionRows(&p, b, order);
+    if (b->rolls)
     {
-        Store(world, block);
-        return;
+        RollingRow(&p, b);
     }
-    if (stage == m2_stageRestitution && !block->bounces)
+    ScatterPair(world, b, &p);
+}
+
+void m2RunContactStage(m2World* world, m2ContactBlock* blocks, int32_t count, m2ContactStage stage,
+                       float invH, bool reversed)
+{
+    // A loop for each stage, so that no block asks which one it is.
+    if (stage == m2_stageSolve)
     {
-        return;
-    }
-    Pair p = GatherPair(world, block);
-    if (stage == m2_stageWarmStart)
-    {
-        WarmStart(&p, block);
-    }
-    else if (stage == m2_stageRestitution)
-    {
-        Restitution(&p, block);
-    }
-    else
-    {
-        Drift d = GatherDrift(world, block);
-        NormalRows(&p, block, &d, stage == m2_stageSolve, invH, reversed);
-        FrictionRows(&p, block, reversed);
-        if (block->rolls)
+        for (int32_t i = 0; i < count; ++i)
         {
-            RollingRow(&p, block);
+            SolveRows(world, blocks + i, true, invH, reversed);
         }
     }
-    ScatterPair(world, block, &p);
+    else if (stage == m2_stageRelax)
+    {
+        for (int32_t i = 0; i < count; ++i)
+        {
+            SolveRows(world, blocks + i, false, invH, reversed);
+        }
+    }
+    for (int32_t i = 0; stage == m2_stageWarmStart && i < count; ++i)
+    {
+        Pair p = GatherPair(world, blocks + i);
+        WarmStart(&p, blocks + i);
+        ScatterPair(world, blocks + i, &p);
+    }
+    for (int32_t i = 0; stage == m2_stageRestitution && i < count; ++i)
+    {
+        if (blocks[i].bounces)
+        {
+            Pair p = GatherPair(world, blocks + i);
+            Restitution(&p, blocks + i);
+            ScatterPair(world, blocks + i, &p);
+        }
+    }
+    for (int32_t i = 0; stage == m2_stageStore && i < count; ++i)
+    {
+        Store(world, blocks + i);
+    }
 }
 
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
@@ -388,13 +417,16 @@ void m2MarkContactBlock(m2ContactBlock* block)
 {
     float restitution = 0.0f;
     float resistance = 0.0f;
+    uint32_t writes = 1;
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
         restitution = m2MaxF(restitution, block->restitution[lane]);
         resistance = m2MaxF(resistance, block->rollingResistance[lane]);
+        writes &= (uint32_t)block->writeA[lane] & block->writeB[lane];
     }
     block->bounces = restitution > 0.0f;
     block->rolls = resistance > 0.0f;
+    block->allWrite = writes != 0;
 }
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
@@ -409,6 +441,10 @@ void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactCon
 
 void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
 {
+    c->invMassA = block->invMassA[lane];
+    c->invIA = block->invIA[lane];
+    c->invMassB = block->invMassB[lane];
+    c->invIB = block->invIB[lane];
     c->normal = (m2Vec2){block->normalX[lane], block->normalY[lane]};
     c->friction = block->friction[lane];
     c->restitution = block->restitution[lane];

@@ -273,6 +273,35 @@ static void TestColorOverflowHoldsFriction(void)
     m2DestroyWorld(world);
 }
 
+// Boxes dropped on an edge must turn flat, the overflow's included: its
+// contacts turn a body as the lanes' do.
+static void TestColorOverflowTurnsBodies(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 64;
+    def.shapeCapacity = 64;
+    m2World* world = NewWorld(&def);
+    m2BodyId boxes[OVERFLOW_BOXES];
+    (void)AddOverflowPlank(world, boxes);
+    m2Rot tilt = {0.96f, 0.28f};
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        m2Pos2 p = m2Body_GetPosition(world, boxes[i]);
+        m2Body_SetTransform(world, boxes[i], (m2Pos2){p.x, 0.9}, tilt);
+    }
+
+    CHECK(StepCountingOverflow(world, 120) > 0, "the plank's contacts overflow the colors");
+    bool flat = true;
+    for (int32_t i = 0; i < OVERFLOW_BOXES; ++i)
+    {
+        float s = m2Body_GetTransform(world, boxes[i]).q.s;
+        flat = flat && s > -0.01f && s < 0.01f;
+    }
+    CHECK(flat, "every box lies flat on the plank");
+
+    m2DestroyWorld(world);
+}
+
 static void TestSpinsAboutCenterOfMass(void)
 {
     // A body whose shape sits away from its origin must rotate about
@@ -700,6 +729,7 @@ int main(void)
     TestPyramid();
     TestColorOverflow();
     TestColorOverflowHoldsFriction();
+    TestColorOverflowTurnsBodies();
     TestLockedAxesHoldAmongManyBodies();
     TestBodyLanesMatchTheScalarPath();
 
