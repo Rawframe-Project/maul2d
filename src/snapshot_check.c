@@ -31,9 +31,9 @@
 //     names two shape slots;
 //   - each static body and each sleeping body is still, and only a dynamic
 //     body sleeps;
-//   - each shape of a static or sleeping body lies inside its fat box at
-//     the body's pose: the step refits no such box before it, or a host,
-//     queries it.
+//   - the reach box of each shape of a static or sleeping body lies inside
+//     its fat box at the body's pose: the step refits no such box before it,
+//     or a host, queries it.
 // The moved list, the pairs, the frozen manifolds and the queued end
 // events are checked in snapshot_pairs.c. The bytes may be unaligned, so
 // every read goes through memcpy (snapshot_read.h). A snapshot leaves out
@@ -50,6 +50,7 @@
 #include "geometry.h"
 #include "joint.h"
 #include "mass.h"
+#include "proxies.h"
 #include "snapshot_pairs.h"
 #include "snapshot_read.h"
 #include "state_block.h"
@@ -855,7 +856,7 @@ M2_NODISCARD static bool CheckSleepThresholds(const m2World* world, const m2Stat
 // The boxes the step will not refit before it queries them: those of
 // static bodies, which never move in a step, and of sleeping dynamic
 // bodies, which a world refits as they fall asleep. Each must hold its
-// shape's tight box at the body's pose, by the step's own computation and
+// shape's reach box at the body's pose, by the step's own computation and
 // test. Awake bodies' boxes lag their poses by the last step in every
 // snapshot, and the next step refits them first.
 M2_NODISCARD static bool CheckRestingBoxes(const m2World* world, const m2StateBlock* in)
@@ -888,7 +889,8 @@ M2_NODISCARD static bool CheckRestingBoxes(const m2World* world, const m2StateBl
         ReadCell(geometries, s, &geometry, sizeof(geometry));
         m2Transform xf;
         ReadCell(transforms, body, &xf, sizeof(xf));
-        if (!m2Aabb_Contains(ReadNode(nodes[type], proxy).aabb, m2ComputeShapeAabb(&geometry, xf)))
+        m2Aabb reach = m2ReachBox(m2ComputeShapeAabb(&geometry, xf), xf.p);
+        if (!m2Aabb_Contains(ReadNode(nodes[type], proxy).aabb, reach))
         {
             return false;
         }
