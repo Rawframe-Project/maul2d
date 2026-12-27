@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The integrator: moves the bodies through one substep. Eight plain
 // bodies in a row on the moving list go through SIMD lanes, and every
@@ -7,6 +8,13 @@
 // function's operations in its order, so a body gets the same bits either
 // way, wherever a range is split. A change to one is a change to both;
 // test_solver compares them.
+//
+// Follows Box2D v3's solver.c.
+// Theirs: how damping and forces change a velocity, and the two caps on
+// it.
+// Ours: the lanes, the locked axes, the forces worked out once a step, and
+// the turning of a body about its center.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "integrate.h"
 

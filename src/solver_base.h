@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Types, tuning constants and small helpers every solver module shares:
 // soft rows, the speed bound and the graph color count.
+//
+// Follows Box2D v3's solver.h.
+// Theirs: the three factors of a soft row in m2MakeSoft, the stiffness of
+// contacts and joints, the push, restitution and highest speeds.
+// Ours: the derivation, and soft rows without stiffness or damping.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #ifndef MAUL2D_SRC_SOLVER_BASE_H
 #define MAUL2D_SRC_SOLVER_BASE_H

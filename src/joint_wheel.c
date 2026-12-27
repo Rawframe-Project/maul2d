@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The wheel joint: a slider with a suspension spring and free
 // rotation, driven by a rotational motor.
+//
+// Follows Box2D v3's wheel_joint.c.
+// Theirs: the rows and their order: motor, spring, limits, line.
+// Ours: rows as data that one solver takes, the bounds on every impulse
+// and speed, soft limits, and the create call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

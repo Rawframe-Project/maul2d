@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The task dispatch: the host's task hooks when it installed them, serial
 // in the caller otherwise. The staged runner keeps one host task open for
 // a whole solve, so a stage costs a few atomic operations instead of a
 // trip through the host's scheduler.
+//
+// Follows Box2D v3's solver.c.
+// Theirs: how the workers share a stage's blocks: from each one's own
+// place on, then back from it.
+// Ours: the host's tasks, joining and leaving a run, and the generations
+// that keep a late worker out.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "parallel.h"
 

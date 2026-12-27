@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Joint rows. Every joint is a list of scalar rows, each a linear
 // function J of the two bodies' velocities that the solver drives
@@ -8,6 +9,12 @@
 // An impulse lambda on a row changes the velocities by M^-1 J^T lambda.
 // The kinds build their rows from the current pose every pass; this
 // module solves them, alone or as a coupled pair.
+//
+// Follows Box2D v3's joints.
+// Theirs: how a limit acts: open it lets the bodies close the gap in one
+// substep, passed it pushes back softly.
+// Ours: joints as lists of rows, soft limits, and the bounds.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #ifndef MAUL2D_SRC_JOINT_ROW_H
 #define MAUL2D_SRC_JOINT_ROW_H

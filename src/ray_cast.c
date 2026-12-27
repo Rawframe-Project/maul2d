@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // Ray casts against one shape in its body frame. The ray is p1 + t d for
 // t in [0, maxFraction]; a hit reports the first t, the surface point
@@ -11,6 +12,13 @@
 // against every face (Cyrus and Beck); rounded polygons and capsules,
 // which are rounded two-vertex polygons, take the first hit on their
 // offset faces and corner circles.
+//
+// Follows Box2D v3's geometry.c.
+// Theirs: the steps against a circle, by the closest approach, and against
+// a sharp polygon, face by face.
+// Ours: rounded polygons, segments, and rays that are long or start far
+// away.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "query.h"
 

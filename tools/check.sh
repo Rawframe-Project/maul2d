@@ -70,7 +70,7 @@ preset() {
 # suite (the library's sources, the build, the golden values).
 labels_for() {
     case "$1" in
-    *.md | LICENSE | .github/* | tools/*.py | tools/*.txt | tools/check.sh | tools/test_hygiene/*) ;;
+    *.md | LICENSE | LICENSES/* | .github/* | tools/*.py | tools/*.txt | tools/check.sh | tools/test_hygiene/*) ;;
     test/test_harness.h | test/test_task_pool.h | test/walk.h | test/hashes.txt) echo all ;;
     test/test_*.c)
         name=${1#test/test_}

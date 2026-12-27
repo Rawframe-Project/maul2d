@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The distance joint: a rest-length row, optionally soft, with an
 // optional hard length range.
+//
+// Follows Box2D v3's distance_joint.c.
+// Theirs: the row along the joint, as a rod or a spring, and its two
+// limits.
+// Ours: rows as data that one solver takes, the bounds on every impulse
+// and speed, soft limits, and the create call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

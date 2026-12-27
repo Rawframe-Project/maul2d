@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The weld joint: a pinned point plus an angle lock, either of them
 // optionally soft.
+//
+// Follows Box2D v3's weld_joint.c.
+// Theirs: the angle and the point rows, each rigid or a spring.
+// Ours: solving all three at once when both are rigid, the bounds, and the
+// create call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

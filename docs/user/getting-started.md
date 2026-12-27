@@ -37,6 +37,8 @@ target_link_libraries(game PRIVATE maul2d::maul2d)
 
 or through pkg-config, `pkg-config --cflags --libs maul2d`. A project can also add the source tree with `add_subdirectory`; the tests, samples and benchmarks are then off by default. Every tagged release carries the source archive with its checksum, an SBOM and a build attestation; like every Maul library, maul2d ships as source and builds with the steps above.
 
+Parts of the library follow the code of Box2D, LiquidFun and Chipmunk2D. A program that ships with Maul2D inside ships their license texts too; the package has them in `share/licenses/maul2d/`, and the repository in `LICENSE` and `LICENSES/`.
+
 ## Build options
 
 | Option | Default | Effect |

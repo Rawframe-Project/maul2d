@@ -1290,7 +1290,9 @@ The first release of the reworked library.
 - THIRD_PARTY.md now lists only the testbed's raylib: every kernel
   once adapted from Box2D, LiquidFun or Chipmunk2D has been replaced
   by the engine's own code, and a token-level similarity scan against
-  those projects finds nothing beyond trivial shared idioms. The
+  those projects finds nothing beyond trivial shared idioms. (This
+  was wrong: parts of 19 files still follow their code, see
+  [#478](https://github.com/Rawframe-Project/maul2d/issues/478).) The
   README credits the published work in docs/references.md; comments
   and docs that measured the engine against another engine now state
   its own rules.

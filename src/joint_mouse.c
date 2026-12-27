@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The mouse joint: pulls one point of body B toward a target with a
 // soft spring and a force budget.
+//
+// Follows Box2D v3's mouse_joint.c.
+// Theirs: the soft pull on one point within a budget, and the weak row
+// against spin with its two constants.
+// Ours: solving the pull with its compliance, the bounds, and the create
+// call.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "body.h"
 #include "broadphase.h"

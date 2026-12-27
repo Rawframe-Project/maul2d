@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 2022 Erin Catto (Box2D)
 //
 // The contact kernel. Each stage gathers the velocities of a block's
 // bodies into lane vectors, works through the contact rows of every lane
@@ -13,6 +14,13 @@
 // point's normal impulse. A pair with rolling resistance has one more
 // row, on the spin alone, bounded by the pair's total normal impulse.
 // Impulses accumulate across substeps and warm start the next step.
+//
+// Follows Box2D v3's contact_solver.c.
+// Theirs: a contact's rows and their order, how a separated and an
+// overlapping point are driven, the restitution pass.
+// Ours: the lanes, the turned order of every other substep, the bounds,
+// and the rules that give the same bits on every backend.
+// Their license is in LICENSES/MIT-box2d.txt.
 
 #include "contact_kernel.h"
 
