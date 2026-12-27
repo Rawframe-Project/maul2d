@@ -11,10 +11,14 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.13.1](https://github.com/Rawframe-Project/maul2d/compare/v1.13.0...v1.13.1) (2026-12-27)
 
+This release credits code that Maul2D follows and did not name. **If you pass on 1.13.0 or an older release, as source or inside a program, add three license texts to it**: those of Box2D, LiquidFun and Chipmunk2D, which no earlier release contains. The code is the same as in 1.13.0: no result changes, no golden line moves, and snapshots and tapes of 1.13.0 are read as before.
 
 ### Fixed
 
-* credit the code from Box2D, LiquidFun and Chipmunk2D ([#479](https://github.com/Rawframe-Project/maul2d/issues/479)) ([281fea6](https://github.com/Rawframe-Project/maul2d/commit/281fea6de3f5d4d15a26c4880183b867e5970bae))
+- **Credits and license texts** ([#478](https://github.com/Rawframe-Project/maul2d/issues/478), [#479](https://github.com/Rawframe-Project/maul2d/pull/479)): parts of 26 source files follow code of Box2D, LiquidFun and Chipmunk2D, rewritten in our own form. The README said that the library uses no outside code, and that was wrong.
+  - The three texts are in [`LICENSES/`](https://github.com/Rawframe-Project/maul2d/tree/v1.13.1/LICENSES). They fit every earlier release, so you can take them from there without an update.
+  - `cmake --install` puts them in `share/licenses/maul2d/`, beside our own `LICENSE`.
+  - Each of the files says at its top what is theirs and what is ours, and the [overview](https://github.com/Rawframe-Project/maul2d/blob/v1.13.1/docs/internals/overview.md#where-the-code-comes-from) lists them.
 
 ## [1.13.0](https://github.com/Rawframe-Project/maul2d/compare/v1.12.1...v1.13.0) (2026-12-27)
 
