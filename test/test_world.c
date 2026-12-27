@@ -237,8 +237,7 @@ static void TestCountersAndProfile(void)
         Step(twin, 1.0f / 60.0f, 4);
     }
     m2Counters twinCounters = m2World_GetCounters(twin);
-    CHECK(memcmp(&counters, &twinCounters, sizeof(m2Counters)) == 0,
-          "twin worlds report identical counters");
+    CHECK(SameCounters(&counters, &twinCounters), "twin worlds report identical counters");
 
     // A restore brings back the counts of what the world holds and leaves
     // the last-step counts, which describe the last step this world took.
@@ -267,8 +266,7 @@ static void TestCountersAndProfile(void)
     Step(fresh, 1.0f / 60.0f, 4);
     rolled = m2World_GetCounters(world);
     restored = m2World_GetCounters(fresh);
-    CHECK(memcmp(&rolled, &restored, sizeof(m2Counters)) == 0,
-          "after a step both report the same counters");
+    CHECK(SameCounters(&rolled, &restored), "after a step both report the same counters");
 
     m2DestroyWorld(fresh);
     m2DestroyWorld(twin);
