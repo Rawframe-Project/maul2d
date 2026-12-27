@@ -856,7 +856,7 @@ M2_NODISCARD static bool CheckSleepThresholds(const m2World* world, const m2Stat
 // The boxes the step will not refit before it queries them: those of
 // static bodies, which never move in a step, and of sleeping dynamic
 // bodies, which a world refits as they fall asleep. Each must hold its
-// shape's tight box at the body's pose, by the step's own computation and
+// shape's reach box at the body's pose, by the step's own computation and
 // test. Awake bodies' boxes lag their poses by the last step in every
 // snapshot, and the next step refits them first.
 M2_NODISCARD static bool CheckRestingBoxes(const m2World* world, const m2StateBlock* in)

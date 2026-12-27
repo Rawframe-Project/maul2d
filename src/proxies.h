@@ -9,7 +9,9 @@
 #include "world_internal.h"
 
 // How far a new fat box goes past its shape's reach box, in meters. It decides
-// when a box is renewed and which pairs are looked at, never how a body moves.
+// when a box is renewed and which pairs are looked at, never which contacts a
+// step has. The sweeps of bullets and particles ask the trees as the step
+// found them, so what they meet of a shape that moves can depend on it.
 #define M2_BOX_MARGIN 0.1
 
 // A shape's tight box, grown so that two shapes whose reach boxes are apart

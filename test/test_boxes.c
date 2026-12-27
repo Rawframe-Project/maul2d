@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The fat boxes of the broadphase only say which pairs are looked at: how
-// far they go past their shapes never changes how a body moves.
+// far they go past their shapes never changes which contacts a step has.
+// No body here is a bullet, whose sweep asks the boxes for moving shapes.
 
 #include "helpers.h"
 #include "proxies.h"
@@ -98,7 +99,7 @@ static Run RunPen(double margin, bool weightless, uint32_t seed)
     return run;
 }
 
-static void TestMarginNeverMovesABody(void)
+static void TestMarginChangesNoContact(void)
 {
     static const double margins[] = {0.025, 0.05, 0.3};
     for (uint32_t seed = 1; seed <= 6; ++seed)
@@ -108,7 +109,8 @@ static void TestMarginNeverMovesABody(void)
         for (int32_t i = 0; i < 3; ++i)
         {
             Run other = RunPen(margins[i], weightless, seed);
-            CHECK(other.motion == usual.motion, "boxes of another size move every body the same");
+            CHECK(other.motion == usual.motion,
+                  "with boxes of another size every body moves the same");
             CHECK((other.pairs > usual.pairs) == (margins[i] > M2_BOX_MARGIN),
                   "though wider ones hold more pairs");
         }
@@ -117,7 +119,7 @@ static void TestMarginNeverMovesABody(void)
 
 int main(void)
 {
-    TestMarginNeverMovesABody();
+    TestMarginChangesNoContact();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);
