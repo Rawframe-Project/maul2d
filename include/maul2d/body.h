@@ -217,7 +217,8 @@ extern "C"
     /// behind it, so a bullet slides over a chain's seams. A dynamic body
     /// that is not a bullet sweeps too, once a step, against static shapes
     /// only, when the step moves it more than a quarter of its thinnest
-    /// width, and by the same rules. A stale id counts one misuse. Journaled.
+    /// width, and by the same rules, and so does a bullet that something
+    /// presses into one. A stale id counts one misuse. Journaled.
     ///
     /// Bodies that move are met once a step, each on its own way, however
     /// slow the bullet is; a sleeping bullet meets none. From where they

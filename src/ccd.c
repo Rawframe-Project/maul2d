@@ -395,7 +395,10 @@ void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
 // contact, the body slides along it unless the step takes it deeper than
 // the target; without one, the body stays where the step began. A body
 // writes only its own pose and the static shapes do not move, so bodies
-// sweep in any order, on any thread.
+// sweep in any order, on any thread. A bullet has the sweeps of its
+// substeps, but a heavy body can press it through a thin floor by moves too
+// short for those: one that ended the step deeper in a static shape it has a
+// contact with sweeps here too.
 
 #define M2_FAST_FRACTION 0.5f // of the thinnest extent, the move that sweeps
 
@@ -660,11 +663,43 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
     }
 }
 
+void m2MarkPressedBullets(m2World* world)
+{
+    memset(world->solver.bulletPressed, 0, (size_t)world->bodies.maxBodyIndex);
+    for (int32_t pair = 0; pair < world->contacts.pairCount; ++pair)
+    {
+        const m2Manifold* manifold = &world->contacts.manifolds[pair];
+        int32_t a = (int32_t)(world->contacts.pairKeys[pair] >> 32);
+        int32_t b = (int32_t)(world->contacts.pairKeys[pair] & 0xFFFFFFFFu);
+        int32_t bodyA = world->shapes.shapeBody[a];
+        int32_t bodyB = world->shapes.shapeBody[b];
+        bool lower = world->bodies.types[bodyB] == (uint8_t)m2_staticBody;
+        int32_t body = lower ? bodyA : bodyB;
+        if (world->bodies.bullets[body] == 0 || manifold->pointCount == 0 ||
+            (!lower && world->bodies.types[bodyA] != (uint8_t)m2_staticBody))
+        {
+            continue;
+        }
+        m2Vec2 n = m2ContactNormal(world, pair); // from the lower shape
+        const m2BodyState* state = &world->solver.bodyStates[body];
+        float into = (state->dp.x * n.x + state->dp.y * n.y) * (lower ? 1.0f : -1.0f);
+        float gap = manifold->points[0].separation;
+        gap = manifold->pointCount == 2 ? m2MinF(gap, manifold->points[1].separation) : gap;
+        // What its turn adds, by a bound: see SurelySlow.
+        float turned = 1.58f * m2AbsF(state->dq.s) * world->shapes.sweepSizes[lower ? a : b].reach;
+        if (into + 2.0f * turned > m2MaxF(gap, 0.0f) + M2_TOI_TARGET)
+        {
+            world->solver.bulletPressed[body] = 1;
+        }
+    }
+}
+
 void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
 {
     for (int32_t i = begin; i < end; ++i)
     {
-        if (world->bodies.alive[i] == 0 || world->bodies.bullets[i] != 0 ||
+        if (world->bodies.alive[i] == 0 ||
+            (world->bodies.bullets[i] != 0 && world->solver.bulletPressed[i] == 0) ||
             world->bodies.asleep[i] != 0 || world->bodies.disabled[i] != 0 ||
             world->bodies.types[i] != (uint8_t)m2_dynamicBody)
         {

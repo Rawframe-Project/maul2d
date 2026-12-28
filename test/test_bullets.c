@@ -1069,6 +1069,40 @@ static void TestHeavyBodyLeavesTheBulletOnItsFloor(void)
     }
 }
 
+// A heavy body that comes down on a bullet on a thin floor, at speeds that
+// move the bullet too little in a substep for its sweep there, does not press
+// it through.
+static void TestThinFloorHoldsPressedBullet(void)
+{
+    static const float speeds[] = {2.0f, 5.0f, 10.0f, 30.0f};
+    uint32_t seed = 41;
+    for (int32_t i = 0; i < 4 * PHASES; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        Mover floor = {m2_staticBody, {0.0, -0.02}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, floor, 20.0f, 0.02f);
+        Mover rest = {m2_dynamicBody, {0.0, 0.05}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        float speed = speeds[i % 4];
+        double time = (6.0 + Next(&seed)) / 60.0;
+        Mover falls = {
+            m2_dynamicBody, {0.0, 0.4 + (double)speed * time}, {0.0f, -speed}, 0.0f, false};
+        m2BodyId ball = AddBall(world, falls, 0.3f);
+        m2MassData mass = m2Body_GetMassData(world, ball);
+        float times = 100.0f * m2Body_GetMass(world, bullet) / mass.mass;
+        mass.mass *= times;
+        mass.centralInertia *= times;
+        m2Body_SetMassData(world, ball, mass);
+        for (int32_t k = 0; k < 120; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        CHECK(m2Body_GetPosition(world, bullet).y > 0.0, "the thin floor holds");
+        m2DestroyWorld(world);
+    }
+}
+
 // A target that turns a rod toward a wall stops turning it there.
 static void TestWallStopsTheTurn(void)
 {
@@ -1203,6 +1237,7 @@ int main(void)
     TestFilterJointHoldsNothing();
     TestSlotsDoNotShow();
     TestHeavyBodyLeavesTheBulletOnItsFloor();
+    TestThinFloorHoldsPressedBullet();
     TestWallStopsTheTurn();
     TestTwoBulletsHoldOneTarget();
     TestLocksHoldACarriedBullet();
