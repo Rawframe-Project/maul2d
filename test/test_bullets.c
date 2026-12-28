@@ -856,6 +856,13 @@ static void TestHeldBodyGoesItsWay(void)
         m2Pos2 without = m2Body_GetPosition(worlds[1], plates[1]);
         CHECK(with.x == without.x && with.y == without.y, "the body does not wait");
         CHECK(m2Body_GetPosition(worlds[0], bullet).x < with.x - 0.1, "the bullet goes with it");
+        m2Pos2 bp = m2Body_GetPosition(worlds[0], bullet);
+        if (bp.x >= with.x - 0.1)
+        {
+            printf("FAIL: DBG kind %d i %d time %f off %f bullet %f %f plate %f %f v %f\n", (int)kind,
+                   i, time * 60.0, off, bp.x, bp.y, with.x, with.y,
+                   (double)m2Body_GetLinearVelocity(worlds[0], bullet).x);
+        }
         m2DestroyWorld(worlds[0]);
         m2DestroyWorld(worlds[1]);
     }
