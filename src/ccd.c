@@ -166,10 +166,9 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
         }
     }
     int32_t other = world->shapes.shapeBody[shape];
-    if (other == body || world->bodies.bullets[other] != 0 ||
-        (!m2BodyStands(world, other) && m2MeetsOnceAStep(world, body, other)))
+    if (other == body || world->bodies.bullets[other] != 0)
     {
-        return false; // self, another bullet, or a body that crossing.c meets
+        return false; // self or another bullet
     }
     // Collision filters apply to bullets too: keep the
     // candidate only if some bullet shape may hit it.
@@ -345,8 +344,10 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
     sweep.upperBound.y = (p0.y > p1.y ? p0.y : p1.y) + (double)bulletRadius;
 
     // Conservative advancement to the earliest impact across every shape
-    // in the sweep that may stop the bullet.
-    float minT = 1.0f;
+    // in the sweep that may stop the bullet. The impacts on bodies that it
+    // meets once a step as well (crossing.c) are kept apart.
+    float metT = 1.0f;
+    float otherT = 1.0f;
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
         m2TreeCursor cursor;
@@ -357,11 +358,21 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
         {
             if (BulletMayHit(world, body, shape))
             {
-                minT = ImpactOn(world, &m, shape, minT);
+                int32_t other = world->shapes.shapeBody[shape];
+                bool met =
+                    !m2BodyStands(world, other) && m2MeetsOnceAStep(world, body, other);
+                float* first = met ? &metT : &otherT;
+                *first = ImpactOn(world, &m, shape, *first);
             }
         }
     }
 
+    float minT = m2MinF(metT, otherT);
+    if (metT < otherT)
+    {
+        world->solver.heldBack[body].x += (otherT - metT) * (float)m.mx;
+        world->solver.heldBack[body].y += (otherT - metT) * (float)m.my;
+    }
     if (minT < 1.0f)
     {
         // Clamp position to the impact time. Velocity is left alone: the

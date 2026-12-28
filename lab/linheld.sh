@@ -38,14 +38,14 @@ int main(void)
             printf(" %4d", through); }
         if (c == LINK) printf("   gap %.1f mm", 1000 * wide); printf("\n"); }
 
-    printf("a slow bullet that ARRIVES on something in a step while a ball of 0.2 m comes from behind at 80 m/s: through after the step, of 300\n");
+    printf("a slow bullet that ARRIVES on something in a step while a ball of 0.2 m comes from behind at 80 m/s: through after 1 step / after 60 steps, of 300\n");
     static const char* on[] = {"static plate", "sleeping plate", "awake plate", "kinematic plate", "kinematic plate, slides sideways"}; static const char* who[] = {"nothing", "kinematic", "free, x100", "free, x1", "free, x0.1", "touching, x100", "touching, x1", "touching, x0.1"};
-    for (int c = 0; c < 5; ++c) { printf("%-34s", on[c]); for (int z = 0; z < 8; ++z) { int through = 0; s_rng = 88172645463325252ull;
+    for (int c = 0; c < 5; ++c) { printf("%-34s", on[c]); for (int z = 0; z < 8; ++z) { int through = 0, later = 0; s_rng = 88172645463325252ull;
         for (int i = 0; i < 300; ++i) { m2World* w = W(0); double V = 0.3 + 10 * Draw() * Draw(), part = Draw(), gap = V * part / 60 + 0.012 * Draw(), at = Draw(), U = 80; if (gap < 0.0205) gap = 0.0205; m2BodyId b = B(w, m2_dynamicBody, 0, 0, V, 0); Ball(w, b, 0.05, 10); m2Body_EnableBullet(w, b, true);
             m2BodyId g = B(w, c == 0 ? m2_staticBody : c >= 3 ? m2_kinematicBody : m2_dynamicBody, 0.05 + gap + 0.02, 0, 0, c == 4 ? 3 : 0); Box(w, g, 0.02, 1, c < 3 ? 100 : 0); if (c == 1) m2Body_SetAwake(w, g, false);
             if (z) { double mass = bm * ratio[(z - 2 + 3) % 3], x = -0.255 - (U - V) * at / 60; m2BodyId k = B(w, z == 1 ? m2_kinematicBody : m2_dynamicBody, x, 0, U, 0); Ball(w, k, 0.2, mass / (3.14159265 * 0.04)); if (z >= 5) { m2BodyId r = B(w, m2_dynamicBody, x - 0.299, 0, U, 0); Ball(w, r, 0.1, mass / (3.14159265 * 0.04)); } }
-            (void)!m2World_Step(w, 1.0f / 60, 4); through += m2Body_GetPosition(w, b).x > m2Body_GetPosition(w, g).x; m2DestroyWorld(w); }
-        printf(" %s: %d;", who[z], through); } printf("\n"); }
+            (void)!m2World_Step(w, 1.0f / 60, 4); through += m2Body_GetPosition(w, b).x > m2Body_GetPosition(w, g).x; int went = 0; for (int n = 0; n < 60 && !went; ++n) { m2Vec2 q = In(w, g, m2Body_GetPosition(w, b)); (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 r = In(w, g, m2Body_GetPosition(w, b)); went = r.x > 0 && fabs(r.y) < 1 && fabs(q.y) < 1; } later += went; m2DestroyWorld(w); }
+        printf(" %s: %d/%d;", who[z], through, later); } printf("\n"); }
     return 0;
 }
 EOFC
