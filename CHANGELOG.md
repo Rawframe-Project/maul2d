@@ -11,16 +11,34 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.14.0](https://github.com/Rawframe-Project/maul2d/compare/v1.13.2...v1.14.0) (2026-12-28)
 
+This release begins a contact in time that could begin a step late, lets a bullet move against a body it is jointed to, and refuses more snapshots that no world has written. Results change where such a contact or such a bullet occurs, and the hash of nearly every world changes. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.13 are refused by their version.
 
-### Added
+Not in it: a bullet can still fly through a fast body that crosses its way ([#491](https://github.com/Rawframe-Project/maul2d/issues/491)). Up to 10 m/s no shot is missed; of 1,000 shots aimed at a ball of 0.5 m that crosses at 40 m/s, 677 hit. The fix is planned for 1.15.0.
 
-* **collision:** renew a box before a contact can be missed ([#490](https://github.com/Rawframe-Project/maul2d/issues/490)) ([62cd06e](https://github.com/Rawframe-Project/maul2d/commit/62cd06eac6906fe7b931eda220467b9604f83d28))
+### Changed
 
+- **Contacts begin in time** ([#490](https://github.com/Rawframe-Project/maul2d/pull/490)): two shapes could come near enough for a contact while the boxes that find pairs did not meet yet, and the contact then began a step late. A box is now renewed before that can happen. It is rare: 3 of 50,980 contacts in 24 runs of 400 falling, flying and sleeping bodies. A world with such a contact goes on differently from there. The hash covers the boxes, so it changes for worlds without one too; in the scenes whose hashes the library pins, every body and every particle moves as before.
+- **Hashes of worlds with chains** ([#494](https://github.com/Rawframe-Project/maul2d/pull/494)): `m2World_Hash` also changes for a world with things on a chain, though they move as before. A contact point that a link leaves to the next one is no longer kept in the contact.
+- **Speed:** as before, but for the joint grid, whose steps take 4 to 6% less time than in 1.13.2, since the boxes are a centimeter wider. The pyramid, the scattered bodies and the bullets differ by 2% at most, no more than two runs do. Box2D 3.2.0 is still ahead where the [notes of 1.13.2](https://github.com/Rawframe-Project/maul2d/releases/tag/v1.13.2) say so, in all but the joint grid with one worker. Milliseconds a step, best of 24 runs in turn on a Ryzen 9 9950X under WSL2, with both versions measured anew:
+
+  | Scene | Workers | 1.13.2 | 1.14.0 |
+  | --- | --- | --- | --- |
+  | large_pyramid | 1 | 1.337 | 1.350 |
+  | scatter | 1 | 0.635 | 0.641 |
+  | joint_grid | 1 | 0.715 | 0.683 |
+  | bullets | 1 | 0.305 | 0.310 |
+  | large_pyramid | 4 | 0.492 | 0.491 |
+  | scatter | 4 | 0.328 | 0.324 |
+  | joint_grid | 4 | 0.400 | 0.376 |
+  | bullets | 4 | 0.192 | 0.196 |
+
+  The times were taken with the change to the boxes alone. The fixes below do not touch the step of these scenes.
 
 ### Fixed
 
-* **collision:** let a bullet move against a body it is jointed to ([#496](https://github.com/Rawframe-Project/maul2d/issues/496)) ([521a7a3](https://github.com/Rawframe-Project/maul2d/commit/521a7a3b358a245bad6737b103a5a47bdf4951ee))
-* **snapshot:** refuse values that no joint or contact uses ([#494](https://github.com/Rawframe-Project/maul2d/issues/494)) ([d28294a](https://github.com/Rawframe-Project/maul2d/commit/d28294afc0e5836751edd0bb249a34f1d01fdcea))
+- **A bullet and the body it is jointed to** ([#496](https://github.com/Rawframe-Project/maul2d/pull/496)): a joint that keeps two bodies from colliding did not keep a bullet from stopping at the other one. A wheel that is a bullet, inside the car it is jointed to, held the car back: 23.1 m in a second at 30 m/s. **If you joint a bullet to a body that also holds your walls,** one ground body for everything, those walls no longer stop it. It never had a contact with them either. Set `enableConnectedCollision` on the joint if they should.
+- **A restore refuses values that nothing uses** ([#487](https://github.com/Rawframe-Project/maul2d/issues/487), [#494](https://github.com/Rawframe-Project/maul2d/pull/494)): a snapshot made by hand could hold any number in a joint's field that its kind does not use, behind a contact's last point, in a point's unknown flags and in the impulses of a sensor's pair. Two worlds alike then had different hashes. `m2World_Restore` returns `m2_errorFormat` for it now.
+- **An assertion far out** ([#492](https://github.com/Rawframe-Project/maul2d/issues/492)): a build with assertions stopped on two bodies more than 3.4e38 m apart. Release builds were not affected.
 
 ## [1.13.2](https://github.com/Rawframe-Project/maul2d/compare/v1.13.1...v1.13.2) (2026-12-27)
 
