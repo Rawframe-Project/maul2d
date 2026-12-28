@@ -9,6 +9,14 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.15.0](https://github.com/Rawframe-Project/maul2d/compare/v1.14.0...v1.15.0) (2026-12-28)
+
+
+### Fixed
+
+* **solver:** follow the gap of a round shape by its core ([#503](https://github.com/Rawframe-Project/maul2d/issues/503)) ([237699f](https://github.com/Rawframe-Project/maul2d/commit/237699f9228cea84fb1a99c300850a3a4f37544e))
+* **world:** sort without the C library, which may allocate ([#498](https://github.com/Rawframe-Project/maul2d/issues/498)) ([6d0c2d0](https://github.com/Rawframe-Project/maul2d/commit/6d0c2d0768ed6c81ca0383b3338fdea40cd28141))
+
 ## [1.14.0](https://github.com/Rawframe-Project/maul2d/compare/v1.13.2...v1.14.0) (2026-12-28)
 
 This release begins a contact in time that could begin a step late, lets a bullet move against a body it is jointed to, and refuses more snapshots that no world has written. Results change where such a contact or such a bullet occurs, and the hash of nearly every world changes. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.13 are refused by their version.
