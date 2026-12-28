@@ -9,9 +9,9 @@
 #include "world_internal.h"
 
 // Sweeps the bullets among bodies [begin, end) against the shapes of bodies
-// that stand, after a substep's position integration: the last pass of the
-// substep that moves transforms. A bullet never stops another, so ranges may
-// run in parallel.
+// that stand, and one on a joint against those that move too, after a substep's position
+// integration: the last pass of the substep that moves transforms. A bullet never stops another, so
+// ranges may run in parallel.
 void m2SolveContinuous(m2World* world, int32_t begin, int32_t end);
 
 // Marks the bullets that the step took deeper into a static shape they have a

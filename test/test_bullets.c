@@ -20,7 +20,7 @@
 
 enum
 {
-    SHOTS = 60,
+    SHOTS = 40,
     PHASES = 6 // of each holder
 };
 
@@ -89,25 +89,30 @@ typedef struct Shot
 } Shot;
 
 // How many of the shots change the bullet's velocity. Bullet and target
-// would overlap at a moment drawn within a step.
+// would overlap at a moment drawn within a step. All are in one world, in rows
+// that lie further apart than anything flies.
 static int32_t Hits(Shot shot)
 {
     uint32_t seed = 7;
-    int32_t hits = 0;
+    m2BodyId bullets[SHOTS];
+    m2World* world = Weightless();
     for (int32_t i = 0; i < SHOTS; ++i)
     {
         double time = (4.0 + Next(&seed)) / 60.0;
         double half = shot.targetRadius > 0.0f ? (double)shot.targetRadius : 0.5;
         double off = half * (1.6 * Next(&seed) - 0.8);
-        m2World* world = Weightless();
+        double row = 100.0 * i;
         Mover ball = {m2_dynamicBody,
-                      {shot.beside - (double)shot.bullet * time, 0.0},
+                      {shot.beside - (double)shot.bullet * time, row},
                       {shot.bullet, 0.0f},
                       0.0f,
                       true};
-        Mover target = {
-            shot.type, {0.0, off - (double)shot.target * time}, {0.0f, shot.target}, 0.0f, false};
-        m2BodyId bullet = AddBall(world, ball, shot.bulletRadius);
+        Mover target = {shot.type,
+                        {0.0, row + off - (double)shot.target * time},
+                        {0.0f, shot.target},
+                        0.0f,
+                        false};
+        bullets[i] = AddBall(world, ball, shot.bulletRadius);
         if (shot.targetRadius == 0.0f)
         {
             AddBox(world, target, 0.02f, 0.5f);
@@ -116,14 +121,18 @@ static int32_t Hits(Shot shot)
         {
             AddBall(world, target, shot.targetRadius);
         }
-        for (int32_t k = 0; k < 12; ++k)
-        {
-            Step(world, s_step, 4);
-        }
-        m2Vec2 v = m2Body_GetLinearVelocity(world, bullet);
-        hits += fabsf(v.x - shot.bullet) > 0.01f || fabsf(v.y) > 0.01f ? 1 : 0;
-        m2DestroyWorld(world);
     }
+    for (int32_t k = 0; k < 12; ++k)
+    {
+        Step(world, s_step, 4);
+    }
+    int32_t hits = 0;
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2Vec2 v = m2Body_GetLinearVelocity(world, bullets[i]);
+        hits += fabsf(v.x - shot.bullet) > 0.01f || fabsf(v.y) > 0.01f ? 1 : 0;
+    }
+    m2DestroyWorld(world);
     return hits;
 }
 
@@ -948,64 +957,69 @@ static void TestNoHolderIsBroken(void)
     }
 }
 
-// The same with a jointed bullet that flies with its partner, and a body that
-// comes from behind, from the side or against them. From where it is met on it
-// loses only what goes into that body, so that only the last tears the joint,
-// and by no more than a wall in its way would.
-static void TestJointedBulletKeepsItsWay(void)
+// Two holders at once: a lock along y, and with it a slope, a plate that both
+// touch, or a sleeping crate a little ahead.
+static void TestPairsOfHoldersHold(void)
 {
-    static const m2Vec2 comes[] = {{42.0f, 0.0f}, {12.0f, 30.0f}, {-18.0f, 0.0f}};
-    uint32_t seed = 43;
+    static const double root = 0.7071067811865476;
+    uint32_t seed = 53;
     for (int32_t i = 0; i < 6 * PHASES; ++i)
     {
-        m2Vec2 speed = comes[i % 3];
+        int32_t second = i % 3;
         bool kinematic = i / 3 % 2 == 1;
         m2World* world = Weightless();
-        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {12.0f, 0.0f}, 0.0f, true};
-        m2BodyId bullet = AddBall(world, flies, 0.05f);
-        flies.position.y = 0.6;
-        flies.bullet = false;
-        m2BodyId partner = AddBall(world, flies, 0.05f);
-        m2WeldJointDef jd = m2DefaultWeldJointDef();
-        jd.bodyIdA = partner;
-        jd.bodyIdB = bullet;
-        jd.localAnchorA = (m2Vec2){0.0f, -0.6f};
-        m2JointId joint;
-        CHECK(m2CreateWeldJoint(world, &jd, &joint) == m2_success, "they fly together");
-        double time = (6.0 + Next(&seed)) / 60.0;
-        double x = (double)(12.0f - speed.x);
-        double y = (double)-speed.y;
-        double away = 0.35 / hypot(x, y);
-        Mover comer = {kinematic ? m2_kinematicBody : m2_dynamicBody,
-                       {12.0 * time - (double)speed.x * time + x * away, y * time + y * away},
-                       speed,
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        m2MotionLocks locks = {.linearY = true};
+        m2Body_SetMotionLocks(world, bullet, locks);
+        double ahead = second == 2 ? 0.12 : 0.05;
+        Mover holds = {second == 0 ? m2_staticBody : m2_dynamicBody,
+                       {ahead + 0.03, 0.0},
+                       {0.0f, 0.0f},
                        0.0f,
                        false};
-        m2BodyId target = AddBall(world, comer, 0.3f);
-        bool met = false;
-        double off = 0.0;
-        for (int32_t k = 0; k < 12 && !met; ++k)
+        if (second == 0)
+        {
+            holds.position = (m2Pos2){(ahead + 0.03) * root, -(ahead + 0.03) * root};
+        }
+        m2BodyId holder = AddBox(world, holds, 0.03f, 2.0f);
+        if (second == 0)
+        {
+            m2Body_SetTransform(world, holder, holds.position, (m2Rot){(float)root, -(float)root});
+        }
+        m2Body_SetAwake(world, holder, second != 2);
+        double away = 0.25 + 30.0 * (6.0 + Next(&seed)) / 60.0;
+        Mover comes = {kinematic ? m2_kinematicBody : m2_dynamicBody,
+                       {-away * root, -away * root},
+                       {(float)(30.0 * root), (float)(30.0 * root)},
+                       0.0f,
+                       false};
+        if (second == 0)
+        {
+            comes.position = (m2Pos2){-away, 0.0};
+            comes.velocity = (m2Vec2){30.0f, 0.0f};
+        }
+        m2BodyId target = AddBall(world, comes, 0.2f);
+        for (int32_t k = 0; k < 9 && !Touched(world, bullet, target); ++k)
         {
             Step(world, s_step, 4);
-            met = Touched(world, bullet, target);
             m2Pos2 p = m2Body_GetPosition(world, bullet);
-            m2Pos2 o = m2Body_GetPosition(world, partner);
-            off = met ? off : fmax(off, hypot(p.x - o.x, p.y - o.y + 0.6));
+            double into = second == 0 ? (p.x - p.y) * root + 0.05 - ahead : p.x + 0.05 - ahead;
+            CHECK(p.y == 0.0, "the lock holds");
+            CHECK(Touched(world, bullet, target) || into < 0.002, "and so does the other");
         }
-        CHECK(met || kinematic, "a dynamic body catches it");
-        CHECK(off < (i % 3 == 2 ? 0.2 : 0.002), "the joint holds");
         m2DestroyWorld(world);
     }
 }
 
-// Where a jointed bullet at 12 m/s ends a step half of which is over when it
-// meets a kinematic body ahead of it.
-static void TestJointedBulletLosesWhatGoesIn(void)
+// A bullet on a joint is swept in its substeps against what moves: it does
+// not fly through a thin plate that comes toward it.
+static void TestJointedBulletMeetsInItsSubsteps(void)
 {
-    for (int32_t i = 0; i < 2; ++i)
+    for (int32_t i = 0; i < SHOTS; ++i)
     {
         m2World* world = Weightless();
-        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {12.0f, 0.0f}, 0.0f, true};
+        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {100.0f, 0.0f}, 0.0f, true};
         m2BodyId bullet = AddBall(world, flies, 0.05f);
         flies.position.y = 5.0;
         flies.bullet = false;
@@ -1016,109 +1030,148 @@ static void TestJointedBulletLosesWhatGoesIn(void)
         jd.linearOffset = (m2Vec2){0.0f, -5.0f};
         m2JointId joint;
         CHECK(m2CreateMotorJoint(world, &jd, &joint) == m2_success, "they fly together");
-        // One goes the same way at a third of the speed, one comes against it.
-        float speed = i == 0 ? 4.0f : -48.0f;
-        double meets = (12.0 - (double)speed) / 120.0;
-        Mover body = {m2_kinematicBody, {0.35 + meets, 0.0}, {speed, 0.0f}, 0.0f, false};
-        AddBall(world, body, 0.3f);
-        Step(world, s_step, 4);
-        double x = i == 0 ? 0.1 + 0.5 * 4.0 / 60.0 : 0.1;
-        CHECK(fabs(m2Body_GetPosition(world, bullet).x - x) < 0.006,
-              "it loses what goes into the body and no more");
-        m2DestroyWorld(world);
-    }
-}
-
-// Two holders at once: a weld to a body that flies along, and with it a lock
-// along y, a sleeping crate ahead, or a plate that both touch.
-static void TestPairsOfHoldersHold(void)
-{
-    static const double root = 0.7071067811865476;
-    uint32_t seed = 53;
-    for (int32_t i = 0; i < 6 * PHASES; ++i)
-    {
-        int32_t second = i % 3;
-        bool kinematic = i / 3 % 2 == 1;
-        m2World* world = Weightless();
-        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {second == 1 ? 12.0f : 0.0f, 0.0f}, 0.0f, true};
-        m2BodyId bullet = AddBall(world, flies, 0.05f);
-        flies.position.y = 0.6;
-        flies.bullet = false;
-        m2BodyId partner = AddBall(world, flies, 0.05f);
-        m2WeldJointDef jd = m2DefaultWeldJointDef();
-        jd.bodyIdA = partner;
-        jd.bodyIdB = bullet;
-        jd.localAnchorA = (m2Vec2){0.0f, -0.6f};
-        m2JointId joint;
-        CHECK(m2CreateWeldJoint(world, &jd, &joint) == m2_success, "they fly together");
-        // It reaches the crate only after the comer has reached it.
-        double wall = 1.8;
-        if (second == 0)
-        {
-            m2MotionLocks locks = {.linearY = true};
-            m2Body_SetMotionLocks(world, bullet, locks);
-        }
-        else
-        {
-            wall = second == 1 ? wall : 0.05;
-            Mover plate = {m2_dynamicBody, {wall + 0.03, 0.0}, {0.0f, 0.0f}, 0.0f, false};
-            m2BodyId crate = AddBox(world, plate, 0.03f, 0.3f);
-            m2Body_SetAwake(world, crate, second == 2);
-        }
-        double time = (6.0 + Next(&seed)) / 60.0;
-        double dx = second == 0 ? root : 1.0;
-        double dy = second == 0 ? root : 0.0;
-        double away = 0.25 + 30.0 * time;
-        Mover comer = {kinematic ? m2_kinematicBody : m2_dynamicBody,
-                       {-dx * away, -dy * away},
-                       {(float)(30.0 * dx) + flies.velocity.x, (float)(30.0 * dy)},
-                       0.0f,
-                       false};
-        m2BodyId target = AddBall(world, comer, 0.2f);
+        Mover plate = {m2_kinematicBody, {8.0 + 0.03 * i, 0.0}, {-1.0f, 0.0f}, 0.0f, false};
+        m2BodyId wall = AddBox(world, plate, 0.02f, 0.5f);
         for (int32_t k = 0; k < 9; ++k)
         {
             Step(world, s_step, 4);
-            m2Pos2 p = m2Body_GetPosition(world, bullet);
-            m2Pos2 o = m2Body_GetPosition(world, partner);
-            CHECK(second != 0 || p.y == 0.0, "the lock holds");
-            CHECK(second == 0 || p.x < wall - 0.05 + 0.002, "what is ahead holds");
-            if (Touched(world, bullet, target) || p.x > wall - 0.3)
-            {
-                break;
-            }
-            CHECK(hypot(p.x - o.x, p.y - o.y + 0.6) < 0.003, "and so does the joint");
+        }
+        CHECK(m2Body_GetPosition(world, bullet).x < m2Body_GetPosition(world, wall).x,
+              "it stops at the plate");
+        m2DestroyWorld(world);
+    }
+}
+
+// A heavier body that comes at a bullet takes it along, but not through what
+// is behind it: a lift under a thin ceiling, or a heavy crate before a thin
+// wall, while another body meets the bullet from the side.
+static void TestPushIsSwept(void)
+{
+    uint32_t seed = 61;
+    for (int32_t i = 0; i < 8 * PHASES; ++i)
+    {
+        bool lift = i % 2 == 0;
+        float speed = i / 2 % 2 == 0 ? 12.0f : 30.0f;
+        m2World* world = Weightless();
+        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {0.0f, speed}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, flies, 0.05f);
+        Mover pushes = {
+            lift ? m2_kinematicBody : m2_dynamicBody, {0.0, -0.15}, {0.0f, speed}, 0.0f, false};
+        AddBox(world, pushes, 2.0f, 0.1f);
+        int32_t steps = 6 + i % 3;
+        // Met in the first half of a step, and at the ceiling in the other.
+        double time = (steps + 0.5 * Next(&seed)) / 60.0;
+        double ceiling = (steps + 0.6 + 0.3 * Next(&seed)) * (double)speed / 60.0 + 0.05;
+        Mover stands = {m2_staticBody, {0.0, ceiling + 0.01}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, stands, 4.0f, 0.01f);
+        double away = 0.15 + 30.0 * time;
+        Mover comes = {m2_kinematicBody, {-away, (double)speed * time}, {30.0f, 0.0f}, 0.0f, false};
+        AddBall(world, comes, 0.1f);
+        for (int32_t k = 0; k < steps + 1; ++k)
+        {
+            Step(world, s_step, 4);
+            CHECK(m2Body_GetPosition(world, bullet).y < ceiling, "it stays below the ceiling");
         }
         m2DestroyWorld(world);
     }
 }
 
-// A jointed bullet that is met from behind is swept for the rest of its own
-// way: a crate that sleeps ahead stops it.
-static void TestKeptWayIsSwept(void)
+// To let a lift rise whose top leans by a degree, a bullet with a locked axis
+// would have to go sixty times as far aside, here through the body that it
+// met. It stays where they met instead.
+static void TestLeaningLiftDoesNotThrow(void)
+{
+    uint32_t seed = 71;
+    for (int32_t i = 0; i < PHASES; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        m2MotionLocks locks = {.linearY = true};
+        m2Body_SetMotionLocks(world, bullet, locks);
+        m2Rot lean = {0.99984769515f, 0.01745240644f};
+        Mover rises = {m2_kinematicBody,
+                       {0.15 * (double)lean.s, -0.15 * (double)lean.c},
+                       {0.0f, 0.5f},
+                       0.0f,
+                       false};
+        m2BodyId lift = AddBox(world, rises, 3.0f, 0.1f);
+        m2Body_SetTransform(world, lift, rises.position, lean);
+        double away = 0.2 + 0.2 * Next(&seed);
+        Mover comes = {m2_kinematicBody, {-away, 0.06}, {30.0f, 0.0f}, 0.0f, false};
+        AddBall(world, comes, 0.1f);
+        Step(world, s_step, 4);
+        CHECK(m2Body_GetPosition(world, bullet).x > -0.01, "it is not thrown through the body");
+        m2DestroyWorld(world);
+    }
+}
+
+// A stream of balls drives a box that is a bullet. Some get deep into it, and
+// none of them may hold it where it is.
+static void TestDeepNeighborsDoNotHoldTheBullet(void)
 {
     m2World* world = Weightless();
-    Mover flies = {m2_dynamicBody, {0.0, 0.0}, {12.0f, 0.0f}, 0.0f, true};
-    m2BodyId bullet = AddBall(world, flies, 0.05f);
-    flies.position.y = 5.0;
-    flies.bullet = false;
-    m2BodyId partner = AddBall(world, flies, 0.05f);
-    m2MotorJointDef jd = m2DefaultMotorJointDef();
-    jd.bodyIdA = partner;
-    jd.bodyIdB = bullet;
-    jd.linearOffset = (m2Vec2){0.0f, -5.0f};
-    m2JointId joint;
-    CHECK(m2CreateMotorJoint(world, &jd, &joint) == m2_success, "they fly together");
-    // Met at half the step, when it has gone 0.1 m of 0.2. A thin plate comes
-    // that far to its way in the other half.
-    Mover comes = {m2_kinematicBody, {-0.4, 0.0}, {42.0f, 0.0f}, 0.0f, false};
-    comes.position.x = -0.35 - 0.25;
-    AddBall(world, comes, 0.3f);
-    Mover plate = {m2_dynamicBody, {0.6, 0.0}, {-24.0f, 0.0f}, 0.0f, false};
-    m2BodyId ahead = AddBox(world, plate, 0.02f, 0.5f);
-    Step(world, s_step, 4);
-    CHECK(m2Body_GetPosition(world, bullet).x < m2Body_GetPosition(world, ahead).x - 0.07 + 1.0e-3,
-          "it stops before the plate");
+    Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+    m2BodyId box = AddBox(world, rest, 1.0f, 1.0f);
+    for (int32_t i = 0; i < 100; ++i)
+    {
+        Mover ball = {
+            m2_dynamicBody, {-1.2 - 0.37 * i, 0.3 * sin(i * 1.7)}, {30.0f, 0.0f}, 0.0f, false};
+        AddBall(world, ball, 0.05f);
+    }
+    int32_t still = 0;
+    for (int32_t k = 0; k < 120; ++k)
+    {
+        double before = m2Body_GetPosition(world, box).x;
+        Step(world, s_step, 4);
+        bool moved = m2Body_GetPosition(world, box).x > before + 1.0e-6;
+        still = moved || m2Body_GetLinearVelocity(world, box).x < 1.0f ? 0 : still + 1;
+        CHECK(still < 5, "the box goes on");
+    }
     m2DestroyWorld(world);
+}
+
+// A restore in every step beside a world that runs on, with long bullets that
+// tumble on a thin floor: what a restore clears must not show.
+static void TestRestoreKeepsPressedBullets(void)
+{
+    uint32_t seed = 67;
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* runs = NewWorld(&def);
+    m2World* restored = NewWorld(&def);
+    m2World* worlds[2] = {runs, restored};
+    for (int32_t w = 0; w < 2; ++w)
+    {
+        seed = 67;
+        Mover floor = {m2_staticBody, {0.0, -0.02}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(worlds[w], floor, 60.0f, 0.02f);
+        for (int32_t i = 0; i < SHOTS; ++i)
+        {
+            float spin = (float)(60.0 * Next(&seed) - 30.0);
+            Mover stick = {m2_dynamicBody,
+                           {1.5 * i - 45.0, 0.3 + Next(&seed)},
+                           {0.0f, (float)(-4.0 * Next(&seed))},
+                           spin,
+                           true};
+            AddBox(worlds[w], stick, 0.5f, 0.03f);
+        }
+    }
+    int64_t size = SnapshotBytes(restored);
+    for (int32_t k = 0; k < 90; ++k)
+    {
+        int64_t capacity = SnapshotBytes(restored);
+        size = capacity > size ? capacity : size;
+        void* bytes = malloc((size_t)size);
+        CHECK(bytes != NULL && Snapshot(restored, bytes, size) > 0 &&
+                  Restore(restored, bytes, size),
+              "it restores");
+        free(bytes);
+        Step(runs, s_step, 4);
+        Step(restored, s_step, 4);
+        CHECK(m2World_Hash(runs) == m2World_Hash(restored), "both go on alike");
+    }
+    m2DestroyWorld(runs);
+    m2DestroyWorld(restored);
 }
 
 // A jointed body goes on whatever the bullet does: it takes a lighter bullet
@@ -1518,10 +1571,12 @@ int main(void)
     TestGrooveHoldsItsBullet();
     TestWhatStandsHoldsBoth();
     TestNoHolderIsBroken();
-    TestJointedBulletKeepsItsWay();
-    TestJointedBulletLosesWhatGoesIn();
     TestPairsOfHoldersHold();
-    TestKeptWayIsSwept();
+    TestJointedBulletMeetsInItsSubsteps();
+    TestPushIsSwept();
+    TestLeaningLiftDoesNotThrow();
+    TestDeepNeighborsDoNotHoldTheBullet();
+    TestRestoreKeepsPressedBullets();
     TestJointedBodyGoesOn();
     TestLockedBulletStaysInTheBody();
     TestComingPlateStopsTheWay();

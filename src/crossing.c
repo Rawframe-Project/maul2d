@@ -6,6 +6,7 @@
 #include "contact.h"
 #include "distance.h"
 #include "geometry.h"
+#include "joint_edges.h"
 #include "kept_contact.h"
 #include "math_functions.h"
 #include "rotation.h"
@@ -15,9 +16,17 @@
 #include <math.h>
 #include <string.h>
 
-M2_NODISCARD static bool IsBullet(const m2World* world, int32_t body)
+// How deep two shapes may lie in each other, in widths of the thinner one, for
+// the bullet to be held at the other's surface still.
+#define M2_HELD_FRACTION 0.25f
+
+// Whether a body is a bullet that meets the bodies that move here. One on a
+// joint is not: going with them, or waiting, would tear it off, so that its
+// substeps sweep it against them instead (ccd.c).
+M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
 {
-    return world->bodies.bullets[body] != 0 && world->bodies.types[body] == (uint8_t)m2_dynamicBody;
+    return world->bodies.bullets[body] != 0 &&
+           world->bodies.types[body] == (uint8_t)m2_dynamicBody && !m2JointsHold(world, body);
 }
 
 static double Lower(double a, double b)
@@ -113,7 +122,7 @@ static m2Aabb BulletArea(m2World* world, int32_t movingCount, bool onlyMet, doub
     for (int32_t place = 0; place < movingCount; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (IsBullet(world, i) && (!onlyMet || world->solver.impacts[i].shape >= 0))
+        if (MeetsMovers(world, i) && (!onlyMet || world->solver.impacts[i].shape >= 0))
         {
             m2BodySweep way = m2StepSweep(world, i);
             area = Around(area, WayBox(&way, m2BodySize(world, i).reach));
@@ -200,9 +209,18 @@ static float ContactInto(const m2World* world, const m2Meeting* m, int32_t bulle
     return into;
 }
 
+// The least separation of a contact's points.
+static float DeepestPoint(const m2Manifold* manifold)
+{
+    float least = manifold->points[0].separation;
+    return manifold->pointCount == 2 ? m2MinF(least, manifold->points[1].separation) : least;
+}
+
 // The part of the step at which one of the bullet's shapes meets a shape, if
 // no later than latest, else 1. One that began the step with a contact with
-// it slides along it, unless it ends deeper in it than the target.
+// it slides along it, unless it ends deeper in it than the target. Two that
+// lie deep in each other go their ways, as the contact pushes them apart:
+// held where they are, they would never come out.
 static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletShape, int32_t shape,
                      float latest)
 {
@@ -229,7 +247,10 @@ static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletSha
     int32_t pair = m2TouchingPair(world, bulletShape, shape);
     if (pair >= 0)
     {
-        return ContactInto(world, m, bulletShape, shape, pair) > M2_TOI_TARGET ? 0.0f : 1.0f;
+        return DeepestPoint(&world->contacts.manifolds[pair]) > -M2_HELD_FRACTION * thinner &&
+                       ContactInto(world, m, bulletShape, shape, pair) > M2_TOI_TARGET
+                   ? 0.0f
+                   : 1.0f;
     }
     m2DistanceProxy a = m2GeometryProxy(ga);
     m2DistanceProxy b = m2GeometryProxy(gb);
@@ -301,7 +322,7 @@ void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers cross
     for (int32_t place = begin; place < end; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (!IsBullet(world, i))
+        if (!MeetsMovers(world, i))
         {
             // How far along its way it gets: all of it so far.
             world->solver.impacts[i] = NoImpact();
@@ -321,7 +342,7 @@ static double LongestCarry(m2World* world, int32_t movingCount)
     for (int32_t place = 0; place < movingCount; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (!IsBullet(world, i) || world->solver.impacts[i].shape < 0)
+        if (!MeetsMovers(world, i) || world->solver.impacts[i].shape < 0)
         {
             continue;
         }
@@ -352,7 +373,7 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
         for (int32_t place = 0; place < movingCount; ++place)
         {
             int32_t i = world->solver.movingBodies[place];
-            if (!IsBullet(world, i) || impacts[i].shape < 0)
+            if (!MeetsMovers(world, i) || impacts[i].shape < 0)
             {
                 continue;
             }
@@ -372,7 +393,7 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
     for (int32_t place = 0; place < movingCount; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (IsBullet(world, i))
+        if (MeetsMovers(world, i))
         {
             if (impacts[i].shape >= 0)
             {

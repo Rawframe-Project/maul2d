@@ -227,22 +227,22 @@ extern "C"
     /// the end of it. Otherwise the two go the body's share of both masses
     /// of what is left: a light body stops at a heavy bullet, a heavy one
     /// takes a light bullet with it. What holds the bullet still does: its
-    /// locks, the shapes it touches or finds in the way, and its joints; a
-    /// jointed bullet loses only what of its own way goes into the body. A
-    /// dynamic body then waits with it, but a kinematic one, or one on a
-    /// joint of its own, goes on, and takes the bullet all of its way or,
-    /// when the bullet is held or the heavier of the two, none. Velocities
+    /// locks, and the shapes it touches or finds in the way. A dynamic body
+    /// then waits with it, but a kinematic one goes on. So does one on a
+    /// joint, which takes a bullet along that is no heavier. Velocities
     /// change with the contact of the next step.
     ///
-    /// Some still get past a bullet. A second body that reaches it in the
-    /// same step, from any side, is not met, and can pass it by as much as
-    /// it still moves in that step: shorter steps help, more substeps do
-    /// not. So can another bullet, a body that turns by some tens of degrees
-    /// in a step, and one that goes on without the bullet.
+    /// A bullet on a joint does not take part in this. Each substep sweeps
+    /// it against bodies where they are then, so a body that moves fast can
+    /// still pass it. Another bullet can pass any bullet, and so can a body
+    /// that turns by some tens of degrees in a step or goes on without it.
+    /// A second body that reaches the bullet in the same step, from any
+    /// side, can pass it by as much as it still moves in that step: shorter
+    /// steps help, more substeps do not.
     ///
     /// A bullet or a body that is stopped gives up the rest of its own way,
-    /// as at a wall. What goes with it, on a joint or close behind, can be
-    /// off by that much until the next step brings them together.
+    /// as at a wall. What follows it closely runs into it, and what is
+    /// jointed to it is off by that much, until the next step.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

@@ -22,4 +22,7 @@ void m2LinkJoints(m2World* world);
 // Whether a joint between the two bodies forbids their collision.
 M2_NODISCARD bool m2JointsForbidPair(const m2World* world, int32_t bodyA, int32_t bodyB);
 
+// Whether a joint holds a body: any but one that only filters.
+M2_NODISCARD bool m2JointsHold(const m2World* world, int32_t body);
+
 #endif // MAUL2D_SRC_JOINT_EDGES_H

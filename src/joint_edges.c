@@ -89,3 +89,15 @@ bool m2JointsForbidPair(const m2World* world, int32_t bodyA, int32_t bodyB)
     }
     return false;
 }
+
+bool m2JointsHold(const m2World* world, int32_t body)
+{
+    for (int32_t e = world->joints.bodyJointHead[body]; e != -1; e = world->joints.jointEdgeNext[e])
+    {
+        if (world->joints.jointType[e >> 1] != (uint8_t)m2_filterJoint)
+        {
+            return true;
+        }
+    }
+    return false;
+}

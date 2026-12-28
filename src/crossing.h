@@ -16,6 +16,9 @@
 //
 // carry.h has what holds the bullet on that way.
 //
+// A bullet on a joint does not take part. Whatever moved it here would tear
+// it off, so its substeps sweep it against the bodies that move (ccd.c).
+//
 // Three passes, so that no order shows: each bullet finds its impact and
 // writes nothing else; each impact limits how far its body gets; then the
 // bullets are placed, one that met a body later than that body gets at its

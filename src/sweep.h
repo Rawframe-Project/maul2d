@@ -31,6 +31,9 @@ m2Transform m2SweepPose(const m2BodySweep* s, float t);
 // toward anything no faster than that point, since the radius turns with
 // the core.
 float m2CoreReach(const m2ShapeGeometry* g, m2Vec2 c);
+// The thinnest width of a body's shapes, and how far any of them lies from
+// its center at most. Measures the shapes the first time.
+m2SweepSize m2BodySize(m2World* world, int32_t body);
 // The gap between two proxies at their poses, and the way from the first to
 // the second across it, in the world; (0, 0) when their cores overlap.
 typedef struct m2Apart

@@ -5,15 +5,12 @@
 // how far that body gets with it.
 //
 // The bullet keeps its pose in the body's frame. Nothing that holds it gives
-// way: a bullet on a joint goes its own way but for what of it goes into the
-// body, one with a locked axis goes along the free ones, and what it finds in its way stops it, its
-// turn as well as its move. A shape it had a contact with in the step, whether that moves or not,
-// lets it no deeper in and keeps it from turning: with a body that goes on it slides along that
-// shape, and any other stops with it. Velocities stay, so the next step's contact gives the push.
-//
-// Every such way goes through one function, GoOn in carry.c, which takes out
-// the locked axes, asks the contacts and sweeps what is left. Nothing else
-// moves a bullet after its substeps.
+// way: with a locked axis it goes along the free ones, and what it finds in
+// its way stops it, its turn as well as its move. A shape it had a contact
+// with in the step, whether that moves or not, lets it no deeper in and keeps
+// it from turning: with a body that goes on it slides along that shape, and
+// any other stops with it. Velocities stay, so the next step's contact gives
+// the push. GoOn in carry.c is the one place that decides all of this.
 
 #ifndef MAUL2D_SRC_CARRY_H
 #define MAUL2D_SRC_CARRY_H
@@ -51,9 +48,6 @@ M2_NODISCARD bool m2GoesOn(const m2World* world, int32_t body);
 
 // What both finding an impact and going on from it ask.
 
-// The thinnest width of a body's shapes, and how far any of them lies from
-// its center at most. Measures the shapes the first time.
-m2SweepSize m2BodySize(m2World* world, int32_t body);
 // The place up to which two shapes that near each other by `closing` along
 // their gap in a whole way are surely apart; past every way when they do not.
 float m2NextPlace(float t, float gap, float closing);

@@ -11,7 +11,8 @@
 // hitting the cap is documented behavior (slight overlap next substep,
 // which the speculative solver then resolves).
 // A bullet sweeps here against what stands; the bodies that move it meets
-// once a step, in crossing.c. Bullets do not sweep against other bullets.
+// once a step, in crossing.c. One on a joint sweeps against those here too,
+// where they are after the substep. Bullets do not sweep against other bullets.
 // A bullet against a shape whose contact holds it slides along it; see
 // ImpactOn.
 //
@@ -165,7 +166,8 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
         }
     }
     int32_t other = world->shapes.shapeBody[shape];
-    if (other == body || world->bodies.bullets[other] != 0 || !m2BodyStands(world, other))
+    if (other == body || world->bodies.bullets[other] != 0 ||
+        (!m2BodyStands(world, other) && !m2JointsHold(world, body)))
     {
         return false; // self, another bullet, or a body that crossing.c meets
     }
@@ -426,23 +428,11 @@ M2_NODISCARD static bool SweepsAsFast(const m2World* world, int32_t shape)
 // Measures the body's shapes the first time.
 M2_NODISCARD static bool SurelySlow(m2World* world, int32_t body)
 {
-    float thinnest = 1.0e30f;
-    float reach = 0.0f;
-    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
-    {
-        m2SweepSize* size = &world->shapes.sweepSizes[s];
-        if (size->reach == 0.0f)
-        {
-            *size = m2MeasureSweepSize(&world->shapes.shapeGeometry[s]);
-        }
-        thinnest = m2MinF(thinnest, size->thinnest);
-        reach = m2MaxF(reach, size->reach);
-    }
-    m2Vec2 lc = world->bodies.localCenters[body];
+    m2SweepSize size = m2BodySize(world, body);
     m2Vec2 move = world->solver.bodyStates[body].dp;
     m2Rot dq = world->solver.bodyStates[body].dq;
-    float turned = 1.58f * m2AbsF(dq.s) * (reach + m2AbsF(lc.x) + m2AbsF(lc.y));
-    float room = 0.998f * M2_FAST_FRACTION * thinnest - turned;
+    float turned = 1.58f * m2AbsF(dq.s) * size.reach;
+    float room = 0.998f * M2_FAST_FRACTION * size.thinnest - turned;
     return dq.c > 0.0f && room > 0.0f && move.x * move.x + move.y * move.y < room * room;
 }
 
@@ -686,7 +676,7 @@ void m2MarkPressedBullets(m2World* world)
         float gap = manifold->points[0].separation;
         gap = manifold->pointCount == 2 ? m2MinF(gap, manifold->points[1].separation) : gap;
         // What its turn adds, by a bound: see SurelySlow.
-        float turned = 1.58f * m2AbsF(state->dq.s) * world->shapes.sweepSizes[lower ? a : b].reach;
+        float turned = 1.58f * m2AbsF(state->dq.s) * m2BodySize(world, body).reach;
         if (into + 2.0f * turned > m2MaxF(gap, 0.0f) + M2_TOI_TARGET)
         {
             world->solver.bulletPressed[body] = 1;

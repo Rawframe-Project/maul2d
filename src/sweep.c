@@ -126,3 +126,23 @@ bool m2BodyStands(const m2World* world, int32_t body)
     }
     }
 }
+
+// The thinnest width of a body's shapes, and how far any of them lies from
+// its center at most. Measures the shapes the first time.
+m2SweepSize m2BodySize(m2World* world, int32_t body)
+{
+    m2SweepSize all = {1.0e30f, 0.0f};
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        m2SweepSize* size = &world->shapes.sweepSizes[s];
+        if (size->reach == 0.0f)
+        {
+            *size = m2MeasureSweepSize(&world->shapes.shapeGeometry[s]);
+        }
+        all.thinnest = m2MinF(all.thinnest, size->thinnest);
+        all.reach = m2MaxF(all.reach, size->reach);
+    }
+    m2Vec2 lc = world->bodies.localCenters[body];
+    all.reach += m2AbsF(lc.x) + m2AbsF(lc.y);
+    return all;
+}
