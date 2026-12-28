@@ -9,6 +9,19 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.14.0](https://github.com/Rawframe-Project/maul2d/compare/v1.13.2...v1.14.0) (2026-12-28)
+
+
+### Added
+
+* **collision:** renew a box before a contact can be missed ([#490](https://github.com/Rawframe-Project/maul2d/issues/490)) ([62cd06e](https://github.com/Rawframe-Project/maul2d/commit/62cd06eac6906fe7b931eda220467b9604f83d28))
+
+
+### Fixed
+
+* **collision:** let a bullet move against a body it is jointed to ([#496](https://github.com/Rawframe-Project/maul2d/issues/496)) ([521a7a3](https://github.com/Rawframe-Project/maul2d/commit/521a7a3b358a245bad6737b103a5a47bdf4951ee))
+* **snapshot:** refuse values that no joint or contact uses ([#494](https://github.com/Rawframe-Project/maul2d/issues/494)) ([d28294a](https://github.com/Rawframe-Project/maul2d/commit/d28294afc0e5836751edd0bb249a34f1d01fdcea))
+
 ## [1.13.2](https://github.com/Rawframe-Project/maul2d/compare/v1.13.1...v1.13.2) (2026-12-27)
 
 This release makes piles at rest and worlds with many moving shapes cheaper to step, and a restore refuses more snapshots that no world has written. No result changes, no golden line moves, and snapshots and tapes of 1.13.0 and 1.13.1 are read as before.
