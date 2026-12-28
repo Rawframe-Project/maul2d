@@ -38,7 +38,7 @@ jobs:
   # Whether any code changed; the builds skip when only documentation did,
   # or only the notes and version lines of a release pull request.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       pull-requests: read
 
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
 
@@ -68,7 +68,7 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     steps:
@@ -166,7 +166,7 @@ jobs:
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-clang-cl, runner: windows-2025 }
           - { preset: windows-arm64-clang-cl, runner: windows-11-arm }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
@@ -179,7 +179,7 @@ jobs:
   testbed:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
@@ -266,7 +266,7 @@ jobs:
     timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (matrix.target == 'fuzz_walk' && 90 || 25) || 15 }}
     # The image cpp.yml uses; --init reaps orphaned processes.
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
     permissions:
       contents: read
@@ -362,7 +362,7 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
     steps:
@@ -392,7 +392,7 @@ jobs:
   # library's build would slow every run.
   differential:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       contents: read
     with:
@@ -407,7 +407,7 @@ jobs:
   prune-caches:
     needs: [build, testbed, fuzz, differential]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@d0bbb777564e18e252a61369363af45d8012d51a # v0.0.71
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
     permissions:
       actions: write
 
