@@ -4,10 +4,12 @@
 #include "crossing.h"
 
 #include "distance.h"
+#include "dynamic_tree.h"
 #include "geometry.h"
 #include "joint_edges.h"
 #include "math_functions.h"
 #include "pair_search.h"
+#include "proxies.h"
 #include "rotation.h"
 #include "solver_base.h"
 #include "sweep.h"
@@ -15,14 +17,34 @@
 #include <math.h>
 #include <string.h>
 
+// The first slot from i on whose mark is set, or count.
+static int32_t NextMarked(const uint8_t* marks, int32_t i, int32_t count)
+{
+    const uint8_t* at = i < count ? memchr(marks + i, 1, (size_t)(count - i)) : NULL;
+    return at != NULL ? (int32_t)(at - marks) : count;
+}
+
+// Whether anything but bullets moves. They do not meet each other.
+M2_NODISCARD static bool OthersMove(const m2World* world, int32_t movingCount)
+{
+    int32_t place = 0;
+    while (place < movingCount && world->bodies.bullets[world->solver.movingBodies[place]] != 0)
+    {
+        place += 1;
+    }
+    return place < movingCount;
+}
+
 // Lists the moving bullets that no joint holds, whatever touches them.
-static int32_t ListBullets(m2World* world, int32_t movingCount)
+static int32_t ListBullets(m2World* world)
 {
     int32_t count = 0;
-    for (int32_t place = 0; place < movingCount; ++place)
+    int32_t slots = world->bodies.maxBodyIndex;
+    for (int32_t i = NextMarked(world->bodies.bullets, 0, slots); i < slots;
+         i = NextMarked(world->bodies.bullets, i + 1, slots))
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (world->bodies.bullets[i] != 0 && world->bodies.types[i] == (uint8_t)m2_dynamicBody &&
+        if (world->bodies.alive[i] != 0 && world->bodies.disabled[i] == 0 &&
+            world->bodies.types[i] == (uint8_t)m2_dynamicBody && world->bodies.asleep[i] == 0 &&
             !m2JointsHold(world, i))
         {
             world->solver.meetings[count] = (m2BulletMeeting){i, -1, 1.0f};
@@ -37,13 +59,15 @@ static void MarkFreeBodies(m2World* world)
 {
     uint8_t* flies = world->solver.flies;
     memset(flies, 1, (size_t)world->bodies.maxBodyIndex);
-    for (int32_t pair = 0; pair < world->contacts.pairCount; ++pair)
+    const uint8_t* touching = world->contacts.pairTouching; // set anew before the solve
+    int32_t pairs = world->contacts.pairCount;
+    for (int32_t pair = NextMarked(touching, 0, pairs); pair < pairs;
+         pair = NextMarked(touching, pair + 1, pairs))
     {
         uint64_t key = world->contacts.pairKeys[pair];
         int32_t a = (int32_t)(key >> 32);
         int32_t b = (int32_t)(key & 0xFFFFFFFFu);
-        if (world->contacts.manifolds[pair].pointCount > 0 && world->shapes.shapeSensor[a] == 0 &&
-            world->shapes.shapeSensor[b] == 0)
+        if (world->shapes.shapeSensor[a] == 0 && world->shapes.shapeSensor[b] == 0)
         {
             flies[world->shapes.shapeBody[a]] = 0;
             flies[world->shapes.shapeBody[b]] = 0;
@@ -57,7 +81,7 @@ static void MarkFreeBodies(m2World* world)
 
 int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
 {
-    int32_t bulletCount = ListBullets(world, movingCount);
+    int32_t bulletCount = OthersMove(world, movingCount) ? ListBullets(world) : 0;
     if (bulletCount == 0)
     {
         return 0;
@@ -69,6 +93,7 @@ int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
         m2BulletMeeting meeting = world->solver.meetings[k];
         if (world->solver.flies[meeting.bullet] != 0)
         {
+            m2MeasureShapes(world, meeting.bullet); // here, since threads only read it
             world->solver.heldBack[meeting.bullet] = (m2Vec2){0.0f, 0.0f};
             world->solver.meetings[count] = meeting;
             count += 1;
@@ -127,29 +152,26 @@ static m2Aabb Grown(m2Aabb box, double by)
                     {box.upperBound.x + by, box.upperBound.y + by}};
 }
 
-// A box around all that a body with a reach passes on its way.
-static m2Aabb WayBox(const m2BodySweep* way, float reach)
+// A box around all that a bullet passes on its way.
+static m2Aabb BulletBox(const m2World* world, int32_t bullet)
 {
-    m2Pos2 end = {way->center0.x + way->moveX, way->center0.y + way->moveY};
-    m2Aabb box = {{Lower(way->center0.x, end.x), Lower(way->center0.y, end.y)},
-                  {Higher(way->center0.x, end.x), Higher(way->center0.y, end.y)}};
-    return Grown(box, (double)(reach + M2_SPECULATIVE_DISTANCE));
-}
-
-// A box around a body's whole way that needs no turn: cheaper than those of its
-// shapes, and wider.
-static m2Aabb RoughBox(const m2World* world, int32_t body, float reach)
-{
-    m2Pos2 p = world->bodies.transforms[body].p;
-    m2Vec2 move = world->solver.bodyStates[body].dp;
-    double r = (double)(3.0f * reach + m2AbsF(move.x) + m2AbsF(move.y) + M2_SPECULATIVE_DISTANCE);
-    return (m2Aabb){{p.x - r, p.y - r}, {p.x + r, p.y + r}};
+    m2Transform xf = world->bodies.transforms[bullet];
+    m2Vec2 lc = m2RotateVec2(xf.q, world->bodies.localCenters[bullet]);
+    m2Vec2 move = world->solver.bodyStates[bullet].dp;
+    m2Vec2 held = world->solver.heldBack[bullet];
+    m2Pos2 to = {xf.p.x + (double)lc.x, xf.p.y + (double)lc.y};
+    m2Pos2 from = {to.x - (double)move.x, to.y - (double)move.y};
+    to = (m2Pos2){to.x + (double)held.x, to.y + (double)held.y};
+    m2Aabb box = {{Lower(from.x, to.x), Lower(from.y, to.y)},
+                  {Higher(from.x, to.x), Higher(from.y, to.y)}};
+    return Grown(box, (double)(m2BodySize(world, bullet).reach + M2_SPECULATIVE_DISTANCE));
 }
 
 // The order of the list: by the left edge, then by the shape.
 M2_NODISCARD static bool ComesBefore(m2Crosser a, m2Crosser b)
 {
-    return a.left < b.left || (a.left == b.left && a.shape < b.shape);
+    return a.box.lowerBound.x < b.box.lowerBound.x ||
+           (a.box.lowerBound.x == b.box.lowerBound.x && a.shape < b.shape);
 }
 
 static void SiftDown(m2Crosser* heap, int32_t size, int32_t i)
@@ -247,7 +269,7 @@ M2_NODISCARD static bool InArea(const Area* area, m2Aabb box)
 
 // The area of the bullets, or of those that met something, each of their boxes
 // grown by a length.
-static Area BulletArea(m2World* world, int32_t bulletCount, bool onlyMet, double by)
+static Area BulletArea(const m2World* world, int32_t bulletCount, bool onlyMet, double by)
 {
     double inf = (double)INFINITY;
     Area area;
@@ -262,8 +284,7 @@ static Area BulletArea(m2World* world, int32_t bulletCount, bool onlyMet, double
                 continue;
             }
             int32_t i = world->solver.meetings[k].bullet;
-            m2BodySweep way = BulletWay(world, i);
-            m2Aabb box = Grown(WayBox(&way, m2BodySize(world, i).reach), by);
+            m2Aabb box = Grown(BulletBox(world, i), by);
             if (pass == 0)
             {
                 area.box = Around(area.box, box);
@@ -281,25 +302,91 @@ static Area BulletArea(m2World* world, int32_t bulletCount, bool onlyMet, double
     return area;
 }
 
-// Lists the moving shapes whose ways come near a box.
-static m2Crossers ListCrossers(m2World* world, int32_t movingCount, const Area* area)
+// The trees hold every shape in a box that it was in as the step began, and the
+// marks say whose boxes no longer hold them. All others are found by a tree,
+// with this much room for what a turn carries out of the box in between.
+#define TURN_ROOM M2_BOX_MARGIN
+// A body that turned by less than this cosine is not asked for its size: only
+// one of over 100 meters could need the room, with its end faster than sound.
+#define TURNED_COSINE 0.998f
+
+// A body's mark when its turn took it out of its boxes: where they are then does
+// not tell where it went.
+#define TURNED_OUT 2
+
+void m2MarkTurned(m2World* world, int32_t begin, int32_t end)
+{
+    float least = 1.0f;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        least = m2MinF(least, world->solver.bodyStates[i].dq.c);
+    }
+    if (least >= TURNED_COSINE)
+    {
+        return;
+    }
+    for (int32_t i = begin; i < end; ++i)
+    {
+        float c = world->solver.bodyStates[i].dq.c;
+        // Between the two ends of a turn no point goes further out than its
+        // distance times one minus the cosine of half the turn, which is at most
+        // half of one minus that of the turn.
+        if (c < TURNED_COSINE && 0.5f * (1.0f - c) * m2BodySize(world, i).reach > (float)TURN_ROOM)
+        {
+            world->solver.leftBoxes[i] = TURNED_OUT;
+        }
+    }
+}
+
+// Whether a shape that a tree holds is surely off all bullets' ways, by its boxes
+// at both ends of the step alone.
+M2_NODISCARD static bool SurelyOff(const Area* area, const m2Aabb* a, const m2Aabb* b)
+{
+    const m2Aabb* ways = &area->box;
+    double right = ways->upperBound.x + TURN_ROOM;
+    double left = ways->lowerBound.x - TURN_ROOM;
+    double top = ways->upperBound.y + TURN_ROOM;
+    double bottom = ways->lowerBound.y - TURN_ROOM;
+    return (a->lowerBound.x > right && b->lowerBound.x > right) ||
+           (a->upperBound.x < left && b->upperBound.x < left) ||
+           (a->lowerBound.y > top && b->lowerBound.y > top) ||
+           (a->upperBound.y < bottom && b->upperBound.y < bottom) ||
+           !InArea(area, Grown(Around(*a, *b), TURN_ROOM));
+}
+
+// The same for all shapes of a body that left its boxes.
+M2_NODISCARD static bool SurelyFar(const m2World* world, const Area* area, int32_t body)
+{
+    const m2TreeNode* nodes = world->broadphase.treeNodes[world->bodies.types[body]];
+    bool isFar = world->solver.leftBoxes[body] != TURNED_OUT;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1 && isFar;
+         s = world->shapes.shapeNext[s])
+    {
+        int32_t proxy = world->broadphase.proxyIds[s];
+        isFar = proxy == M2_NULL_NODE ||
+                SurelyOff(area, &nodes[proxy].aabb, &world->broadphase.reachBoxes[s]);
+    }
+    return isFar;
+}
+
+// Lists the shapes that left their boxes in the step and come near the bullets'
+// ways.
+static m2Crossers ListLeavers(m2World* world, const Area* area)
 {
     m2Crossers crossers = {0, 0.0};
-    for (int32_t place = 0; place < movingCount; ++place)
+    const uint8_t* left = world->solver.leftBoxes;
+    int32_t slots = world->bodies.maxBodyIndex;
+    for (int32_t i = 0; i < slots; ++i)
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (world->bodies.bullets[i] != 0 || m2BodyStands(world, i))
-        {
-            continue;
-        }
-        float reach = m2BodySize(world, i).reach;
-        if (!InArea(area, RoughBox(world, i, reach)))
+        if (left[i] == 0 || SurelyFar(world, area, i) || world->bodies.bullets[i] != 0 ||
+            m2BodyStands(world, i))
         {
             continue;
         }
         m2BodySweep way = m2StepSweep(world, i);
         m2Transform start = m2SweepPose(&way, 0.0f);
-        double bulge = (double)(m2AbsF(way.turn) * reach + M2_SPECULATIVE_DISTANCE);
+        double bulge =
+            (double)(m2AbsF(way.turn) * m2BodySize(world, i).reach + M2_SPECULATIVE_DISTANCE);
         for (int32_t s = world->bodies.bodyShapeHead[i]; s != -1; s = world->shapes.shapeNext[s])
         {
             if (world->shapes.shapeSensor[s] != 0)
@@ -312,8 +399,7 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, const Area* 
                                bulge);
             if (InArea(area, box))
             {
-                world->broadphase.reachBoxes[s] = box;
-                world->solver.crossers[crossers.count] = (m2Crosser){box.lowerBound.x, s, 0};
+                world->solver.crossers[crossers.count] = (m2Crosser){box, s, 0};
                 crossers.count += 1;
                 crossers.widest = Higher(crossers.widest, box.upperBound.x - box.lowerBound.x);
             }
@@ -323,10 +409,95 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, const Area* 
     return crossers;
 }
 
-m2Crossers m2FindCrossers(m2World* world, int32_t movingCount, int32_t bulletCount)
+m2Crossers m2FindCrossers(m2World* world, int32_t bulletCount)
 {
+    int32_t slots = world->bodies.maxBodyIndex;
+    if (memchr(world->solver.leftBoxes, 1, (size_t)slots) == NULL &&
+        memchr(world->solver.leftBoxes, TURNED_OUT, (size_t)slots) == NULL)
+    {
+        return (m2Crossers){0, 0.0};
+    }
     Area area = BulletArea(world, bulletCount, false, 0.0);
-    return ListCrossers(world, movingCount, &area);
+    return ListLeavers(world, &area);
+}
+
+// Goes through the shapes that may come near a box in the step: first those in
+// the list, then those that a tree holds near it.
+typedef struct NearShapes
+{
+    const m2World* world;
+    m2Aabb box;
+    m2Crossers crossers;
+    int32_t place; // in the list
+    int32_t tree;  // the one that is asked, -1 before the first
+    m2TreeCursor cursor;
+} NearShapes;
+
+// The first place in the list whose box begins no further left than x.
+static int32_t FirstCrosser(const m2World* world, int32_t count, double x)
+{
+    int32_t first = 0;
+    int32_t last = count;
+    while (first < last)
+    {
+        int32_t mid = first + (last - first) / 2;
+        if (world->solver.crossers[mid].box.lowerBound.x < x)
+        {
+            first = mid + 1;
+        }
+        else
+        {
+            last = mid;
+        }
+    }
+    return first;
+}
+
+static NearShapes BeginNear(const m2World* world, m2Aabb box, m2Crossers crossers)
+{
+    NearShapes n;
+    n.world = world;
+    n.box = box;
+    n.crossers = crossers;
+    n.place = FirstCrosser(world, crossers.count, box.lowerBound.x - crossers.widest);
+    n.tree = -1;
+    return n;
+}
+
+// The next shape of a body that moves and is no bullet, or -1 after the last.
+static int32_t NextNear(NearShapes* n)
+{
+    const m2World* world = n->world;
+    const m2Crosser* list = world->solver.crossers;
+    while (n->place < n->crossers.count && list[n->place].box.lowerBound.x <= n->box.upperBound.x)
+    {
+        const m2Crosser* crosser = &list[n->place];
+        n->place += 1;
+        if (m2Aabb_Overlaps(n->box, crosser->box))
+        {
+            return crosser->shape;
+        }
+    }
+    while (n->tree < M2_TREE_COUNT)
+    {
+        int32_t shape;
+        while (n->tree >= 0 && m2TreeNextQuery(&n->cursor, &shape))
+        {
+            int32_t body = world->shapes.shapeBody[shape];
+            if (world->solver.leftBoxes[body] == 0 && world->bodies.bullets[body] == 0 &&
+                !m2BodyStands(world, body))
+            {
+                return shape;
+            }
+        }
+        n->tree = n->tree < 0 ? (int32_t)m2_staticBody + 1 : n->tree + 1;
+        if (n->tree < M2_TREE_COUNT)
+        {
+            m2TreeBeginQuery(&n->cursor, &world->broadphase.trees[n->tree],
+                             world->broadphase.treeNodes[n->tree], Grown(n->box, TURN_ROOM));
+        }
+    }
+    return -1;
 }
 
 // A bullet and what it meets.
@@ -388,11 +559,13 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
     const m2ShapeGeometry* gb = &world->shapes.shapeGeometry[bulletShape];
     float dx = (float)(m->bulletWay.moveX - m->targetWay.moveX);
     float dy = (float)(m->bulletWay.moveY - m->targetWay.moveY);
-    float turns = m2AbsF(m->targetWay.turn) * m2CoreReach(ga, m->targetWay.localCenter) +
-                  m2AbsF(m->bulletWay.turn) * m2CoreReach(gb, m->bulletWay.localCenter);
+    m2DistanceProxy a = m2GeometryProxy(ga);
+    m2DistanceProxy b = m2GeometryProxy(gb);
+    float turns = m2AbsF(m->targetWay.turn) * m2CoreReach(&a, m->targetWay.localCenter) +
+                  m2AbsF(m->bulletWay.turn) * m2CoreReach(&b, m->bulletWay.localCenter);
     float speed = sqrtf(dx * dx + dy * dy) + turns;
-    float thinner = m2MinF(world->shapes.sweepSizes[bulletShape].thinnest,
-                           world->shapes.sweepSizes[shape].thinnest);
+    float thinner =
+        m2MinF(m2ShapeSize(world, bulletShape).thinnest, m2ShapeSize(world, shape).thinnest);
     if (!(speed >= 0.5f * thinner && speed > 0.0f && speed <= LONGEST_WAY))
     {
         return 1.0f; // the contacts catch it, or no part of the step is fine enough
@@ -404,8 +577,6 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
     {
         return 1.0f;
     }
-    m2DistanceProxy a = m2GeometryProxy(ga);
-    m2DistanceProxy b = m2GeometryProxy(gb);
     float t = 0.0f;
     for (int32_t iter = 0; iter < MEETING_LOOKS; ++iter)
     {
@@ -424,43 +595,43 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
     return 1.0f;
 }
 
-// The first place in the list whose box begins no further left than x.
-static int32_t FirstCrosser(const m2World* world, int32_t count, double x)
+// Whether a bullet and a body near each other so little in the step that MeetsAt
+// leaves all their shapes to the contacts. By bounds alone, as for a fast body: a
+// turn below a quarter is at most pi / 2 times its sine.
+M2_NODISCARD static bool SurelySlow(const m2World* world, int32_t bullet, m2SweepSize mine,
+                                    int32_t body)
 {
-    int32_t first = 0;
-    int32_t last = count;
-    while (first < last)
-    {
-        int32_t mid = first + (last - first) / 2;
-        if (world->solver.crossers[mid].left < x)
-        {
-            first = mid + 1;
-        }
-        else
-        {
-            last = mid;
-        }
-    }
-    return first;
+    const m2BodyState* a = &world->solver.bodyStates[bullet];
+    const m2BodyState* b = &world->solver.bodyStates[body];
+    m2Vec2 held = world->solver.heldBack[bullet];
+    m2SweepSize theirs = m2BodySize(world, body);
+    float dx = a->dp.x + held.x - b->dp.x;
+    float dy = a->dp.y + held.y - b->dp.y;
+    float turned = 1.58f * (m2AbsF(a->dq.s) * mine.reach + m2AbsF(b->dq.s) * theirs.reach);
+    float room = 0.499f * m2MinF(mine.thinnest, theirs.thinnest) - turned;
+    return a->dq.c > 0.0f && b->dq.c > 0.0f && room > 0.0f && dx * dx + dy * dy < room * room;
 }
 
-static m2BulletMeeting FirstMeeting(const m2World* world, int32_t bullet, m2Aabb box,
-                                    m2Crossers crossers)
+static m2BulletMeeting FirstMeeting(const m2World* world, int32_t bullet, m2Crossers crossers)
 {
     m2BulletMeeting none = {bullet, -1, 1.0f};
     m2BulletMeeting hit = none;
+    m2SweepSize size = m2BodySize(world, bullet);
     Meeting m;
-    m.bullet = bullet;
-    m.bulletWay = BulletWay(world, bullet);
-    for (int32_t k = FirstCrosser(world, crossers.count, box.lowerBound.x - crossers.widest);
-         k < crossers.count && world->solver.crossers[k].left <= box.upperBound.x; ++k)
+    m.bullet = -1; // until its way is asked for
+    NearShapes n = BeginNear(world, BulletBox(world, bullet), crossers);
+    for (int32_t shape = NextNear(&n); shape >= 0; shape = NextNear(&n))
     {
-        int32_t shape = world->solver.crossers[k].shape;
-        if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]))
+        m.target = world->shapes.shapeBody[shape];
+        if (SurelySlow(world, bullet, size, m.target))
         {
             continue;
         }
-        m.target = world->shapes.shapeBody[shape];
+        if (m.bullet < 0)
+        {
+            m.bullet = bullet;
+            m.bulletWay = BulletWay(world, bullet);
+        }
         m.targetWay = m2StepSweep(world, m.target);
         for (int32_t bs = world->bodies.bodyShapeHead[bullet]; bs != -1;
              bs = world->shapes.shapeNext[bs])
@@ -488,10 +659,7 @@ void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers cross
 {
     for (int32_t k = begin; k < end; ++k)
     {
-        int32_t i = world->solver.meetings[k].bullet;
-        m2BodySweep way = BulletWay(world, i);
-        world->solver.meetings[k] =
-            FirstMeeting(world, i, WayBox(&way, m2BodySize(world, i).reach), crossers);
+        world->solver.meetings[k] = FirstMeeting(world, world->solver.meetings[k].bullet, crossers);
     }
 }
 
@@ -596,7 +764,7 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
     m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[bulletShape]);
     float x = o->moves ? (float)o->way.moveX : 0.0f;
     float y = o->moves ? (float)o->way.moveY : 0.0f;
-    turns += o->moves ? m2AbsF(o->way.turn) * m2CoreReach(g, o->way.localCenter) : 0.0f;
+    turns += o->moves ? m2AbsF(o->way.turn) * m2CoreReach(&a, o->way.localCenter) : 0.0f;
     float t = c->from;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS && t < goal; ++iter)
     {
@@ -692,12 +860,11 @@ M2_NODISCARD static bool WallBlocks(const m2World* world, const Carry* c, const 
 M2_NODISCARD static bool MoverBlocks(const m2World* world, const Carry* c, const CarryWay* w,
                                      m2Crossers movers)
 {
-    for (int32_t k = FirstCrosser(world, movers.count, w->box.lowerBound.x - movers.widest);
-         k < movers.count && world->solver.crossers[k].left <= w->box.upperBound.x; ++k)
+    NearShapes n = BeginNear(world, w->box, movers);
+    for (int32_t shape = NextNear(&n); shape >= 0; shape = NextNear(&n))
     {
-        int32_t shape = world->solver.crossers[k].shape;
         int32_t other = world->shapes.shapeBody[shape];
-        if (other == c->m.target || !m2Aabb_Overlaps(w->box, world->broadphase.reachBoxes[shape]))
+        if (other == c->m.target)
         {
             continue;
         }
@@ -725,7 +892,7 @@ M2_NODISCARD static bool LocksLetGo(const m2World* world, const Carry* c)
 
 // Whether the bullet gets to the end of the step with the body, with nothing in
 // its way.
-M2_NODISCARD static bool GoesClear(m2World* world, const Carry* c, m2Crossers movers)
+M2_NODISCARD static bool GoesClear(const m2World* world, const Carry* c, m2Crossers movers)
 {
     CarryWay w = WayToGoal(c, 1.0f, m2BodySize(world, c->m.bullet).reach);
     return !WallBlocks(world, c, &w) && !MoverBlocks(world, c, &w, movers);
@@ -733,7 +900,7 @@ M2_NODISCARD static bool GoesClear(m2World* world, const Carry* c, m2Crossers mo
 
 // Whether no wall lies before the impact, which only a bullet that a sweep of
 // the substeps cut off can have.
-M2_NODISCARD static bool ComesClear(m2World* world, const Carry* c)
+M2_NODISCARD static bool ComesClear(const m2World* world, const Carry* c)
 {
     m2Vec2 held = world->solver.heldBack[c->m.bullet];
     if (held.x == 0.0f && held.y == 0.0f)
@@ -752,7 +919,7 @@ M2_NODISCARD static bool ComesClear(m2World* world, const Carry* c)
 
 // How far any bullet that met something can be taken from there at most;
 // negative when none did.
-static double LongestCarry(m2World* world, int32_t bulletCount)
+static double LongestCarry(const m2World* world, int32_t bulletCount)
 {
     double longest = -1.0;
     for (int32_t k = 0; k < bulletCount; ++k)
@@ -773,7 +940,7 @@ static double LongestCarry(m2World* world, int32_t bulletCount)
     return longest;
 }
 
-void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount)
+void m2SettleMeetings(m2World* world, int32_t bulletCount)
 {
     double longest = LongestCarry(world, bulletCount);
     if (longest < 0.0)
@@ -781,7 +948,7 @@ void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount)
         return;
     }
     Area area = BulletArea(world, bulletCount, true, longest);
-    m2Crossers movers = ListCrossers(world, movingCount, &area);
+    m2Crossers movers = ListLeavers(world, &area);
     for (int32_t k = 0; k < bulletCount; ++k)
     {
         m2BulletMeeting meeting = world->solver.meetings[k];
@@ -795,6 +962,7 @@ void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount)
         if (LocksLetGo(world, &c) && ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
             world->bodies.transforms[meeting.bullet] = CarriedPose(&c, 1.0f);
+            m2MarkLeavers(world, meeting.bullet, meeting.bullet + 1);
         }
     }
 }

@@ -140,8 +140,12 @@ static void ApplyImpulse(Pair* p, const Arms* r, m2f8 px, m2f8 py)
 
 // The separation now. The rows keep their prepare-time arms; only the
 // gap follows the bodies, through the arms turned by each body's
-// rotation since the step began.
-static m2f8 Separation(const m2LanePoint* point, const Arms* r, const Drift* d, const Pair* p)
+// rotation since the step began. A shape's radius does not turn: a ball
+// that rolls touches with ever other points, and the one that touched as
+// the step began rises off the ground. So the part of each arm that is a
+// radius, which lies along the normal, is put back where it was.
+static m2f8 Separation(const m2ContactBlock* b, const m2LanePoint* point, const Arms* r,
+                       const Drift* d, const Pair* p)
 {
     m2f8 ax = m2F8NegMulAdd(d->qAs, r->ay, m2F8Mul(d->qAc, r->ax));
     m2f8 ay = m2F8MulAdd(d->qAs, r->ax, m2F8Mul(d->qAc, r->ay));
@@ -149,7 +153,14 @@ static m2f8 Separation(const m2LanePoint* point, const Arms* r, const Drift* d, 
     m2f8 by = m2F8MulAdd(d->qBs, r->bx, m2F8Mul(d->qBc, r->by));
     m2f8 sx = m2F8Add(d->dx, m2F8Sub(bx, ax));
     m2f8 sy = m2F8Add(d->dy, m2F8Sub(by, ay));
-    return m2F8MulAdd(sy, p->ny, m2F8MulAdd(sx, p->nx, m2F8Load(point->gap)));
+    m2f8 s = m2F8MulAdd(sy, p->ny, m2F8MulAdd(sx, p->nx, m2F8Load(point->gap)));
+    if (!b->round)
+    {
+        return s;
+    }
+    m2f8 one = m2F8Set1(1.0f);
+    s = m2F8NegMulAdd(m2F8Load(b->radiusA), m2F8Sub(one, d->qAc), s);
+    return m2F8NegMulAdd(m2F8Load(b->radiusB), m2F8Sub(one, d->qBc), s);
 }
 
 // The normal rows. The row's impulse is
@@ -172,7 +183,7 @@ static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, fl
     {
         m2LanePoint* point = &b->points[reversed ? b->pointCount - 1 - i : i];
         Arms r = LoadArms(point);
-        m2f8 s = Separation(point, &r, d, p);
+        m2f8 s = Separation(b, point, &r, d, p);
         m2f8 open = m2F8GT(s, zero);
         m2f8 push = soft ? m2F8Max(m2F8Mul(pushRate, s), maxPush) : zero;
         m2f8 target = m2F8Select(open, m2F8Mul(s, m2F8Set1(invH)), push);
@@ -359,6 +370,8 @@ void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane
     block->rollingResistance[lane] = c->rollingResistance;
     block->rollingMass[lane] = c->rollingMass;
     block->rollingImpulse[lane] = c->rollingImpulse;
+    block->radiusA[lane] = c->radiusA;
+    block->radiusB[lane] = c->radiusB;
     block->pushRate[lane] = c->pushRate;
     block->massScale[lane] = c->massScale;
     block->impulseScale[lane] = c->impulseScale;
@@ -396,13 +409,16 @@ void m2MarkContactBlock(m2ContactBlock* block)
 {
     float restitution = 0.0f;
     float resistance = 0.0f;
+    float radius = 0.0f;
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
         restitution = m2MaxF(restitution, block->restitution[lane]);
         resistance = m2MaxF(resistance, block->rollingResistance[lane]);
+        radius = m2MaxF(radius, m2MaxF(block->radiusA[lane], block->radiusB[lane]));
     }
     block->bounces = restitution > 0.0f;
     block->rolls = resistance > 0.0f;
+    block->round = radius > 0.0f;
 }
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)
@@ -424,6 +440,8 @@ void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConst
     c->rollingResistance = block->rollingResistance[lane];
     c->rollingMass = block->rollingMass[lane];
     c->rollingImpulse = block->rollingImpulse[lane];
+    c->radiusA = block->radiusA[lane];
+    c->radiusB = block->radiusB[lane];
     c->pushRate = block->pushRate[lane];
     c->massScale = block->massScale[lane];
     c->impulseScale = block->impulseScale[lane];

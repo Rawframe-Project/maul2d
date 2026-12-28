@@ -368,10 +368,11 @@ typedef struct m2BulletMeeting
     float t;
 } m2BulletMeeting;
 
-// A moving shape near a bullet's way, and the left edge of its own way's box.
+// A shape near a bullet's way that left its broadphase box in the step, and the
+// box around its own way.
 typedef struct m2Crosser
 {
-    double left;
+    m2Aabb box;
     int32_t shape;
     int32_t pad;
 } m2Crosser;

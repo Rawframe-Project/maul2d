@@ -16,7 +16,7 @@ contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base
 contact_solver: contact_constraint contact_kernel contact_prepare graph_color joint_solver solver_base world_internal
 core:
 cpu:
-crossing: distance geometry joint_edges math_functions pair_search rotation solver_base sweep world_internal
+crossing: distance dynamic_tree geometry joint_edges math_functions pair_search proxies rotation solver_base sweep world_internal
 decompose: core fpenv geometry
 destruction: body distance fpenv geometry journal object_ids world_internal
 distance: world_internal

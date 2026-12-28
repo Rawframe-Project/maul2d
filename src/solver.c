@@ -56,11 +56,9 @@ static m2BodyState StartState(const m2World* world, int32_t i)
 // Lists the bodies the integrator moves, in slot order, and starts every
 // body's solver state, and the padding lanes' dummy after them: the
 // contacts read a still body's too.
-static int32_t ListMovingBodies(m2World* world, bool* crossing)
+static int32_t ListMovingBodies(m2World* world)
 {
     int32_t count = 0;
-    uint8_t any = 0; // whether a body is a bullet
-    uint8_t all = 1; // and whether each is
     int32_t dummy = world->bodies.bodyCapacity;
     world->solver.bodyStates[dummy] = StartState(world, dummy);
     for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
@@ -70,11 +68,8 @@ static int32_t ListMovingBodies(m2World* world, bool* crossing)
         {
             world->solver.movingBodies[count] = i;
             count += 1;
-            any |= world->bodies.bullets[i];
-            all &= world->bodies.bullets[i];
         }
     }
-    *crossing = any != 0 && all == 0;
     return count;
 }
 
@@ -138,7 +133,6 @@ enum
     STAGE_CONTINUOUS,
     STAGE_FAST,
     STAGE_MEET,
-    STAGE_LEAVERS,
     STAGE_COLOR,
 };
 
@@ -163,8 +157,7 @@ typedef struct StepWork
     float invH;
     bool firstSubstep;
     int32_t movingCount; // bodies the integrator moves
-    bool crossing;       // whether a bullet and another body are among them
-    int32_t freeBullets; // of those, the ones that crossing.c looks at
+    int32_t freeBullets; // the bullets that crossing.c looks at
     m2Crossers crossers;
     m2ContactStage op; // what the color stages run
 } StepWork;
@@ -227,7 +220,7 @@ static void PlanStep(m2World* world, StepWork* w, float h, float invH)
     w->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
     w->plan.invH = invH;
     w->plan.reversed = false;
-    w->movingCount = ListMovingBodies(world, &w->crossing);
+    w->movingCount = ListMovingBodies(world);
     w->joints =
         (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
                              (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
@@ -399,17 +392,16 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_FAST:
         m2SweepFastBodies(w->world, begin, end);
-        if (w->freeBullets == 0)
+        // Every body of the range is where the step leaves it, but for the
+        // bullets that meet something.
+        m2MarkLeavers(w->world, begin, end);
+        if (w->freeBullets > 0)
         {
-            // Every body of the range is where the step leaves it.
-            m2MarkLeavers(w->world, begin, end);
+            m2MarkTurned(w->world, begin, end);
         }
         break;
     case STAGE_MEET:
         m2MeetCrossers(w->world, begin, end, w->crossers);
-        break;
-    case STAGE_LEAVERS:
-        m2MarkLeavers(w->world, begin, end);
         break;
     default:
         RunColor(w, stage - STAGE_COLOR, begin, end);
@@ -464,7 +456,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
                 JOINT_BLOCK);
     m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
                 LANE_BLOCK);
-    w.freeBullets = w.crossing ? m2ListFreeBullets(world, w.movingCount) : 0;
+    w.freeBullets = m2ListFreeBullets(world, w.movingCount);
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
         Substep(&w, sub);
@@ -481,13 +473,9 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     // And then the bullets meet the bodies that moved.
     if (w.freeBullets > 0)
     {
-        w.crossers = m2FindCrossers(world, w.movingCount, w.freeBullets);
-        if (w.crossers.count > 0)
-        {
-            m2StagesRun(&w.runner, STAGE_MEET, w.freeBullets, BULLET_BLOCK);
-            m2SettleMeetings(world, w.movingCount, w.freeBullets);
-        }
-        m2StagesRun(&w.runner, STAGE_LEAVERS, world->bodies.maxBodyIndex, BODY_BLOCK);
+        w.crossers = m2FindCrossers(world, w.freeBullets);
+        m2StagesRun(&w.runner, STAGE_MEET, w.freeBullets, BULLET_BLOCK);
+        m2SettleMeetings(world, w.freeBullets);
     }
     m2StagesEnd(&w.runner);
     BreakJoints(world, invH);

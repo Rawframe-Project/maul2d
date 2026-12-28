@@ -24,6 +24,7 @@
 
 #include "contact.h"
 #include "distance.h"
+#include "fpenv.h"
 #include "joint_edges.h"
 #include "kept_contact.h"
 #include "math_functions.h"
@@ -459,22 +460,24 @@ M2_NODISCARD static bool MeasureFast(const m2World* world, int32_t body, FastSwe
     {
         if (SweepsAsFast(world, sh))
         {
-            const m2ShapeGeometry* g = &world->shapes.shapeGeometry[sh];
-            float core = m2CoreReach(g, lc);
-            thinnest = m2MinF(thinnest, m2ShapeThinnest(g));
+            m2DistanceProxy proxy = m2GeometryProxy(&world->shapes.shapeGeometry[sh]);
+            float core = m2CoreReach(&proxy, lc);
+            thinnest = m2MinF(thinnest, m2ShapeSize(world, sh).thinnest);
             reach = m2MaxF(reach, core);
-            extent = m2MaxF(extent, core + m2GeometryProxy(g).radius);
+            extent = m2MaxF(extent, core + proxy.radius);
             any = true;
         }
     }
     m2Vec2 move = world->solver.bodyStates[body].dp;
-    s->way = m2StepSweep(world, body);
-    float speed = sqrtf(move.x * move.x + move.y * move.y) + m2AbsF(s->way.turn) * reach;
+    m2Rot dq = world->solver.bodyStates[body].dq;
+    float turn = m2Atan2Work(dq.s, dq.c);
+    float speed = sqrtf(move.x * move.x + move.y * move.y) + m2AbsF(turn) * reach;
     if (!any || speed <= M2_FAST_FRACTION * thinnest)
     {
         return false;
     }
     s->body = body;
+    s->way = m2SweepWithTurn(world, body, turn);
     s->extent = extent;
     s->speed = speed;
     return true;
@@ -664,6 +667,17 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
     }
 }
 
+// Out of line: inside the loop below it would cost every slow body some moves
+// of registers.
+M2_NOINLINE static void SweepIfFast(m2World* world, int32_t body)
+{
+    FastSweep s;
+    if (MeasureFast(world, body, &s))
+    {
+        SweepFastBody(world, &s);
+    }
+}
+
 void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
 {
     for (int32_t i = begin; i < end; ++i)
@@ -674,17 +688,14 @@ void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
         {
             continue;
         }
-        FastSweep s;
-        if (SurelySlow(world, i))
+        if (!SurelySlow(world, i))
         {
-#ifndef NDEBUG
-            M2_ASSERT(!MeasureFast(world, i, &s));
-#endif
+            SweepIfFast(world, i);
             continue;
         }
-        if (MeasureFast(world, i, &s))
-        {
-            SweepFastBody(world, &s);
-        }
+#ifndef NDEBUG
+        FastSweep s;
+        M2_ASSERT(!MeasureFast(world, i, &s));
+#endif
     }
 }

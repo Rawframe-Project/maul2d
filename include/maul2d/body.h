@@ -220,27 +220,29 @@ extern "C"
     /// width, and by the same rules. A stale id counts one misuse. Journaled.
     ///
     /// A bullet that flies free is also not passed by a body that crosses
-    /// its way, however fast that body is and however slow the bullet: by
-    /// one that is no lighter than the bullet, whatever it touches or hangs
-    /// on, such as a car on a road, a train with crates on it, a door or a
-    /// link of a chain, and by a lighter one that flies free, too. The two
-    /// then end the step together, and the contact of the next step changes
-    /// their velocities. To fly free is to have no contact as the step
-    /// begins and no joint but a filter joint; a bullet with a locked linear
-    /// axis does not. A higher dominance counts as heavier. Rounding decides
-    /// between equal masses, so do not build on them.
+    /// its way and is no lighter than it, however fast that body is, however
+    /// slow the bullet, and whatever the body touches or hangs on: a car on
+    /// a road, a train with crates on it, a door, a link of a chain, a ball
+    /// that rolls. The bullet then ends the step at that body, and the
+    /// contact of the next step changes the velocities. To fly free is to
+    /// have no contact as the step begins, with a shape or a particle, and
+    /// no joint but a filter joint. A higher dominance counts as heavier.
     ///
     /// Without that, a bullet meets a body that moves only where it is after
     /// each substep, and a fast one can pass it. So it is
-    /// - for a bullet that rests on something, hangs on a joint or has a
-    ///   locked axis,
-    /// - for a lighter body that touches something or hangs on a joint,
+    /// - for a bullet that rests on something, hangs on a joint, sleeps, or
+    ///   is locked against an axis that the body moves along,
+    /// - for a lighter body, which can be made a bullet itself,
     /// - when something else is in the way of the two within the step,
     /// - for a body that a wall stops in the step, and for a second body in
     ///   the same step,
-    /// - for a few shots at a body that turns by more than some 10 degrees in
-    ///   a step, and for more of them above 20.
-    /// Shorter steps help. Two bullets never stop each other.
+    /// - for a few shots at a body, other than a ball, that turns by more
+    ///   than some 10 degrees in a step, and for more of them above 20,
+    /// - for a few shots that go in between two bodies jointed together, such
+    ///   as the head and the chest of a ragdoll, while the two turn fast.
+    /// Shorter steps help. Two bullets never stop each other, and a heavy
+    /// body that hits a bullet can press it through a thin plate that comes
+    /// toward them.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

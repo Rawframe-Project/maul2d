@@ -25,27 +25,30 @@
 
 #include "world_internal.h"
 
-// Lists in solver.meetings the bullets that fly free as the step begins, of the
-// bodies at the first movingCount places of solver.movingBodies, and says how
-// many.
+// Lists in solver.meetings the bullets that fly free as the step begins and says
+// how many; none when no other of the step's moving bodies is there to be met.
 int32_t m2ListFreeBullets(m2World* world, int32_t movingCount);
 
-// The moving shapes near the bullets' ways, in solver.crossers by the left
-// edge of the box around each one's way, which is in broadphase.reachBoxes
-// until the step sets those anew.
+// The shapes near the bullets' ways that no tree finds there, in solver.crossers
+// by the left edge of the box around each one's way.
 typedef struct m2Crossers
 {
     int32_t count;
     double widest; // of those boxes
 } m2Crossers;
 
-// Lists the moving shapes near the ways of the listed bullets.
-m2Crossers m2FindCrossers(m2World* world, int32_t movingCount, int32_t bulletCount);
+// Marks in solver.leftBoxes, beside those that m2MarkLeavers marked, the bodies
+// of the slots [begin, end) whose turn took them out of their boxes for a while.
+// Ranges may run at once.
+void m2MarkTurned(m2World* world, int32_t begin, int32_t end);
+// Lists the marked shapes near the ways of the listed bullets. The trees are
+// still those that the step began with.
+m2Crossers m2FindCrossers(m2World* world, int32_t bulletCount);
 // Finds what each bullet at places [begin, end) of the list meets. Ranges may
 // run at once.
 void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers crossers);
-// Puts the bullets that met something where they end the step, on the calling
-// thread.
-void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount);
+// Puts the bullets that met something where they end the step, and marks those
+// that left their boxes by it, on the calling thread.
+void m2SettleMeetings(m2World* world, int32_t bulletCount);
 
 #endif // MAUL2D_SRC_CROSSING_H

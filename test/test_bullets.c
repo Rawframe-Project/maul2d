@@ -822,6 +822,68 @@ static void TestWallBeforeTheMeeting(void)
     }
 }
 
+// A long rod turns about its middle. In the middle of the step its end is
+// further out than at either end of it, and out of the box that a tree holds.
+static void TestEndOfATurningRod(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        float half = 0.2f + 0.2f * (float)i / SHOTS; // of its turn in the step
+        Mover rod = {m2_kinematicBody, {0.0, 0.0}, {0.0f, 0.0f}, 2.0f * half / s_step, false};
+        m2BodyId turning = AddBox(world, rod, 10.0f, 0.05f);
+        m2Body_SetTransform(world, turning, (m2Pos2){0.0, 0.0}, m2MakeRot(-half));
+        Mover shot = {m2_dynamicBody, {9.94, 1.7}, {0.0f, -200.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        Step(world, s_step, 4);
+        CHECK(m2Body_GetPosition(world, bullet).y > 0.5, "it goes up with the rod's end");
+        m2DestroyWorld(world);
+    }
+}
+
+// Above 10 km a step no part of it is told apart finely enough: the two do not
+// meet, and the bullet stays where it is.
+static void TestNoMeetingOnTooLongAWay(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        double step = 0.2; // at 60 Hz no body is fast enough
+        double way = i == 0 ? 9000.0 : 11000.0;
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        Mover fast = {
+            m2_kinematicBody, {-0.5 * way, 0.0}, {(float)(way / step), 0.0f}, 0.0f, false};
+        AddBox(world, fast, 0.5f, 0.5f);
+        Step(world, (float)step, 4);
+        bool met = m2Body_GetPosition(world, bullet).x > 1.0;
+        CHECK(met == (i == 0), "only the shorter way takes it along");
+        m2DestroyWorld(world);
+    }
+}
+
+// A bullet that touches a particle does not fly free.
+static void TestParticleHoldsTheBullet(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        def.particleCapacity = 4;
+        m2World* world = NewWorld(&def);
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        EmitParticle(world, (m2Pos2){0.0, i == 0 ? 0.08 : 3.0}, (m2Vec2){0.0f, 0.0f}, 0);
+        Mover plate = {m2_kinematicBody, {-1.5, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        AddBox(world, plate, 0.05f, 0.5f);
+        Step(world, s_step, 4);
+        Step(world, s_step, 4);
+        bool met = m2Body_GetPosition(world, bullet).x > 0.3;
+        CHECK(met == (i == 1), "only the bullet that touches none goes along");
+        m2DestroyWorld(world);
+    }
+}
+
 // A ball that rolls on a floor takes the bullet along its way, and its turn
 // does not take it round into the floor.
 static void TestRollingBallTakesTheBullet(void)
@@ -1220,6 +1282,9 @@ int main(void)
     TestDeepArrivalStays();
     TestWallBeforeTheMeeting();
     TestRollingBallTakesTheBullet();
+    TestEndOfATurningRod();
+    TestNoMeetingOnTooLongAWay();
+    TestParticleHoldsTheBullet();
     TestHeldBodyGoesItsWay();
     TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();
