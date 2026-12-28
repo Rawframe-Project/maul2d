@@ -56,7 +56,7 @@ static m2BodyState StartState(const m2World* world, int32_t i)
 // Lists the bodies the integrator moves, in slot order, and starts every
 // body's solver state, and the padding lanes' dummy after them: the
 // contacts read a still body's too.
-static int32_t ListMovingBodies(m2World* world, bool* bullets, bool* crossing)
+static int32_t ListMovingBodies(m2World* world, bool* crossing)
 {
     int32_t count = 0;
     uint8_t any = 0; // whether a body is a bullet
@@ -74,7 +74,6 @@ static int32_t ListMovingBodies(m2World* world, bool* bullets, bool* crossing)
             all &= world->bodies.bullets[i];
         }
     }
-    *bullets = any != 0;
     *crossing = any != 0 && all == 0;
     return count;
 }
@@ -164,8 +163,7 @@ typedef struct StepWork
     float invH;
     bool firstSubstep;
     int32_t movingCount; // bodies the integrator moves
-    bool bullets;        // whether a bullet is among them
-    bool crossing;       // and another body too
+    bool crossing;       // whether a bullet and another body are among them
     m2Crossers crossers;
     m2ContactStage op; // what the color stages run
 } StepWork;
@@ -228,7 +226,7 @@ static void PlanStep(m2World* world, StepWork* w, float h, float invH)
     w->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
     w->plan.invH = invH;
     w->plan.reversed = false;
-    w->movingCount = ListMovingBodies(world, &w->bullets, &w->crossing);
+    w->movingCount = ListMovingBodies(world, &w->crossing);
     w->joints =
         (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
                              (size_t)world->contacts.pairCapacity * sizeof(m2ContactConstraint));
@@ -465,6 +463,10 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
                 JOINT_BLOCK);
     m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
                 LANE_BLOCK);
+    if (w.crossing)
+    {
+        m2MarkFreeBodies(world);
+    }
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
         Substep(&w, sub);
@@ -477,10 +479,6 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     m2RunContactOverflow(world, &w.plan, m2_stageStore);
     m2StagesRun(&w.runner, STAGE_FINISH, w.movingCount, BODY_BLOCK);
     // Then the fast bodies sweep from where the step began.
-    if (w.bullets)
-    {
-        m2MarkPressedBullets(world);
-    }
     m2StagesRun(&w.runner, STAGE_FAST, world->bodies.maxBodyIndex, BULLET_BLOCK);
     // And then the bullets meet the bodies that moved.
     if (w.crossing)

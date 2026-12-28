@@ -10,9 +10,8 @@
 // sweep in any order, on any thread. Iteration counts are capped, and
 // hitting the cap is documented behavior (slight overlap next substep,
 // which the speculative solver then resolves).
-// A bullet sweeps here against what stands; the bodies that move it meets
-// once a step, in crossing.c. One on a joint sweeps against those here too,
-// where they are after the substep. Bullets do not sweep against other bullets.
+// A bullet that flies free meets the free bodies that move once a step, in
+// crossing.c. Bullets do not sweep against other bullets.
 // A bullet against a shape whose contact holds it slides along it; see
 // ImpactOn.
 //
@@ -24,6 +23,7 @@
 #include "ccd.h"
 
 #include "contact.h"
+#include "crossing.h"
 #include "distance.h"
 #include "joint_edges.h"
 #include "kept_contact.h"
@@ -167,7 +167,7 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
     }
     int32_t other = world->shapes.shapeBody[shape];
     if (other == body || world->bodies.bullets[other] != 0 ||
-        (!m2BodyStands(world, other) && !m2JointsHold(world, body)))
+        (!m2BodyStands(world, other) && m2MeetsOnceAStep(world, body, other)))
     {
         return false; // self, another bullet, or a body that crossing.c meets
     }
@@ -397,10 +397,7 @@ void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
 // contact, the body slides along it unless the step takes it deeper than
 // the target; without one, the body stays where the step began. A body
 // writes only its own pose and the static shapes do not move, so bodies
-// sweep in any order, on any thread. A bullet has the sweeps of its
-// substeps, but a heavy body can press it through a thin floor by moves too
-// short for those: one that ended the step deeper in a shape that stands and
-// has a contact with it sweeps here too.
+// sweep in any order, on any thread.
 
 #define M2_FAST_FRACTION 0.5f // of the thinnest extent, the move that sweeps
 
@@ -428,11 +425,23 @@ M2_NODISCARD static bool SweepsAsFast(const m2World* world, int32_t shape)
 // Measures the body's shapes the first time.
 M2_NODISCARD static bool SurelySlow(m2World* world, int32_t body)
 {
-    m2SweepSize size = m2BodySize(world, body);
+    float thinnest = 1.0e30f;
+    float reach = 0.0f;
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        m2SweepSize* size = &world->shapes.sweepSizes[s];
+        if (size->reach == 0.0f)
+        {
+            *size = m2MeasureSweepSize(&world->shapes.shapeGeometry[s]);
+        }
+        thinnest = m2MinF(thinnest, size->thinnest);
+        reach = m2MaxF(reach, size->reach);
+    }
+    m2Vec2 lc = world->bodies.localCenters[body];
     m2Vec2 move = world->solver.bodyStates[body].dp;
     m2Rot dq = world->solver.bodyStates[body].dq;
-    float turned = 1.58f * m2AbsF(dq.s) * size.reach;
-    float room = 0.998f * M2_FAST_FRACTION * size.thinnest - turned;
+    float turned = 1.58f * m2AbsF(dq.s) * (reach + m2AbsF(lc.x) + m2AbsF(lc.y));
+    float room = 0.998f * M2_FAST_FRACTION * thinnest - turned;
     return dq.c > 0.0f && room > 0.0f && move.x * move.x + move.y * move.y < room * room;
 }
 
@@ -608,40 +617,8 @@ M2_NODISCARD static bool FastMayHit(const m2World* world, const FastSweep* s, in
         return true;
     }
     m2Pos2 end = {s->way.center0.x + s->way.moveX, s->way.center0.y + s->way.moveY};
-    // A pressed bullet is held at the surface of a link that it touches, as at
-    // any other shape: let in, it would be past the link a step later.
-    bool held = world->bodies.bullets[s->body] != 0 && m2TouchingPair(world, shape, target) >= 0;
     return ChainSide(world, target, s->way.center0) >= 0.0f &&
-           (held || ChainSide(world, target, end) < -M2_TOI_TARGET);
-}
-
-// The first impact of a fast body with the shapes of one tree whose bodies
-// stand, if before minT.
-static float SweepTree(const m2World* world, const FastSweep* s, m2Aabb sweep, int32_t tree,
-                       float minT)
-{
-    m2TreeCursor cursor;
-    m2TreeBeginQuery(&cursor, &world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
-                     sweep);
-    int32_t target;
-    while (m2TreeNextQuery(&cursor, &target))
-    {
-        int32_t other = world->shapes.shapeBody[target];
-        if (!m2BodyStands(world, other) || world->bodies.bullets[other] != 0 ||
-            m2JointsForbidPair(world, s->body, other))
-        {
-            continue;
-        }
-        for (int32_t sh = world->bodies.bodyShapeHead[s->body]; sh != -1;
-             sh = world->shapes.shapeNext[sh])
-        {
-            if (SweepsAsFast(world, sh) && FastMayHit(world, s, sh, target))
-            {
-                minT = FastImpact(world, s, sh, target, minT);
-            }
-        }
-    }
-    return minT;
+           ChainSide(world, target, end) < -M2_TOI_TARGET;
 }
 
 static void SweepFastBody(m2World* world, const FastSweep* s)
@@ -655,12 +632,25 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
     sweep.upperBound.x = (s->way.center0.x > x1 ? s->way.center0.x : x1) + r;
     sweep.upperBound.y = (s->way.center0.y > y1 ? s->way.center0.y : y1) + r;
     float minT = 1.0f;
-    // A bullet is here because something presses it, into whatever stands.
-    minT = SweepTree(world, s, sweep, (int32_t)m2_staticBody, minT);
-    if (world->bodies.bullets[s->body] != 0)
+    int32_t tree = (int32_t)m2_staticBody;
+    m2TreeCursor cursor;
+    m2TreeBeginQuery(&cursor, &world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
+                     sweep);
+    int32_t target;
+    while (m2TreeNextQuery(&cursor, &target))
     {
-        minT = SweepTree(world, s, sweep, (int32_t)m2_kinematicBody, minT);
-        minT = SweepTree(world, s, sweep, (int32_t)m2_dynamicBody, minT);
+        if (m2JointsForbidPair(world, s->body, world->shapes.shapeBody[target]))
+        {
+            continue;
+        }
+        for (int32_t sh = world->bodies.bodyShapeHead[s->body]; sh != -1;
+             sh = world->shapes.shapeNext[sh])
+        {
+            if (SweepsAsFast(world, sh) && FastMayHit(world, s, sh, target))
+            {
+                minT = FastImpact(world, s, sh, target, minT);
+            }
+        }
     }
     if (minT < 1.0f)
     {
@@ -672,42 +662,11 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
     }
 }
 
-void m2MarkPressedBullets(m2World* world)
-{
-    memset(world->solver.bulletPressed, 0, (size_t)world->bodies.maxBodyIndex);
-    for (int32_t pair = 0; pair < world->contacts.pairCount; ++pair)
-    {
-        const m2Manifold* manifold = &world->contacts.manifolds[pair];
-        int32_t a = (int32_t)(world->contacts.pairKeys[pair] >> 32);
-        int32_t b = (int32_t)(world->contacts.pairKeys[pair] & 0xFFFFFFFFu);
-        bool lower = world->bodies.bullets[world->shapes.shapeBody[a]] != 0;
-        int32_t body = world->shapes.shapeBody[lower ? a : b];
-        int32_t other = world->shapes.shapeBody[lower ? b : a];
-        if (world->bodies.bullets[body] == 0 || world->bodies.bullets[other] != 0 ||
-            manifold->pointCount == 0 || !m2BodyStands(world, other))
-        {
-            continue;
-        }
-        m2Vec2 n = m2ContactNormal(world, pair); // from the lower shape
-        const m2BodyState* state = &world->solver.bodyStates[body];
-        float into = (state->dp.x * n.x + state->dp.y * n.y) * (lower ? 1.0f : -1.0f);
-        float gap = manifold->points[0].separation;
-        gap = manifold->pointCount == 2 ? m2MinF(gap, manifold->points[1].separation) : gap;
-        // What its turn adds, by a bound: see SurelySlow.
-        float turned = 1.58f * m2AbsF(state->dq.s) * m2BodySize(world, body).reach;
-        if (into + 2.0f * turned > m2MaxF(gap, 0.0f) + M2_TOI_TARGET)
-        {
-            world->solver.bulletPressed[body] = 1;
-        }
-    }
-}
-
 void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
 {
     for (int32_t i = begin; i < end; ++i)
     {
-        if (world->bodies.alive[i] == 0 ||
-            (world->bodies.bullets[i] != 0 && world->solver.bulletPressed[i] == 0) ||
+        if (world->bodies.alive[i] == 0 || world->bodies.bullets[i] != 0 ||
             world->bodies.asleep[i] != 0 || world->bodies.disabled[i] != 0 ||
             world->bodies.types[i] != (uint8_t)m2_dynamicBody)
         {

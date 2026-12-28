@@ -1,0 +1,4 @@
+L=$PWD/lab; F="clang-20 -std=gnu23 -O1 -g -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -ffp-contract=off -D_GNU_SOURCE -Iinclude -Isrc -Itest"
+O=$(mktemp -d); mkdir $O/o; R=$PWD; for f in src/*.c; do $F -c $f -o $O/o/$(basename $f .c).o || echo "NO BUILD $f"; done
+for t in $(ls test/test_*.c | xargs -n1 basename | sed 's/\.c$//'); do x=""; grep -q scenes.h test/$t.c && x="bench/scenes.c"; (clang-20 -std=gnu23 -O1 -g -w -fsanitize=address,undefined -ffp-contract=off -D_GNU_SOURCE -Iinclude -Isrc -Itest -Ibench test/$t.c $x $O/o/*.o -lm -lpthread -o $O/$t 2>$O/$t.e || echo "NO LINK $t $(grep -m1 "error\|undefined" $O/$t.e)"; cd test; $O/$t > $O/$t.txt 2>&1 && echo "ok $t" || { echo "FAILED $t"; grep "FAIL\|rror" $O/$t.txt | sort | uniq -c | head -40; }) & [ $(jobs -r | wc -l) -ge 4 ] && wait -n; done; wait
+bash $L/gold.sh

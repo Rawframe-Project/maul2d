@@ -3,12 +3,11 @@
 
 #include "crossing.h"
 
-#include "contact.h"
 #include "distance.h"
 #include "geometry.h"
 #include "joint_edges.h"
-#include "kept_contact.h"
 #include "math_functions.h"
+#include "pair_search.h"
 #include "rotation.h"
 #include "solver_base.h"
 #include "sweep.h"
@@ -16,13 +15,41 @@
 #include <math.h>
 #include <string.h>
 
-// Whether a body is a bullet that meets the bodies that move here. One on a
-// joint is not: going with them, or waiting, would tear it off, so that its
-// substeps sweep it against them instead (ccd.c).
+void m2MarkFreeBodies(m2World* world)
+{
+    uint8_t* flies = world->solver.flies;
+    memset(flies, 1, (size_t)world->bodies.maxBodyIndex);
+    for (int32_t pair = 0; pair < world->contacts.pairCount; ++pair)
+    {
+        uint64_t key = world->contacts.pairKeys[pair];
+        int32_t a = (int32_t)(key >> 32);
+        int32_t b = (int32_t)(key & 0xFFFFFFFFu);
+        if (world->contacts.manifolds[pair].pointCount > 0 && world->shapes.shapeSensor[a] == 0 &&
+            world->shapes.shapeSensor[b] == 0)
+        {
+            flies[world->shapes.shapeBody[a]] = 0;
+            flies[world->shapes.shapeBody[b]] = 0;
+        }
+    }
+}
+
+M2_NODISCARD static bool FliesFree(const m2World* world, int32_t body)
+{
+    return world->solver.flies[body] != 0 && !m2JointsHold(world, body);
+}
+
+// Whether a body is a bullet that meets the free bodies here.
 M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
 {
     return world->bodies.bullets[body] != 0 &&
-           world->bodies.types[body] == (uint8_t)m2_dynamicBody && !m2JointsHold(world, body);
+           world->bodies.types[body] == (uint8_t)m2_dynamicBody &&
+           (world->bodies.motionLocks[body] & (M2_LOCK_LINEAR_X | M2_LOCK_LINEAR_Y)) == 0 &&
+           FliesFree(world, body);
+}
+
+bool m2MeetsOnceAStep(const m2World* world, int32_t bullet, int32_t other)
+{
+    return MeetsMovers(world, bullet) && FliesFree(world, other);
 }
 
 static double Lower(double a, double b)
@@ -174,50 +201,53 @@ m2Crossers m2FindCrossers(m2World* world, int32_t movingCount)
     return ListCrossers(world, movingCount, BulletArea(world, movingCount, false, 0.0));
 }
 
-// How far the two shapes of a contact near each other over the step along
-// its normal, past the gap they began with: the most over its points.
-static float ContactInto(const m2World* world, const m2Meeting* m, int32_t bulletShape,
-                         int32_t shape, int32_t pair)
+// A bullet and what it meets.
+typedef struct Meeting
 {
-    const m2Manifold* manifold = &world->contacts.manifolds[pair];
-    const m2KeptContact* kept = &world->contacts.keptContacts[pair];
-    bool first = bulletShape < shape;
-    const m2BodySweep* a = first ? &m->bulletWay : &m->targetWay;
-    const m2BodySweep* b = first ? &m->targetWay : &m->bulletWay;
-    m2Vec2 n = m2RotateVec2(m2IsKept(kept) ? kept->rotationA : a->q0, manifold->normal);
-    m2Rot endA = m2SweepPose(a, 1.0f).q;
-    m2Rot endB = m2SweepPose(b, 1.0f).q;
-    float into = 0.0f;
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
-    {
-        const m2ManifoldPoint* p = &manifold->points[k];
-        m2Vec2 armA = {p->anchorA.x - a->localCenter.x, p->anchorA.y - a->localCenter.y};
-        m2Vec2 armB = {p->anchorB.x - b->localCenter.x, p->anchorB.y - b->localCenter.y};
-        m2Vec2 a0 = m2RotateVec2(a->q0, armA);
-        m2Vec2 a1 = m2RotateVec2(endA, armA);
-        m2Vec2 b0 = m2RotateVec2(b->q0, armB);
-        m2Vec2 b1 = m2RotateVec2(endB, armB);
-        float dx = (float)(a->moveX - b->moveX) + (a1.x - a0.x) - (b1.x - b0.x);
-        float dy = (float)(a->moveY - b->moveY) + (a1.y - a0.y) - (b1.y - b0.y);
-        float along = dx * n.x + dy * n.y - m2MaxF(p->separation, 0.0f);
-        into = k == 0 ? along : m2MaxF(into, along);
-    }
-    return into;
+    int32_t bullet; // bodies
+    int32_t target;
+    m2BodySweep bulletWay;
+    m2BodySweep targetWay;
+} Meeting;
+
+// The place up to which two shapes that near each other by `closing` along
+// their gap in a whole way are surely apart: a line between them, square to
+// the gap, keeps them so until then. Past every way when they do not near.
+static float NextPlace(float t, float gap, float closing)
+{
+    return closing > 0.0f ? t + (gap - 0.5f * M2_TOI_TARGET) / closing : 2.0f;
 }
 
-// The least separation of a contact's points.
-static float DeepestPoint(const m2Manifold* manifold)
+// Whether a chain segment that goes from one pose to another can stop a
+// center that goes from one place to another: it is one-sided, so only when
+// the center comes from its solid side to more than the target behind it.
+// Any other shape can.
+M2_NODISCARD static bool PassesChain(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from,
+                                     m2Transform after, m2Pos2 to)
 {
-    float least = manifold->points[0].separation;
-    return manifold->pointCount == 2 ? m2MinF(least, manifold->points[1].separation) : least;
+    return g->type != m2_chainSegmentShape ||
+           (m2ChainSide(g, before, from) >= 0.0f && m2ChainSide(g, after, to) < -M2_TOI_TARGET);
+}
+
+// Whether a body that a bullet comes near, or stands against, could stop it
+// with a shape: the two could pair, and no joint keeps the bodies apart.
+M2_NODISCARD static bool MayStop(const m2World* world, int32_t bullet, int32_t bulletShape,
+                                 int32_t shape)
+{
+    int32_t other = world->shapes.shapeBody[shape];
+    if (other == bullet || world->bodies.bullets[other] != 0 ||
+        world->shapes.shapeSensor[shape] != 0 || world->shapes.shapeSensor[bulletShape] != 0)
+    {
+        return false;
+    }
+    m2PairSide mine = m2ShapePairSide(world, bulletShape);
+    m2PairSide theirs = m2ShapePairSide(world, shape);
+    return m2SidesMayPair(&mine, &theirs) && !m2JointsForbidPair(world, bullet, other);
 }
 
 // The part of the step at which one of the bullet's shapes meets a shape, if
-// no later than latest, else 1. One that began the step with a contact with
-// it slides along it, unless it ends deeper in it than the target. Two that
-// lie deep in each other go their ways, as the contact pushes them apart:
-// held where they are, they would never come out.
-static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletShape, int32_t shape,
+// no later than latest, else 1.
+static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape, int32_t shape,
                      float latest)
 {
     const m2ShapeGeometry* ga = &world->shapes.shapeGeometry[shape];
@@ -235,22 +265,10 @@ static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletSha
     }
     const m2BodySweep* way = &m->bulletWay;
     m2Pos2 end = {way->center0.x + way->moveX, way->center0.y + way->moveY};
-    if (!m2PassesChain(ga, m2SweepPose(&m->targetWay, 0.0f), way->center0,
-                       world->bodies.transforms[m->target], end))
+    if (!PassesChain(ga, m2SweepPose(&m->targetWay, 0.0f), way->center0,
+                     world->bodies.transforms[m->target], end))
     {
         return 1.0f;
-    }
-    int32_t pair = m2TouchingPair(world, bulletShape, shape);
-    if (pair >= 0)
-    {
-        // Deeper than its half width a shape is past its middle, and the
-        // contact may push it out on the other side. A chain segment has no
-        // width: there it is the bullet's middle.
-        float width = thinner > 0.0f ? thinner : world->shapes.sweepSizes[bulletShape].thinnest;
-        return DeepestPoint(&world->contacts.manifolds[pair]) > -width &&
-                       ContactInto(world, m, bulletShape, shape, pair) > M2_TOI_TARGET
-                   ? 0.0f
-                   : 1.0f;
     }
     m2DistanceProxy a = m2GeometryProxy(ga);
     m2DistanceProxy b = m2GeometryProxy(gb);
@@ -263,13 +281,33 @@ static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletSha
         {
             return t;
         }
-        t = m2NextPlace(t, apart.gap, turns - dx * apart.normal.x - dy * apart.normal.y);
+        t = NextPlace(t, apart.gap, turns - dx * apart.normal.x - dy * apart.normal.y);
         if (t > latest || t >= 1.0f)
         {
             return 1.0f;
         }
     }
     return 1.0f;
+}
+
+// The first place in the list whose box begins no further left than x.
+static int32_t FirstCrosser(const m2World* world, int32_t count, double x)
+{
+    int32_t first = 0;
+    int32_t last = count;
+    while (first < last)
+    {
+        int32_t mid = first + (last - first) / 2;
+        if (world->solver.crossers[mid].left < x)
+        {
+            first = mid + 1;
+        }
+        else
+        {
+            last = mid;
+        }
+    }
+    return first;
 }
 
 static m2BulletImpact NoImpact(void)
@@ -281,29 +319,19 @@ static m2BulletImpact NoImpact(void)
     return none;
 }
 
-// Which of two shapes that a bullet meets at the same time it goes on with:
-// that of a body that can wait before one of a body that goes on, which then
-// is a contact that holds both, and else the lower slot. Whatever the order
-// they are looked at.
-M2_NODISCARD static bool GoesFirst(const m2World* world, int32_t shape, int32_t other)
-{
-    bool goesOn = m2GoesOn(world, world->shapes.shapeBody[shape]);
-    bool otherGoesOn = m2GoesOn(world, world->shapes.shapeBody[other]);
-    return goesOn == otherGoesOn ? shape < other : otherGoesOn;
-}
-
 static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb box,
                                    m2Crossers crossers)
 {
     m2BulletImpact hit = NoImpact();
-    m2Meeting m;
+    Meeting m;
     m.bullet = bullet;
     m.bulletWay = m2StepSweep(world, bullet);
-    for (int32_t k = m2FirstCrosser(world, crossers.count, box.lowerBound.x - crossers.widest);
+    for (int32_t k = FirstCrosser(world, crossers.count, box.lowerBound.x - crossers.widest);
          k < crossers.count && world->solver.crossers[k].left <= box.upperBound.x; ++k)
     {
         int32_t shape = world->solver.crossers[k].shape;
-        if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]))
+        if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]) ||
+            !FliesFree(world, world->shapes.shapeBody[shape]))
         {
             continue;
         }
@@ -312,12 +340,13 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
         for (int32_t bs = world->bodies.bodyShapeHead[bullet]; bs != -1;
              bs = world->shapes.shapeNext[bs])
         {
-            if (!m2MayStop(world, bullet, bs, shape))
+            if (!MayStop(world, bullet, bs, shape))
             {
                 continue;
             }
             float t = MeetsAt(world, &m, bs, shape, hit.t);
-            if (t < hit.t || (t == hit.t && t < 1.0f && GoesFirst(world, shape, hit.shape)))
+            // Of two at the same time the lower slot, whatever the order.
+            if (t < hit.t || (t == hit.t && t < 1.0f && shape < hit.shape))
             {
                 hit.t = t;
                 hit.shape = shape;
@@ -342,6 +371,259 @@ void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers cross
         world->solver.impacts[i] =
             FirstMeeting(world, i, WayBox(&way, m2BodySize(world, i).reach), crossers);
     }
+}
+
+// How a bullet goes on with the body that it met at `from`: as if fixed to it.
+typedef struct Carry
+{
+    Meeting m;
+    float from;
+    m2Pos2 center; // the bullet's at the impact
+    m2Rot q;
+    m2Vec2 arm;   // from the body's center to it
+    bool turns;   // whether the bullet turns with the body
+    bool settled; // whether each target has its place on its way
+} Carry;
+
+static Carry StartCarry(const m2World* world, int32_t bullet, m2BulletImpact hit, bool settled)
+{
+    Carry c;
+    c.m.bullet = bullet;
+    c.m.target = world->shapes.shapeBody[hit.shape];
+    c.m.bulletWay = m2StepSweep(world, bullet);
+    c.m.targetWay = m2StepSweep(world, c.m.target);
+    const m2BodySweep* b = &c.m.bulletWay;
+    const m2BodySweep* t = &c.m.targetWay;
+    double f = (double)hit.t;
+    c.from = hit.t;
+    c.center = (m2Pos2){b->center0.x + f * b->moveX, b->center0.y + f * b->moveY};
+    c.q = m2RotCompose(b->q0, m2RotOfAngle(hit.t * b->turn));
+    c.arm = (m2Vec2){(float)(c.center.x - (t->center0.x + f * t->moveX)),
+                     (float)(c.center.y - (t->center0.y + f * t->moveY))};
+    c.turns = world->bodies.fixedRotations[bullet] == 0;
+    c.settled = settled;
+    return c;
+}
+
+// How far the bullet's center has come from the impact when the body is at a
+// place on its way.
+static m2Vec2 CarriedMove(const Carry* c, float place)
+{
+    float part = place - c->from;
+    m2Vec2 turned = m2RotateVec2(m2RotOfAngle(part * c->m.targetWay.turn), c->arm);
+    return (m2Vec2){(float)((double)part * c->m.targetWay.moveX) + (turned.x - c->arm.x),
+                    (float)((double)part * c->m.targetWay.moveY) + (turned.y - c->arm.y)};
+}
+
+static m2Transform CarriedPose(const Carry* c, float place)
+{
+    m2Transform xf;
+    xf.q =
+        c->turns ? m2RotCompose(c->q, m2RotOfAngle((place - c->from) * c->m.targetWay.turn)) : c->q;
+    m2Vec2 move = CarriedMove(c, place);
+    m2Vec2 lc = m2RotateVec2(xf.q, c->m.bulletWay.localCenter);
+    xf.p.x = c->center.x + (double)move.x - (double)lc.x;
+    xf.p.y = c->center.y + (double)move.y - (double)lc.y;
+    return xf;
+}
+
+// How far the body's whole way would take the bullet against a normal, its
+// turn left out.
+static float CarriedToward(const Carry* c, m2Vec2 normal)
+{
+    return -((float)c->m.targetWay.moveX * normal.x + (float)c->m.targetWay.moveY * normal.y);
+}
+
+// Where a body ends the step, as far as this bullet can know: a bullet at its
+// impact, and a target at its place once each has one.
+static m2Transform EndPose(const m2World* world, const Carry* c, int32_t body)
+{
+    float t = world->bodies.bullets[body] != 0 || c->settled ? world->solver.impacts[body].t : 1.0f;
+    if (m2BodyStands(world, body) || t == 1.0f)
+    {
+        return world->bodies.transforms[body];
+    }
+    m2BodySweep way = m2StepSweep(world, body);
+    return m2SweepPose(&way, t);
+}
+
+// What the bullet may find in its way: a body at a pose, or on its own way as
+// far as its place.
+typedef struct Obstacle
+{
+    m2Transform xf; // where it ends the step
+    bool moves;
+    m2BodySweep way;
+    float place;
+} Obstacle;
+
+static m2Transform ObstaclePose(const Obstacle* o, float t)
+{
+    return o->moves ? m2SweepPose(&o->way, m2MinF(t, o->place)) : o->xf;
+}
+
+// How far toward goal the bullet gets with the body before one of its shapes
+// meets a shape of an obstacle. `turns` bounds what turning adds to the speed
+// of its surface over the carrier's whole way.
+static float ObstacleAt(const m2World* world, const Carry* c, int32_t bulletShape, int32_t shape,
+                        const Obstacle* o, float turns, float goal)
+{
+    const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shape];
+    m2DistanceProxy a = m2GeometryProxy(g);
+    m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[bulletShape]);
+    float x = o->moves ? (float)o->way.moveX : 0.0f;
+    float y = o->moves ? (float)o->way.moveY : 0.0f;
+    turns += o->moves ? m2AbsF(o->way.turn) * m2CoreReach(g, o->way.localCenter) : 0.0f;
+    float t = c->from;
+    for (int32_t iter = 0; iter < M2_TOI_ITERATIONS && t < goal; ++iter)
+    {
+        m2Apart apart = m2ApartAtPoses(&a, ObstaclePose(o, t), &b, CarriedPose(c, t));
+        if (apart.gap < M2_TOI_TARGET)
+        {
+            return t;
+        }
+        // It may stop on its way, so what it adds is never less than nothing.
+        float comes = m2MaxF(x * apart.normal.x + y * apart.normal.y, 0.0f);
+        t = NextPlace(t, apart.gap, turns + comes + CarriedToward(c, apart.normal));
+    }
+    return goal;
+}
+
+// The bullet's way with the body, as the shapes near it are asked for it.
+typedef struct CarryWay
+{
+    float goal;
+    float turns; // see ObstacleAt
+    m2Aabb box;  // around all of it
+    m2Pos2 last; // where its center would end
+} CarryWay;
+
+static CarryWay WayToGoal(const Carry* c, float goal, float reach)
+{
+    const m2BodySweep* way = &c->m.targetWay;
+    float turn = m2AbsF(way->turn);
+    CarryWay w;
+    w.goal = goal;
+    w.turns =
+        turn * sqrtf(c->arm.x * c->arm.x + c->arm.y * c->arm.y) + (c->turns ? turn * reach : 0.0f);
+    m2Vec2 end = CarriedMove(c, goal);
+    w.last = (m2Pos2){c->center.x + (double)end.x, c->center.y + (double)end.y};
+    float whole = sqrtf((float)(way->moveX * way->moveX + way->moveY * way->moveY)) + w.turns;
+    float longest = (goal - c->from) * whole;
+    double r = (double)(reach + longest + M2_SPECULATIVE_DISTANCE);
+    w.box = (m2Aabb){{c->center.x - r, c->center.y - r}, {c->center.x + r, c->center.y + r}};
+    return w;
+}
+
+// How far toward its goal the bullet gets before a shape of an obstacle.
+static float StopBefore(const m2World* world, const Carry* c, const CarryWay* w, int32_t shape,
+                        const Obstacle* o)
+{
+    float stop = w->goal;
+    if (!PassesChain(&world->shapes.shapeGeometry[shape], ObstaclePose(o, c->from), c->center,
+                     o->xf, w->last))
+    {
+        return stop;
+    }
+    for (int32_t bs = world->bodies.bodyShapeHead[c->m.bullet]; bs != -1;
+         bs = world->shapes.shapeNext[bs])
+    {
+        if (MayStop(world, c->m.bullet, bs, shape))
+        {
+            stop = m2MinF(stop, ObstacleAt(world, c, bs, shape, o, w->turns, w->goal));
+        }
+    }
+    return stop;
+}
+
+// How far toward its goal the bullet gets before what stands.
+static float WallStop(const m2World* world, const Carry* c, const CarryWay* w)
+{
+    float stop = w->goal;
+    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
+    {
+        m2TreeCursor cursor;
+        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         w->box);
+        int32_t shape;
+        while (m2TreeNextQuery(&cursor, &shape))
+        {
+            int32_t other = world->shapes.shapeBody[shape];
+            if (m2BodyStands(world, other))
+            {
+                Obstacle o;
+                memset(&o, 0, sizeof(o));
+                o.xf = world->bodies.transforms[other];
+                stop = m2MinF(stop, StopBefore(world, c, w, shape, &o));
+            }
+        }
+    }
+    return stop;
+}
+
+// How far toward its goal the bullet gets before the other bodies that move,
+// each on its way over the same part of the step, and where it ends the step.
+// One that the impact lies in does not count: its contact comes in the next
+// step.
+static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, m2Crossers movers)
+{
+    float stop = w->goal;
+    for (int32_t k = FirstCrosser(world, movers.count, w->box.lowerBound.x - movers.widest);
+         k < movers.count && world->solver.crossers[k].left <= w->box.upperBound.x; ++k)
+    {
+        int32_t shape = world->solver.crossers[k].shape;
+        int32_t other = world->shapes.shapeBody[shape];
+        if (other == c->m.target || !m2Aabb_Overlaps(w->box, world->broadphase.reachBoxes[shape]))
+        {
+            continue;
+        }
+        Obstacle o;
+        o.moves = true;
+        o.xf = EndPose(world, c, other);
+        o.way = m2StepSweep(world, other);
+        o.place = c->settled ? world->solver.impacts[other].t : 1.0f;
+        float meets = StopBefore(world, c, w, shape, &o);
+        o.moves = false;
+        float ends = StopBefore(world, c, w, shape, &o);
+        stop = meets > c->from ? m2MinF(stop, meets) : stop;
+        stop = ends > c->from ? m2MinF(stop, ends) : stop;
+    }
+    return stop;
+}
+
+// The share of the rest of its way that a body goes on with the bullet it met.
+static float ShareOfWay(const m2World* world, const Meeting* m)
+{
+    int8_t mine = world->bodies.dominances[m->bullet];
+    int8_t theirs = world->bodies.dominances[m->target];
+    if (world->bodies.types[m->target] != (uint8_t)m2_dynamicBody || theirs > mine)
+    {
+        return 1.0f;
+    }
+    if (theirs < mine)
+    {
+        return 0.0f;
+    }
+    float bullet = world->bodies.invMass[m->bullet];
+    float both = bullet + world->bodies.invMass[m->target];
+    return both > 0.0f ? bullet / both : 1.0f;
+}
+
+// Where a bullet that met something ends the step, to *xf, and how far along
+// its way the body gets with it. `settled` says that each body's place on its
+// way is known, in solver.impacts.
+static float PlaceBullet(m2World* world, int32_t bullet, bool settled, m2Crossers movers,
+                         m2Transform* xf)
+{
+    const m2BulletImpact* impacts = world->solver.impacts;
+    Carry c = StartCarry(world, bullet, impacts[bullet], settled);
+    bool waits = world->bodies.types[c.m.target] == (uint8_t)m2_dynamicBody;
+    float goal = settled && waits ? m2MaxF(impacts[c.m.target].t, c.from)
+                                  : c.from + (1.0f - c.from) * ShareOfWay(world, &c.m);
+    CarryWay w = WayToGoal(&c, goal, m2BodySize(world, bullet).reach);
+    float gets = m2MinF(WallStop(world, &c, &w), MoverStop(world, &c, &w, movers));
+    *xf = CarriedPose(&c, gets);
+    return gets;
 }
 
 // How far any bullet that met something can be taken from there at most;
@@ -390,13 +672,13 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
             int32_t target = world->shapes.shapeBody[impacts[i].shape];
             if (pass == 1)
             {
-                (void)m2PlaceBullet(world, i, true, movers, &impacts[i].end);
+                (void)PlaceBullet(world, i, true, movers, &impacts[i].end);
             }
-            else if (!m2GoesOn(world, target))
+            else if (world->bodies.types[target] == (uint8_t)m2_dynamicBody)
             {
                 m2Transform unused;
                 impacts[target].t =
-                    m2MinF(impacts[target].t, m2PlaceBullet(world, i, false, movers, &unused));
+                    m2MinF(impacts[target].t, PlaceBullet(world, i, false, movers, &unused));
             }
         }
     }

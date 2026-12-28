@@ -74,7 +74,6 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/broadphase.c
     src/pair_search.c
     src/buoyancy.c
-    src/carry.c
     src/ccd.c
     src/chain.c
     src/contact.c
