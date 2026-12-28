@@ -22,6 +22,8 @@ static double R(void) { return Draw(); }
 static bool Touches(m2Vec2 p, double a, double b, double r) { double x = fmax(fabs(p.x) - a, 0), y = fmax(fabs(p.y) - b, 0); return x * x + y * y < r * r; }
 static m2BodyId Bullet(m2World* w, double t, double y) { m2BodyId b = B(w, m2_dynamicBody, -200 * t, y, 200, 0); Ball(w, b, 0.05, 10); m2Body_SetGravityScale(w, b, 0); m2Body_EnableBullet(w, b, true); return b; }
 static bool Untouched(m2World* w, m2BodyId b) { m2Vec2 v = m2Body_GetLinearVelocity(w, b); return fabs(v.x - 200) < 0.001 && fabs(v.y) < 0.001; }
+extern int g_ranOut __attribute__((weak));
+static int Ran(void) { int n = &g_ranOut ? g_ranOut : 0; if (&g_ranOut) g_ranOut = 0; return n; }
 int main(void)
 {
     const double bm = 10 * 3.14159265 * 0.0025;
