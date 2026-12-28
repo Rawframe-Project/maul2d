@@ -65,3 +65,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: bash lab/variant.sh base ${{ matrix.what }}
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [mua, mub, muc, mud]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash lab/linmut.sh "$PWD/lab/${{ matrix.what }}.sh"

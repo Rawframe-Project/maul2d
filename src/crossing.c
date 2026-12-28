@@ -108,15 +108,14 @@ static m2Aabb WayBox(const m2BodySweep* way, float reach)
     return Grown(box, (double)(reach + M2_SPECULATIVE_DISTANCE));
 }
 
-// Whether a body's way can come near a box, by bounds alone. Its center lies
-// within its reach from its origin, now and as the step began.
-M2_NODISCARD static bool ComesNear(const m2World* world, int32_t body, float reach, m2Aabb box)
+// A box around a body's whole way that needs no turn: cheaper than those of its
+// shapes, and wider.
+static m2Aabb RoughBox(const m2World* world, int32_t body, float reach)
 {
     m2Pos2 p = world->bodies.transforms[body].p;
     m2Vec2 move = world->solver.bodyStates[body].dp;
     double r = (double)(3.0f * reach + m2AbsF(move.x) + m2AbsF(move.y) + M2_SPECULATIVE_DISTANCE);
-    return p.x + r >= box.lowerBound.x && p.x - r <= box.upperBound.x &&
-           p.y + r >= box.lowerBound.y && p.y - r <= box.upperBound.y;
+    return (m2Aabb){{p.x - r, p.y - r}, {p.x + r, p.y + r}};
 }
 
 // The order of the list: by the left edge, then by the shape.
@@ -160,26 +159,102 @@ static void SortCrossers(m2Crosser* list, int32_t count)
     }
 }
 
-// A box around the ways of all bullets, or of those that met something, grown
-// by a length; empty without one.
-static m2Aabb BulletArea(m2World* world, int32_t movingCount, bool onlyMet, double by)
+// Where the bullets' ways lead: a box around all of them, and which cells of a
+// grid over it one of them enters. Far bullets then do not make what lies
+// between them near.
+#define CELLS 32
+typedef struct Area
+{
+    m2Aabb box;
+    double perX; // cells to the meter
+    double perY;
+    uint32_t rows[CELLS]; // per column, a bit a row
+} Area;
+
+// The cell of a place along one axis. It never falls as the place grows, so two
+// ranges that overlap share a cell.
+static int32_t CellAt(double place, double low, double perMeter)
+{
+    double cell = (place - low) * perMeter;
+    if (!(cell > 0.0))
+    {
+        return 0;
+    }
+    return cell < (double)(CELLS - 1) ? (int32_t)cell : CELLS - 1;
+}
+
+typedef struct CellRange
+{
+    int32_t first;
+    int32_t last;
+    uint32_t rows;
+} CellRange;
+
+static CellRange CellsOf(const Area* area, m2Aabb box)
+{
+    CellRange cells;
+    cells.first = CellAt(box.lowerBound.x, area->box.lowerBound.x, area->perX);
+    cells.last = CellAt(box.upperBound.x, area->box.lowerBound.x, area->perX);
+    int32_t low = CellAt(box.lowerBound.y, area->box.lowerBound.y, area->perY);
+    int32_t high = CellAt(box.upperBound.y, area->box.lowerBound.y, area->perY);
+    cells.rows = (UINT32_MAX << low) & (UINT32_MAX >> (CELLS - 1 - high));
+    return cells;
+}
+
+// Whether a box may overlap one of the bullets' boxes.
+M2_NODISCARD static bool InArea(const Area* area, m2Aabb box)
+{
+    if (!m2Aabb_Overlaps(box, area->box))
+    {
+        return false;
+    }
+    CellRange cells = CellsOf(area, box);
+    uint32_t entered = 0;
+    for (int32_t column = cells.first; column <= cells.last; ++column)
+    {
+        entered |= area->rows[column] & cells.rows;
+    }
+    return entered != 0;
+}
+
+// The area of the bullets, or of those that met something, each of their boxes
+// grown by a length.
+static Area BulletArea(m2World* world, int32_t movingCount, bool onlyMet, double by)
 {
     double inf = (double)INFINITY;
-    m2Aabb area = {{inf, inf}, {-inf, -inf}};
-    for (int32_t place = 0; place < movingCount; ++place)
+    Area area;
+    memset(&area, 0, sizeof(area));
+    area.box = (m2Aabb){{inf, inf}, {-inf, -inf}};
+    for (int32_t pass = 0; pass < 2; ++pass)
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (MeetsMovers(world, i) && (!onlyMet || world->solver.impacts[i].shape >= 0))
+        for (int32_t place = 0; place < movingCount; ++place)
         {
+            int32_t i = world->solver.movingBodies[place];
+            if (!MeetsMovers(world, i) || (onlyMet && world->solver.impacts[i].shape < 0))
+            {
+                continue;
+            }
             m2BodySweep way = BulletWay(world, i);
-            area = Around(area, WayBox(&way, m2BodySize(world, i).reach));
+            m2Aabb box = Grown(WayBox(&way, m2BodySize(world, i).reach), by);
+            if (pass == 0)
+            {
+                area.box = Around(area.box, box);
+                continue;
+            }
+            CellRange cells = CellsOf(&area, box);
+            for (int32_t column = cells.first; column <= cells.last; ++column)
+            {
+                area.rows[column] |= cells.rows;
+            }
         }
+        area.perX = (double)CELLS / (area.box.upperBound.x - area.box.lowerBound.x);
+        area.perY = (double)CELLS / (area.box.upperBound.y - area.box.lowerBound.y);
     }
-    return Grown(area, by);
+    return area;
 }
 
 // Lists the moving shapes whose ways come near a box.
-static m2Crossers ListCrossers(m2World* world, int32_t movingCount, m2Aabb area)
+static m2Crossers ListCrossers(m2World* world, int32_t movingCount, const Area* area)
 {
     m2Crossers crossers = {0, 0.0};
     for (int32_t place = 0; place < movingCount; ++place)
@@ -190,7 +265,7 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, m2Aabb area)
             continue;
         }
         float reach = m2BodySize(world, i).reach;
-        if (!ComesNear(world, i, reach, area))
+        if (!InArea(area, RoughBox(world, i, reach)))
         {
             continue;
         }
@@ -207,7 +282,7 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, m2Aabb area)
             m2Aabb box = Grown(Around(m2ComputeShapeAabb(g, start),
                                       m2ComputeShapeAabb(g, world->bodies.transforms[i])),
                                bulge);
-            if (m2Aabb_Overlaps(box, area))
+            if (InArea(area, box))
             {
                 world->broadphase.reachBoxes[s] = box;
                 world->solver.crossers[crossers.count] = (m2Crosser){box.lowerBound.x, s, 0};
@@ -222,7 +297,8 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, m2Aabb area)
 
 m2Crossers m2FindCrossers(m2World* world, int32_t movingCount)
 {
-    return ListCrossers(world, movingCount, BulletArea(world, movingCount, false, 0.0));
+    Area area = BulletArea(world, movingCount, false, 0.0);
+    return ListCrossers(world, movingCount, &area);
 }
 
 // A bullet and what it meets.
@@ -716,8 +792,8 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
     {
         return;
     }
-    m2Crossers movers =
-        ListCrossers(world, movingCount, BulletArea(world, movingCount, true, longest));
+    Area area = BulletArea(world, movingCount, true, longest);
+    m2Crossers movers = ListCrossers(world, movingCount, &area);
     // First what each bullet leaves its target, then the bullets, and the
     // targets last: a bullet reads its target's way and place, and no other's.
     for (int32_t pass = 0; pass < 2; ++pass)

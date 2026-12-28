@@ -9,5 +9,7 @@ lower dominance left out@crossing.c@    if (theirs < mine)@    if (false)
 target never waits@crossing.c@    else if (waits)@    else if (false)
 targets place not read@crossing.c@settled \u0026\u0026 waits ?@false ?
 near movers of the first list@crossing.c@BulletArea(world, movingCount, true, longest)@BulletArea(world, movingCount, true, 0.0)
+cells one short@crossing.c@column <= cells.last; ++column)\n    {\n        entered@column < cells.last; ++column)\n    {\n        entered
+rows upside down@crossing.c@(UINT32_MAX << low) \u0026 (UINT32_MAX >> (CELLS - 1 - high))@(UINT32_MAX << high) \u0026 (UINT32_MAX >> (CELLS - 1 - low))
 held target shares@crossing.c@    if (theirs > mine || !Waits(world, m->target))@    if (theirs > mine || world->bodies.types[m->target] != (uint8_t)m2_dynamicBody)
 place of the others not read@crossing.c@o.place = c->settled ? world->solver.impacts[other].t : 1.0f;@o.place = 1.0f;'
