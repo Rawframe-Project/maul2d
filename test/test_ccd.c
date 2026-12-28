@@ -42,6 +42,65 @@ static m2BodyId FireBall(m2World* world, double x, float speed, bool enableBulle
     return ball;
 }
 
+// A joint that keeps two bodies from colliding keeps a bullet's sweep from
+// stopping at the other one: a wheel inside its car, and a ball that swings
+// through the post it hangs from.
+static void TestJointedBodyDoesNotStopItsBullet(void)
+{
+    m2Pos2 ends[2][2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        m2World* world = NewWorld(&def);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.2f};
+
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.linearVelocity = (m2Vec2){30.0f, 0.0f};
+        m2BodyId car = NewBody(world, &bd);
+        m2Polygon hull = m2MakeBox(1.0f, 0.5f);
+        NewPolygonShape(world, car, &sd, &hull);
+        bd.position.x = 0.8;
+        bd.enableBullet = i == 1;
+        m2BodyId wheel = NewBody(world, &bd);
+        NewCircleShape(world, wheel, &sd, &ball);
+
+        m2BodyDef pd = m2DefaultBodyDef();
+        pd.position.y = 20.0;
+        m2BodyId post = NewBody(world, &pd);
+        m2Circle round = {{0.0f, 0.0f}, 0.5f};
+        NewCircleShape(world, post, &sd, &round);
+        bd.position = (m2Pos2){0.55, 20.0};
+        bd.linearVelocity = (m2Vec2){0.0f, 30.0f};
+        m2BodyId bob = NewBody(world, &bd);
+        NewCircleShape(world, bob, &sd, &ball);
+
+        m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+        jd.bodyIdA = car;
+        jd.bodyIdB = wheel;
+        jd.localAnchorA = (m2Vec2){0.8f, 0.0f};
+        m2JointId joint;
+        CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "the wheel is jointed");
+        jd.bodyIdA = post;
+        jd.bodyIdB = bob;
+        jd.localAnchorA = (m2Vec2){0.0f, 0.0f};
+        jd.localAnchorB = (m2Vec2){-0.55f, 0.0f};
+        CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "the ball hangs");
+        for (int32_t k = 0; k < 60; ++k)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        ends[i][0] = m2Body_GetPosition(world, car);
+        ends[i][1] = m2Body_GetPosition(world, bob);
+        m2DestroyWorld(world);
+    }
+    CHECK(fabs(ends[1][0].x - 30.0) < 0.01, "the wheel does not hold its car back");
+    CHECK(ends[0][1].x == ends[1][1].x && ends[0][1].y == ends[1][1].y,
+          "the ball swings as a plain body does");
+}
+
 static void TestThinWall(void)
 {
     // 150 m/s ball, 0.2 m wall: one substep moves ~0.625 m - a clean
@@ -1059,6 +1118,7 @@ int main(void)
     TestCrowdedSweepIgnoresTreeHistory();
     TestBulletStopsBehindACrowd();
     TestBulletFiltersAndSensors();
+    TestJointedBodyDoesNotStopItsBullet();
     TestThinWall();
     TestEarliestWallWins();
     TestBulletsIgnoreEachOther();

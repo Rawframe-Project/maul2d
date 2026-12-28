@@ -140,7 +140,8 @@ static float ChainSide(const m2World* world, int32_t shape, m2Pos2 wp)
 
 // Whether a shape the sweep overlaps may stop the bullet body: not a
 // sensor, not on the ghost side of a one-way chain, not the bullet itself
-// or another bullet, and allowed by the collision filters.
+// or another bullet, allowed by the collision filters, and not of a body
+// that a joint keeps from colliding with it.
 M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_t shape)
 {
     if (world->shapes.shapeSensor[shape] != 0)
@@ -183,7 +184,7 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
     {
         mayCollide = mayCollide || FiltersPass(world, bs, shape);
     }
-    return mayCollide;
+    return mayCollide && !m2JointsForbidPair(world, body, other);
 }
 
 // One bullet's move in a substep: from p0 by (mx, my), at the rotation q
