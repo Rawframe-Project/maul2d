@@ -20,7 +20,7 @@ jobs:
   analyze:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    container: ghcr.io/rawframe-project/ci-cpp:2026.11.29@sha256:bc912e6ce199afc5d12923497dbf6cd56150823713bd97658b5e340cf036f7d8
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
     permissions:
       contents: read
       security-events: write
