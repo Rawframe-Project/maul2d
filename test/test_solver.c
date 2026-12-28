@@ -637,6 +637,71 @@ static m2BodyId RollOnGround(m2World* world, double x, const m2ShapeDef* sd, boo
     return body;
 }
 
+// A ball, and a wheel made of a very short capsule, that roll fast on a floor go
+// their whole way at their speed, and neither sink into it nor leave it.
+static void TestFastBallsRollOn(void)
+{
+    static const float radii[] = {0.1f, 0.25f, 0.5f, 1.0f};
+    static const float speeds[] = {3.0f, 10.0f, 15.0f, 20.0f, 30.0f, 40.0f};
+    for (int32_t i = 0; i < 4 * 6 * 2 * 2; ++i)
+    {
+        float radius = radii[i % 4];
+        float speed = speeds[i / 4 % 6];
+        bool wheel = i / 24 % 2 != 0;
+        bool floorFirst = i / 48 == 0; // so that each side of the pair is round once
+        if (speed / radius > 180.0f || (wheel && radius < 0.5f))
+        {
+            continue; // faster than a body may turn, or too short a capsule
+        }
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, -10.0f};
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.position = (m2Pos2){0.0, -0.5};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon floor = m2MakeBox(200.0f, 0.5f);
+        m2BodyId ground = NewBody(world, &bd);
+        if (floorFirst)
+        {
+            NewPolygonShape(world, ground, &sd, &floor);
+        }
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){0.0, (double)radius};
+        bd.linearVelocity = (m2Vec2){speed, 0.0f};
+        bd.angularVelocity = -speed / radius;
+        m2BodyId ball = NewBody(world, &bd);
+        m2Circle circle = {{0.0f, 0.0f}, radius};
+        m2Capsule capsule = {{0.0f, 0.0f}, {0.02f * radius, 0.0f}, radius};
+        if (!wheel)
+        {
+            NewCircleShape(world, ball, &sd, &circle);
+        }
+        else
+        {
+            NewCapsuleShape(world, ball, &sd, &capsule);
+        }
+        if (!floorFirst)
+        {
+            NewPolygonShape(world, ground, &sd, &floor);
+        }
+        double low = 0.0;
+        double high = 0.0;
+        for (int32_t n = 0; n < 120; ++n)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+            double off = m2Body_GetPosition(world, ball).y - (double)radius;
+            low = off < low ? off : low;
+            high = off > high ? off : high;
+        }
+        double room = wheel ? 0.004 + 0.05 * (double)radius : 0.001;
+        CHECK(low > -room && high < room, "it stays on the floor");
+        double way = m2Body_GetPosition(world, ball).x;
+        double lost = wheel ? 0.12 : 0.01; // the wheel is not quite round, and hops
+        CHECK(fabs(way - 2.0 * (double)speed) < lost * (double)speed, "it goes its whole way");
+        m2DestroyWorld(world);
+    }
+}
+
 // A ball held by its floor's rolling resistance against a torque. When both
 // go, nothing turns it: the impulse that held it must not push on.
 static void TestLostRollingResistancePushesNobody(void)
@@ -917,6 +982,7 @@ int main(void)
     TestImpulses();
     TestConveyor();
     TestRollingResistance();
+    TestFastBallsRollOn();
     TestLostRollingResistancePushesNobody();
     TestSpinsAboutCenterOfMass();
     TestRestitution();

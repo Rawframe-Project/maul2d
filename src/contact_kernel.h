@@ -40,6 +40,7 @@ typedef struct m2ContactBlock
     int32_t first; // its first constraint's place in solver.colorOrder
     bool bounces;  // some lane has restitution
     bool rolls;    // some lane has rolling resistance
+    bool round;    // some lane has a shape with a radius
     int32_t bodyA[M2_LANES];
     int32_t bodyB[M2_LANES];
     int32_t pairIndex[M2_LANES];
@@ -55,6 +56,8 @@ typedef struct m2ContactBlock
     float rollingResistance[M2_LANES];
     float rollingMass[M2_LANES];
     float rollingImpulse[M2_LANES];
+    float radiusA[M2_LANES];
+    float radiusB[M2_LANES];
     float pushRate[M2_LANES];
     float massScale[M2_LANES];
     float impulseScale[M2_LANES];
