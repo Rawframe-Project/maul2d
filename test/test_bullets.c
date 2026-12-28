@@ -838,11 +838,40 @@ static void TestWaitingBodyIsInTheWay(void)
     }
 }
 
+// A plate that goes beside a body, just as fast, comes no closer to the bullet
+// that the body takes along until those two stand at their share.
+static void TestFollowerComesAfterTheShare(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.groupIndex = -1; // the two pass each other
+        Mover comes = {m2_dynamicBody, {-0.4, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        m2Circle ball = {{0.0f, 0.0f}, 0.05f};
+        NewCircleShape(world, AddMover(world, comes), &sd, &ball);
+        if (i == 1)
+        {
+            comes.type = m2_kinematicBody;
+            comes.position = (m2Pos2){-0.45, 0.05};
+            m2Polygon plate = m2MakeBox(0.02f, 0.02f);
+            NewPolygonShape(world, AddMover(world, comes), &sd, &plate);
+        }
+        Step(world, s_step, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(i == 0 ? x > 0.3 : x == 0.0, "nothing runs into the two");
+        m2DestroyWorld(world);
+    }
+}
+
 typedef enum Held
 {
     LOADED_TRAIN, // kinematic, and a crate touches it
     ON_A_ROAD,    // dynamic, and slides along a wall
     IN_A_CHAIN,   // a link between two others
+    WITH_A_FOOT,  // jointed to a bar close under the bullet, which goes along
     HELD_KINDS
 } Held;
 
@@ -865,6 +894,16 @@ static m2BodyId AddHeldPlate(m2World* world, Held kind, double y)
     {
         Mover road = {m2_staticBody, {0.6, 0.0}, {0.0f, 0.0f}, 0.0f, false};
         AddBox(world, road, 0.5f, 20.0f);
+    }
+    else if (kind == WITH_A_FOOT)
+    {
+        plate.position.y = y - 0.41;
+        m2WeldJointDef jd = m2DefaultWeldJointDef();
+        jd.bodyIdA = id;
+        jd.bodyIdB = AddBox(world, plate, 0.3f, 0.05f);
+        jd.localAnchorA = (m2Vec2){0.0f, -0.41f};
+        m2JointId joint;
+        CHECK(m2CreateWeldJoint(world, &jd, &joint) == m2_success, "they are one");
     }
     else
     {
@@ -892,7 +931,7 @@ static void TestHeldBodyGoesItsWay(void)
     {
         Held kind = (Held)(i % HELD_KINDS);
         double time = (2.1 + 0.8 * Next(&seed)) / 60.0; // in the third step
-        double off = 0.6 * Next(&seed) - 0.3;
+        double off = kind == WITH_A_FOOT ? 0.28 + 0.02 * Next(&seed) : 0.6 * Next(&seed) - 0.3;
         m2World* worlds[2] = {Weightless(), Weightless()};
         m2BodyId plates[2];
         for (int32_t k = 0; k < 2; ++k)
@@ -1200,6 +1239,7 @@ int main(void)
     TestPlateStopsAnArrival();
     TestDeepArrivalStays();
     TestWaitingBodyIsInTheWay();
+    TestFollowerComesAfterTheShare();
     TestHeldBodyGoesItsWay();
     TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();
