@@ -784,6 +784,60 @@ static void TestPlateStopsAnArrival(void)
     }
 }
 
+// A bullet just too slow for the sweep of a substep gets into a plate in one
+// step, as deep as its center. A fast body does not take it from there.
+static void TestDeepArrivalStays(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        double ends[2];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            m2World* world = Weightless();
+            Mover flies = {m2_dynamicBody, {0.0, 0.0}, {5.0f, 0.0f}, 0.0f, true};
+            m2BodyId bullet = AddBall(world, flies, 0.05f);
+            Mover stands = {m2_staticBody, {0.091, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+            AddBox(world, stands, 0.02f, 0.5f);
+            if (k == 1)
+            {
+                double part = 0.86 + 0.12 * i / SHOTS;
+                double x = -0.25 - 75.0 * part / 60.0;
+                Mover comes = {m2_kinematicBody, {x, 0.0}, {80.0f, 0.0f}, 0.0f, false};
+                AddBall(world, comes, 0.2f);
+            }
+            Step(world, s_step, 4);
+            ends[k] = m2Body_GetPosition(world, bullet).x;
+            m2DestroyWorld(world);
+        }
+        CHECK(ends[0] == ends[1], "it stays where its own way ends");
+    }
+}
+
+// A body that a heavy bullet stops stands in the way of another bullet, which
+// its whole way would have left free.
+static void TestWaitingBodyIsInTheWay(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        Mover comes = {m2_kinematicBody, {-0.66, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        AddBall(world, comes, 0.06f);
+        Mover crosses = {m2_dynamicBody, {0.3, -0.3}, {0.0f, 120.0f}, 0.0f, false};
+        AddBall(world, crosses, 0.1f);
+        if (i == 1)
+        {
+            rest.position = (m2Pos2){0.3, 0.7};
+            AddBall(world, rest, 0.6f);
+        }
+        Step(world, s_step, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(i == 0 ? x > 0.4 : x == 0.0, "only what waits is in the way");
+        m2DestroyWorld(world);
+    }
+}
+
 typedef enum Held
 {
     LOADED_TRAIN, // kinematic, and a crate touches it
@@ -1144,6 +1198,8 @@ int main(void)
     TestLightBulletWaitsForTheBody();
     TestTipOfASpinningBulletMeets();
     TestPlateStopsAnArrival();
+    TestDeepArrivalStays();
+    TestWaitingBodyIsInTheWay();
     TestHeldBodyGoesItsWay();
     TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();

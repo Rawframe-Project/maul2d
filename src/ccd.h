@@ -8,6 +8,7 @@
 
 #include "world_internal.h"
 
+// Sweeps bullets against non-bullets after each substep.
 // Sweeps the bullets among bodies [begin, end), after a substep's position
 // integration: the last pass of the substep that moves transforms. A
 // bullet never stops another, so ranges may run in parallel. The way that a
