@@ -236,8 +236,10 @@ extern "C"
     ///   locked axis,
     /// - for a lighter body that touches something or hangs on a joint,
     /// - when something else is in the way of the two within the step,
-    /// - for a body that turns by more than some 20 degrees in a step, or
-    ///   that a wall stops in it, and for a second body in the same step.
+    /// - for a body that a wall stops in the step, and for a second body in
+    ///   the same step,
+    /// - for a few shots at a body that turns by more than some 10 degrees in
+    ///   a step, and for more of them above 20.
     /// Shorter steps help. Two bullets never stop each other.
     ///
     /// @param world   The world.
