@@ -493,8 +493,11 @@ static m2Vec2 WayAt(const m2BodySweep* way, float place, m2Pos2 p)
 M2_NODISCARD static bool SetsOutInto(const Carry* c, const Obstacle* o, m2Vec2 normal)
 {
     m2Vec2 goes = WayAt(&c->m.targetWay, c->from, c->center);
-    m2Vec2 comes = o->moves && c->from < o->place ? WayAt(&o->way, c->from, c->center)
-                                                  : (m2Vec2){0.0f, 0.0f};
+    m2Vec2 comes = {0.0f, 0.0f};
+    if (o->moves && c->from < o->place)
+    {
+        comes = WayAt(&o->way, c->from, c->center);
+    }
     float closer = (comes.x - goes.x) * normal.x + (comes.y - goes.y) * normal.y;
     return (normal.x == 0.0f && normal.y == 0.0f) || closer > BLOCKS_AT;
 }
