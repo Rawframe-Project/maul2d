@@ -16,10 +16,6 @@
 #include <math.h>
 #include <string.h>
 
-// How deep two shapes may lie in each other, in widths of the thinner one, for
-// the bullet to be held at the other's surface still.
-#define M2_HELD_FRACTION 0.25f
-
 // Whether a body is a bullet that meets the bodies that move here. One on a
 // joint is not: going with them, or waiting, would tear it off, so that its
 // substeps sweep it against them instead (ccd.c).
@@ -247,7 +243,11 @@ static float MeetsAt(const m2World* world, const m2Meeting* m, int32_t bulletSha
     int32_t pair = m2TouchingPair(world, bulletShape, shape);
     if (pair >= 0)
     {
-        return DeepestPoint(&world->contacts.manifolds[pair]) > -M2_HELD_FRACTION * thinner &&
+        // Deeper than its half width a shape is past its middle, and the
+        // contact may push it out on the other side. A chain segment has no
+        // width: there it is the bullet's middle.
+        float width = thinner > 0.0f ? thinner : world->shapes.sweepSizes[bulletShape].thinnest;
+        return DeepestPoint(&world->contacts.manifolds[pair]) > -width &&
                        ContactInto(world, m, bulletShape, shape, pair) > M2_TOI_TARGET
                    ? 0.0f
                    : 1.0f;
@@ -281,6 +281,17 @@ static m2BulletImpact NoImpact(void)
     return none;
 }
 
+// Which of two shapes that a bullet meets at the same time it goes on with:
+// that of a body that can wait before one of a body that goes on, which then
+// is a contact that holds both, and else the lower slot. Whatever the order
+// they are looked at.
+M2_NODISCARD static bool GoesFirst(const m2World* world, int32_t shape, int32_t other)
+{
+    bool goesOn = m2GoesOn(world, world->shapes.shapeBody[shape]);
+    bool otherGoesOn = m2GoesOn(world, world->shapes.shapeBody[other]);
+    return goesOn == otherGoesOn ? shape < other : otherGoesOn;
+}
+
 static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb box,
                                    m2Crossers crossers)
 {
@@ -306,8 +317,7 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
                 continue;
             }
             float t = MeetsAt(world, &m, bs, shape, hit.t);
-            // Of two at the same time the lower slot, whatever the order.
-            if (t < hit.t || (t == hit.t && t < 1.0f && shape < hit.shape))
+            if (t < hit.t || (t == hit.t && t < 1.0f && GoesFirst(world, shape, hit.shape)))
             {
                 hit.t = t;
                 hit.shape = shape;

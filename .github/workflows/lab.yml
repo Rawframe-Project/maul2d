@@ -1,0 +1,67 @@
+# Measurements for a pull request, on a scratch branch that is never merged.
+name: lab
+on:
+  push:
+    branches: [lab-bullets]
+permissions:
+  contents: read
+concurrency:
+  group: lab
+  cancel-in-progress: true
+jobs:
+  tables:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    strategy:
+      fail-fast: false
+      matrix:
+        programs: [linlift macstream macslow2 macslide, linpairs, macholders macshare linswing, macdrift, macshots, machard]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash lab/variant.sh base ${{ matrix.programs }}
+  without:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [tie, target, touch, asleep, ownway, four, five]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash lab/variant.sh ${{ matrix.rule }} linlift macstream linpairs20 macholders
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [muc1, muc2, muc3, muc4, muc5, muc6, muc7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bash lab/linmut.sh "$PWD/lab/${{ matrix.set }}.sh"
+  floors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [floors]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD" && bash lab/floors.sh

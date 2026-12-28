@@ -188,6 +188,13 @@ static float CarriedToward(const m2World* world, const Carry* c, m2Vec2 normal)
     return m2MaxF(toward, after);
 }
 
+// Whether the body goes on whatever the bullet does: a kinematic one, and one
+// on a joint, which going back would tear.
+bool m2GoesOn(const m2World* world, int32_t body)
+{
+    return world->bodies.types[body] != (uint8_t)m2_dynamicBody || m2JointsHold(world, body);
+}
+
 // Where a body ends the step, as far as this bullet can know: a bullet at its
 // impact, and a target at its place once each has one.
 static m2Transform EndPose(const m2World* world, const Carry* c, int32_t body)
@@ -255,6 +262,14 @@ static Support SupportAt(const m2World* world, const Carry* c, int32_t bulletSha
     bool pushes = world->bodies.invMass[body] < world->bodies.invMass[c->m.bullet];
     s.room = m2MaxF(M2_CARRIED_DEPTH + room - came, pushes ? m2MinF(rest, 0.0f) : 0.0f);
     s.in = move.x * s.into.x + move.y * s.into.y;
+    // Between a body that goes on and a lighter one that comes, the bullet goes
+    // with the first, and the other gives way in the next step.
+    if (rest < 0.0f && m2GoesOn(world, c->m.target) &&
+        world->bodies.invMass[c->m.target] < world->bodies.invMass[body])
+    {
+        s.in = 0.0f;
+        s.room = 0.0f;
+    }
     return s;
 }
 
@@ -474,13 +489,6 @@ static float ShareOfWay(const m2World* world, const m2Meeting* m)
     return both > 0.0f ? bullet / both : 1.0f;
 }
 
-// Whether the body goes on whatever the bullet does: a kinematic one, and one
-// on a joint, which going back would tear.
-bool m2GoesOn(const m2World* world, int32_t body)
-{
-    return world->bodies.types[body] != (uint8_t)m2_dynamicBody || m2JointsHold(world, body);
-}
-
 // The share of the rest of its way that the bullet goes with a body that goes
 // on: all or nothing.
 static float ShareOfCarried(const m2World* world, const m2Meeting* m)
@@ -498,10 +506,47 @@ static float ShareOfCarried(const m2World* world, const m2Meeting* m)
     return world->bodies.invMass[m->target] <= world->bodies.invMass[m->bullet] ? 1.0f : 0.0f;
 }
 
+// How much of a push the body that the bullet met leaves it, from how they lie
+// at the impact: the push must not take the bullet into it. A body no
+// heavier than the one that pushes gives way instead.
+static float PushTowardTarget(const m2World* world, const Carry* c, int32_t pusher, m2Vec2 push)
+{
+    int32_t body = world->shapes.shapeBody[pusher];
+    if (world->bodies.invMass[c->m.target] >= world->bodies.invMass[body])
+    {
+        return 1.0f;
+    }
+    m2Transform other = m2SweepPose(&c->m.targetWay, c->from);
+    m2Transform xf = CarriedPose(world, c, c->from);
+    m2Vec2 out = CarriedMove(world, c, c->from);
+    xf.p.x -= (double)out.x;
+    xf.p.y -= (double)out.y;
+    float share = 1.0f;
+    for (int32_t s = world->bodies.bodyShapeHead[c->m.target]; s != -1;
+         s = world->shapes.shapeNext[s])
+    {
+        m2DistanceProxy a = m2GeometryProxy(&world->shapes.shapeGeometry[s]);
+        for (int32_t bs = world->bodies.bodyShapeHead[c->m.bullet]; bs != -1;
+             bs = world->shapes.shapeNext[bs])
+        {
+            if (m2MayStop(world, c->m.bullet, bs, s))
+            {
+                m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[bs]);
+                m2Apart apart = m2ApartAtPoses(&a, other, &b, xf);
+                float in = -(push.x * apart.normal.x + push.y * apart.normal.y);
+                float room = M2_CARRIED_DEPTH + m2MaxF(apart.gap, 0.0f);
+                share = in > room ? m2MinF(share, room / in) : share;
+            }
+        }
+    }
+    return share;
+}
+
 // How much of the push out of a support that comes the bullet can take before
 // something else holds it. The push goes over the rest of the step, as the
 // support does.
-static float PushShare(const m2World* world, const Carry* c, float reach, m2Crossers movers)
+static float PushShare(const m2World* world, const Carry* c, int32_t pusher, float reach,
+                       m2Crossers movers)
 {
     float rest = 1.0f - c->from;
     m2Vec2 whole = CarriedMove(world, c, c->from);
@@ -513,10 +558,10 @@ static float PushShare(const m2World* world, const Carry* c, float reach, m2Cros
     push.m.targetWay.moveY = (double)whole.y / (double)rest;
     bool touches;
     Support s = DeepestSupport(world, &push, whole, reach, &touches);
-    float goal = 1.0f;
+    float goal = c->from + rest * PushTowardTarget(world, c, pusher, whole);
     if (s.shape >= 0 && s.in - s.room > M2_CARRIED_DEPTH)
     {
-        goal = c->from + rest * m2MaxF(s.room, 0.0f) / s.in;
+        goal = m2MinF(goal, c->from + rest * m2MaxF(s.room, 0.0f) / s.in);
     }
     CarryWay w = WayToGoal(world, &push, goal, reach);
     float gets = m2MinF(WallStop(world, &push, &w), MoverStop(world, &push, &w, movers));
@@ -542,7 +587,7 @@ static float GoOn(const m2World* world, Carry* c, float goal, bool slides, float
         c->along = true;
         c->into = s.into;
         c->room = s.room;
-        c->room *= s.room < 0.0f ? PushShare(world, c, reach, movers) : 1.0f;
+        c->room *= s.room < 0.0f ? PushShare(world, c, s.shape, reach, movers) : 1.0f;
         // In a corner, or held on the other side of a push, it goes nowhere.
         // The rest that is left is rounding.
         Support next = DeepestSupport(world, c, CarriedMove(world, c, goal), reach, &touches);
@@ -597,7 +642,7 @@ float m2PlaceBullet(m2World* world, int32_t bullet, bool settled, m2Crossers mov
                                     : c.from + (1.0f - c.from) * share;
     float gets = GoOn(world, &c, goal, goesOn, reach, movers);
     *xf = CarriedPose(world, &c, gets);
-    if (goesOn)
+    if (goesOn && c.from > 0.0f)
     {
         // Held, it can slip out of the way of a body that goes on. Its own
         // way is better then, if that ends in the body.

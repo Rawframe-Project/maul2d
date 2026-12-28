@@ -1131,6 +1131,62 @@ static void TestDeepNeighborsDoNotHoldTheBullet(void)
     m2DestroyWorld(world);
 }
 
+// A bullet rests on a plate or a chain that sinks, stands, rises or slides,
+// and a heavy ball comes down on it: it stays on top. Whichever of the two has
+// the lower slot.
+static void TestMovingFloorHoldsPressedBullet(void)
+{
+    uint32_t seed = 73;
+    for (int32_t i = 0; i < 24 * PHASES; ++i)
+    {
+        m2World* world = Weightless();
+        m2Vec2 way = {i / 6 % 2 == 0 ? 0.0f : 5.0f, (float)(5 * (i / 2 % 3) - 5)};
+        double e = (6.0 + Next(&seed)) / 60.0;
+        Mover falls = {m2_dynamicBody, {0.0, 0.4 + 30.0 * e}, {way.x, way.y - 30.0f}, 0.0f, false};
+        m2BodyId ball = m2_nullBodyId;
+        if (i / 12 % 2 == 1)
+        {
+            ball = AddBall(world, falls, 0.3f);
+        }
+        Mover moves = {m2_kinematicBody, {0.0, 0.0}, way, 0.0f, false};
+        m2BodyId floor;
+        if (i % 2 == 0)
+        {
+            moves.position.y = -0.02;
+            floor = AddBox(world, moves, 3.0f, 0.02f);
+        }
+        else
+        {
+            floor = AddMover(world, moves);
+            m2Vec2 points[4] = {{20.0f, -5.0f}, {3.0f, 0.0f}, {-3.0f, 0.0f}, {-20.0f, -5.0f}};
+            m2ChainDef cd = m2DefaultChainDef();
+            cd.points = points;
+            cd.count = 4;
+            m2ChainId chain;
+            CHECK(m2CreateChain(world, floor, &cd, &chain) == m2_success, "it has a chain");
+        }
+        Mover rest = {m2_dynamicBody, {0.0, 0.05}, way, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        if (i / 12 % 2 == 0)
+        {
+            ball = AddBall(world, falls, 0.3f);
+        }
+        m2MassData mass = m2Body_GetMassData(world, ball);
+        float times = (i % 5 == 0 ? 1000.0f : 10.0f) * m2Body_GetMass(world, bullet) / mass.mass;
+        mass.mass *= times;
+        mass.centralInertia *= times;
+        m2Body_SetMassData(world, ball, mass);
+        for (int32_t k = 0; k < 30; ++k)
+        {
+            Step(world, s_step, 4);
+            m2Pos2 p = m2Body_GetPosition(world, bullet);
+            m2Pos2 q = m2Body_GetPosition(world, floor);
+            CHECK(p.y > q.y || fabs(p.x - q.x) > 2.9, "it stays on top");
+        }
+        m2DestroyWorld(world);
+    }
+}
+
 // A restore in every step beside a world that runs on, with long bullets that
 // tumble on a thin floor: what a restore clears must not show.
 static void TestRestoreKeepsPressedBullets(void)
@@ -1576,6 +1632,7 @@ int main(void)
     TestPushIsSwept();
     TestLeaningLiftDoesNotThrow();
     TestDeepNeighborsDoNotHoldTheBullet();
+    TestMovingFloorHoldsPressedBullet();
     TestRestoreKeepsPressedBullets();
     TestJointedBodyGoesOn();
     TestLockedBulletStaysInTheBody();

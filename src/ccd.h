@@ -14,8 +14,8 @@
 // ranges may run in parallel.
 void m2SolveContinuous(m2World* world, int32_t begin, int32_t end);
 
-// Marks the bullets that the step took deeper into a static shape they have a
-// contact with, on the calling thread, for the sweep below.
+// Marks the bullets that the step took deeper into a shape that stands and
+// has a contact with them, on the calling thread, for the sweep below.
 void m2MarkPressedBullets(m2World* world);
 
 // Sweeps the fast bodies among bodies [begin, end), once per step after
