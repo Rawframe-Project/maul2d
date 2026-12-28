@@ -228,16 +228,21 @@ extern "C"
     /// of what is left: a light body stops at a heavy bullet, a heavy one
     /// takes a light bullet with it. What holds the bullet still does: its
     /// locks, the shapes it touches or finds in the way, and its joints; a
-    /// jointed bullet stays where it is met. A dynamic body then waits with
-    /// it, but a kinematic one, or one on a joint of its own, goes on, and
-    /// takes the bullet all of its way or, when the bullet is held or the
-    /// heavier of the two, none. Velocities change with the contact of the
-    /// next step.
+    /// jointed bullet loses only what of its own way goes into the body. A
+    /// dynamic body then waits with it, but a kinematic one, or one on a
+    /// joint of its own, goes on, and takes the bullet all of its way or,
+    /// when the bullet is held or the heavier of the two, none. Velocities
+    /// change with the contact of the next step.
     ///
-    /// Some still get past a bullet: another bullet, and a body that turns
-    /// by some tens of degrees in a step or goes on without the bullet. A
-    /// body that follows close behind one that waits runs into it, until
-    /// their own contact pushes them apart.
+    /// Some still get past a bullet. A second body that reaches it in the
+    /// same step, from any side, is not met, and can pass it by as much as
+    /// it still moves in that step: shorter steps help, more substeps do
+    /// not. So can another bullet, a body that turns by some tens of degrees
+    /// in a step, and one that goes on without the bullet.
+    ///
+    /// A bullet or a body that is stopped gives up the rest of its own way,
+    /// as at a wall. What goes with it, on a joint or close behind, can be
+    /// off by that much until the next step brings them together.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
