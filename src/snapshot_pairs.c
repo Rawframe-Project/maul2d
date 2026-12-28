@@ -335,13 +335,26 @@ M2_NODISCARD static bool SameContact(const m2Manifold* x, const m2Manifold* y)
         const m2ManifoldPoint* p = &x->points[k];
         const m2ManifoldPoint* q = &y->points[k];
         if (!SameVecBits(p->anchorA, q->anchorA) || !SameVecBits(p->anchorB, q->anchorB) ||
-            !SameBits(p->separation, q->separation) || p->id != q->id ||
-            (p->flags & ~1u) != (q->flags & ~1u))
+            !SameBits(p->separation, q->separation) || p->id != q->id)
         {
             return false;
         }
     }
     return true;
+}
+
+// Whether no impulse of a manifold is set, a negative zero being one.
+M2_NODISCARD static bool HoldsNoImpulse(const m2Manifold* m)
+{
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        if (!SameBits(m->points[k].normalImpulse, 0.0f) ||
+            !SameBits(m->points[k].tangentImpulse, 0.0f))
+        {
+            return false;
+        }
+    }
+    return SameBits(m->rollingImpulse, 0.0f);
 }
 
 M2_NODISCARD static bool WithinReach(m2Vec2 v)
@@ -415,6 +428,13 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
         // can confirm; CheckPairs bounds it to 0 or 1.
         bool sensor = ((marks[a] | marks[b]) & SHAPE_SENSOR) != 0;
         if (!sensor && (ReadU8(touching, i) != 0) != (stored.pointCount > 0))
+        {
+            return false;
+        }
+        // No step solves a sensor's pair, and no call makes a sensor of a
+        // solid shape. Any other pair may hold impulses from a step that
+        // solved it, whether the next one will or not.
+        if (sensor && !HoldsNoImpulse(&stored))
         {
             return false;
         }

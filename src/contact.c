@@ -175,10 +175,14 @@ static void ApplyChainLaws(m2Manifold* manifold, const m2ChainSegment* chain)
     }
 
     float ee = e.x * e.x + e.y * e.y;
+    // The points kept go into an empty list, so that a dropped one leaves
+    // nothing behind.
+    m2Manifold found = *manifold;
+    memset(manifold->points, 0, sizeof(manifold->points));
     int32_t kept = 0;
-    for (int32_t k = 0; k < manifold->pointCount; ++k)
+    for (int32_t k = 0; k < found.pointCount; ++k)
     {
-        m2Vec2 pos = manifold->points[k].anchorA;
+        m2Vec2 pos = found.points[k].anchorA;
         float v = e.x * (pos.x - p1.x) + e.y * (pos.y - p1.y);
         bool drop = false;
         if (v < 0.0f)
@@ -197,7 +201,7 @@ static void ApplyChainLaws(m2Manifold* manifold, const m2ChainSegment* chain)
         }
         if (!drop)
         {
-            manifold->points[kept] = manifold->points[k];
+            manifold->points[kept] = found.points[k];
             kept += 1;
         }
     }
@@ -395,6 +399,10 @@ M2_NODISCARD static bool TestFindsNothing(const m2World* world, int32_t shapeA, 
 {
     m2Transform xfA = world->bodies.transforms[world->shapes.shapeBody[shapeA]];
     m2Transform xfB = world->bodies.transforms[world->shapes.shapeBody[shapeB]];
+    if (!m2ValidReach((float)(xfB.p.x - xfA.p.x)) || !m2ValidReach((float)(xfB.p.y - xfA.p.y)))
+    {
+        return true; // farther than any two shapes reach, and maybe than a float
+    }
     const m2ShapeGeometry* a = &world->shapes.shapeGeometry[shapeA];
     const m2ShapeGeometry* b = &world->shapes.shapeGeometry[shapeB];
     m2Manifold found = m2ComputeManifold(a, b, m2MakeRelativePose(xfA, xfB));

@@ -69,7 +69,7 @@ When every dynamic body sleeps and nothing kinematic moves, the world hibernates
 - **Collision:** `dynamic_tree.c`, `pair_search.c` (the pairs of the shapes that moved) and `broadphase.c` (the pair list), `contact.c` (pairs and events), `kept_contact.c` (which contacts go on over steps) and `kept_lanes.c` (those that surely do, eight at once), `manifold.c`, `distance.c`, `geometry.c` (shape math, hulls, mass), `decompose.c` (an outline into convex pieces), `ccd.c`.
 - **Solver:** `solver.c` (the substep order), `integrate.c` (forces, damping and motion; a body with no locked axis goes through SIMD lanes with the scalar functions' bits; change them together), `contact_solver.c`, `contact_prepare.c` and `contact_kernel.c` (the SIMD lanes), `graph_color.c`, `joint_solver.c`, `joint_row.c`, `joint_kernel.c` (plain revolute joints in SIMD lanes, bit for bit what `joint_revolute.c` and `joint_row.c` give; change them together), `island.c`, `parallel.c` (the task hooks).
 - **Queries:** `query*.c`, `ray_cast.c`, `mover.c`.
-- **Recording:** `snapshot.c`, `snapshot_check.c` and `snapshot_pairs.c` (how an incoming snapshot's arrays fit together), `journal.c`, `journal_replay.c`. See [snapshots-and-journal.md](snapshots-and-journal.md).
+- **Recording:** `snapshot.c`, `snapshot_check.c`, `snapshot_joints.c` and `snapshot_pairs.c` (how an incoming snapshot's arrays fit together), `journal.c`, `journal_replay.c`. See [snapshots-and-journal.md](snapshots-and-journal.md).
 - **Family files:** `cpu.c` and `cpu.h`, `hash.c`, `simd.h`, synced from the organization's `.github` repository and never edited here.
 
 ## Kept contacts
