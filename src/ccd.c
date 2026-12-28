@@ -359,8 +359,7 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
             if (BulletMayHit(world, body, shape))
             {
                 int32_t other = world->shapes.shapeBody[shape];
-                bool met =
-                    !m2BodyStands(world, other) && m2MeetsOnceAStep(world, body, other);
+                bool met = !m2BodyStands(world, other) && m2MeetsOnceAStep(world, body, other);
                 float* first = met ? &metT : &otherT;
                 *first = ImpactOn(world, &m, shape, *first);
             }
