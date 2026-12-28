@@ -2,7 +2,7 @@
 
 **Body.** A rigid object with a pose and a velocity: static, kinematic or dynamic. Its shapes give it collision and mass.
 
-**Bullet.** A dynamic body swept continuously against what stands in every substep, so it cannot tunnel through thin walls, and once a step against the bodies that move (`src/crossing.c`). Other dynamic bodies are swept once a step against static shapes only, when the step moves them more than a quarter of their thinnest width.
+**Bullet.** A dynamic body swept continuously against non-bullets in every substep, so it cannot tunnel through thin walls. One that flies free meets other free bodies that move once a step instead (`src/crossing.c`). Other dynamic bodies are swept once a step against static shapes only, when the step moves them more than a quarter of their thinnest width.
 
 **Chain.** A run of one-sided segments with ghost points, one id for the whole run.
 

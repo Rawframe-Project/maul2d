@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Bullets that fly free against other bodies that do, once a step, after the
-// solve and the sweep of the other fast bodies: every body's way is then the
-// one it went.
+// Bullets that fly free against other bodies that do, and against kinematic
+// bodies, once a step, after the solve and the sweep of the other fast bodies:
+// every body's way is then the one it went.
 //
 // A body flies free when it has no contact as the step begins and no joint
 // holds it. A bullet with a locked axis does not count as free. Between any

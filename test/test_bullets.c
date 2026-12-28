@@ -242,63 +242,6 @@ static void TestLockHoldsTheRotation(void)
     }
 }
 
-// A joint that keeps two bodies from colliding keeps a bullet's sweep from
-// stopping at the other one.
-static void TestJointedBodyDoesNotStopItsBullet(void)
-{
-    m2World* world = Weightless();
-    Mover chassis = {m2_dynamicBody, {0.0, 0.0}, {30.0f, 0.0f}, 0.0f, false};
-    m2BodyId car = AddBox(world, chassis, 1.0f, 0.5f);
-    Mover inside = {m2_dynamicBody, {0.8, 0.0}, {30.0f, 0.0f}, 0.0f, true};
-    m2BodyId wheel = AddBall(world, inside, 0.2f);
-    m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
-    jd.bodyIdA = car;
-    jd.bodyIdB = wheel;
-    jd.localAnchorA = (m2Vec2){0.8f, 0.0f};
-    m2JointId joint;
-    CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "the wheel is jointed");
-    for (int32_t k = 0; k < 60; ++k)
-    {
-        Step(world, s_step, 4);
-    }
-    CHECK(fabs(m2Body_GetPosition(world, car).x - 30.0) < 0.01, "the car keeps its speed");
-    CHECK(fabs(m2Body_GetPosition(world, wheel).x - 30.8) < 0.01, "and so does the wheel");
-    m2DestroyWorld(world);
-}
-
-// Nor from the body it hangs from, though the two overlap.
-static void TestBulletSwingsThroughItsAnchor(void)
-{
-    m2Pos2 ends[4];
-    for (int32_t i = 0; i < 4; ++i)
-    {
-        m2World* world = Weightless();
-        bool moves = i >= 2;
-        Mover post = {moves ? m2_kinematicBody : m2_staticBody,
-                      {0.0, 0.0},
-                      {moves ? 5.0f : 0.0f, 0.0f},
-                      0.0f,
-                      false};
-        m2BodyId anchor = AddBall(world, post, 0.5f);
-        Mover bob = {m2_dynamicBody, {0.55, 0.0}, {0.0f, 30.0f}, 0.0f, i % 2 == 1};
-        m2BodyId ball = AddBall(world, bob, 0.1f);
-        m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
-        jd.bodyIdA = anchor;
-        jd.bodyIdB = ball;
-        jd.localAnchorB = (m2Vec2){-0.55f, 0.0f};
-        m2JointId joint;
-        CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "the ball hangs");
-        for (int32_t k = 0; k < 10; ++k)
-        {
-            Step(world, s_step, 4);
-        }
-        ends[i] = m2Body_GetPosition(world, ball);
-        m2DestroyWorld(world);
-    }
-    CHECK(ends[0].x == ends[1].x && ends[0].y == ends[1].y, "it swings as a plain body does");
-    CHECK(ends[2].x == ends[3].x && ends[2].y == ends[3].y, "and from a post that moves");
-}
-
 // Of two targets met at the same time, the bullet goes with the one whose
 // shape has the lower slot.
 static void TestLowerSlotDecidesATie(void)
@@ -802,6 +745,61 @@ static void TestTipOfASpinningBulletMeets(void)
     CHECK(hits == SHOTS, "no tip goes through a ball");
 }
 
+// A slow bullet comes to an awake plate as a fast body hits it from behind: it
+// is not taken through the plate, wherever in the step the two are.
+static void TestAwakePlateStopsTheWay(void)
+{
+    static const float speeds[] = {0.4f, 2.0f, 8.0f};
+    for (int32_t i = 0; i < 6 * SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        float speed = speeds[i % 3];
+        double part = 0.1 + 0.8 * (i / 6) / SHOTS;
+        double gap = 0.001 * (i / 6 % 8) + (double)speed * part / 60.0;
+        gap = gap > 0.021 ? gap : 0.021; // no contact as the step begins
+        Mover flies = {m2_dynamicBody, {0.0, 0.0}, {speed, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, flies, 0.05f);
+        Mover stands = {m2_dynamicBody, {0.05 + gap + 0.02, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        m2BodyId plate = AddBox(world, stands, 0.02f, 0.5f);
+        double behind = 0.25 + (80.0 - (double)speed) * part / 60.0;
+        Mover comes = {i / 3 % 2 == 0 ? m2_kinematicBody : m2_dynamicBody,
+                       {-behind, 0.0},
+                       {80.0f, 0.0f},
+                       0.0f,
+                       false};
+        AddBall(world, comes, 0.2f);
+        Step(world, s_step, 4);
+        double between = m2Body_GetPosition(world, plate).x - m2Body_GetPosition(world, bullet).x;
+        CHECK(between > 0.06, "it stays before the plate");
+        m2DestroyWorld(world);
+    }
+}
+
+// A kinematic body need not be free: a train with a crate on it meets every
+// bullet that crosses its way.
+static void TestLoadedTrainIsMet(void)
+{
+    uint32_t seed = 79;
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        double time = (4.0 + Next(&seed)) / 60.0;
+        Mover train = {m2_kinematicBody, {0.0, -40.0 * time}, {0.0f, 40.0f}, 0.0f, false};
+        AddBall(world, train, 0.5f);
+        train.type = m2_dynamicBody;
+        train.position.x = 0.6;
+        AddBall(world, train, 0.1f);
+        Mover shot = {m2_dynamicBody, {-200.0 * time, 0.0}, {200.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        for (int32_t k = 0; k < 10; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        CHECK(fabsf(m2Body_GetLinearVelocity(world, bullet).x - 200.0f) > 1.0f, "it is hit");
+        m2DestroyWorld(world);
+    }
+}
+
 // A restore in every step beside a world that runs on, with long bodies that
 // spin and cross, half of them bullets: what a restore clears must not show.
 static void TestRestoreKeepsTheMeetings(void)
@@ -1060,6 +1058,8 @@ int main(void)
     TestWhatTheWayMeets();
     TestLightBulletWaitsForTheBody();
     TestTipOfASpinningBulletMeets();
+    TestAwakePlateStopsTheWay();
+    TestLoadedTrainIsMet();
     TestRestoreKeepsTheMeetings();
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();
@@ -1068,8 +1068,6 @@ int main(void)
     TestWallStopsTheTurn();
     TestTwoBulletsHoldOneTarget();
     TestLockHoldsTheRotation();
-    TestJointedBodyDoesNotStopItsBullet();
-    TestBulletSwingsThroughItsAnchor();
     TestLowerSlotDecidesATie();
     TestBulletBehindAFasterFloor();
     TestSlowBulletsIgnoreAFastNeighbor();

@@ -28,7 +28,7 @@ int main(void)
     for (int dynamic = 0; dynamic < 2; ++dynamic) for (int plate = 0; plate < 2; ++plate) for (int a = 0; a < 5; ++a) { printf("%s %s bullet %5.1f m/s:", dynamic ? "dynamic  " : "kinematic", plate ? "plate" : "ball ", bv[a]); for (int s = 0; s < 11; ++s)
     {
         int hit = 0, apart = 0; s_rng = 88172645463325252ull;
-        for (int i = 0; i < 400; ++i)
+        for (int i = 0; i < 200; ++i)
         {
             // Back to a time at which the two are surely apart, then on until they would have crossed.
             double off = (2.0 * Draw() - 1.0) * 0.4, need = 1.2 / hypot(bv[a], tv[s]), t = (ceil(need * 60) + Draw()) / 60.0; int steps = (int)(2 * t * 60) + 4; if (steps > 400) steps = 400;

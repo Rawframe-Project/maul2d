@@ -47,9 +47,16 @@ M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
            FliesFree(world, body);
 }
 
+// Whether a free bullet meets a body here. A kinematic one goes its way
+// whatever it touches, so it need not be free.
+M2_NODISCARD static bool IsMet(const m2World* world, int32_t body)
+{
+    return world->bodies.types[body] == (uint8_t)m2_kinematicBody || FliesFree(world, body);
+}
+
 bool m2MeetsOnceAStep(const m2World* world, int32_t bullet, int32_t other)
 {
-    return MeetsMovers(world, bullet) && FliesFree(world, other);
+    return MeetsMovers(world, bullet) && IsMet(world, other);
 }
 
 static double Lower(double a, double b)
@@ -331,7 +338,7 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
     {
         int32_t shape = world->solver.crossers[k].shape;
         if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]) ||
-            !FliesFree(world, world->shapes.shapeBody[shape]))
+            !IsMet(world, world->shapes.shapeBody[shape]))
         {
             continue;
         }
@@ -465,15 +472,18 @@ static float ObstacleAt(const m2World* world, const Carry* c, int32_t bulletShap
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS && t < goal; ++iter)
     {
         m2Apart apart = m2ApartAtPoses(&a, ObstaclePose(o, t), &b, CarriedPose(c, t));
+        float comes = x * apart.normal.x + y * apart.normal.y;
+        float toward = CarriedToward(c, apart.normal);
         if (apart.gap < M2_TOI_TARGET)
         {
-            return t;
+            // One that it lies in or leaves as it sets out does not hold it.
+            bool passes = t == c->from && (apart.gap <= 0.0f || comes + toward <= 0.0f);
+            return passes ? goal : t;
         }
         // It may stop on its way, so what it adds is never less than nothing.
-        float comes = m2MaxF(x * apart.normal.x + y * apart.normal.y, 0.0f);
-        t = NextPlace(t, apart.gap, turns + comes + CarriedToward(c, apart.normal));
+        t = NextPlace(t, apart.gap, turns + m2MaxF(comes, 0.0f) + toward);
     }
-    return goal;
+    return m2MinF(t, goal); // up to there it is surely free
 }
 
 // The bullet's way with the body, as the shapes near it are asked for it.
@@ -550,8 +560,6 @@ static float WallStop(const m2World* world, const Carry* c, const CarryWay* w)
 
 // How far toward its goal the bullet gets before the other bodies that move,
 // each on its way over the same part of the step, and where it ends the step.
-// One that the impact lies in does not count: its contact comes in the next
-// step.
 static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, m2Crossers movers)
 {
     float stop = w->goal;
@@ -572,8 +580,7 @@ static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, 
         float meets = StopBefore(world, c, w, shape, &o);
         o.moves = false;
         float ends = StopBefore(world, c, w, shape, &o);
-        stop = meets > c->from ? m2MinF(stop, meets) : stop;
-        stop = ends > c->from ? m2MinF(stop, ends) : stop;
+        stop = m2MinF(stop, m2MinF(meets, ends));
     }
     return stop;
 }
