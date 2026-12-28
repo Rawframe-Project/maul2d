@@ -229,8 +229,7 @@ M2_NODISCARD static bool PassesChain(const m2ShapeGeometry* g, m2Transform befor
            (m2ChainSide(g, before, from) >= 0.0f && m2ChainSide(g, after, to) < -M2_TOI_TARGET);
 }
 
-// Whether a body that a bullet comes near, or stands against, could stop it
-// with a shape: the two could pair, and no joint keeps the bodies apart.
+// Whether a body that a bullet comes near could stop it with a shape: the two could pair, and no joint keeps the bodies apart.
 M2_NODISCARD static bool MayStop(const m2World* world, int32_t bullet, int32_t bulletShape,
                                  int32_t shape)
 {
@@ -434,19 +433,6 @@ static float CarriedToward(const Carry* c, m2Vec2 normal)
     return -((float)c->m.targetWay.moveX * normal.x + (float)c->m.targetWay.moveY * normal.y);
 }
 
-// Where a body ends the step, as far as this bullet can know: a bullet at its
-// impact, and a target at its place once each has one.
-static m2Transform EndPose(const m2World* world, const Carry* c, int32_t body)
-{
-    float t = world->bodies.bullets[body] != 0 || c->settled ? world->solver.impacts[body].t : 1.0f;
-    if (m2BodyStands(world, body) || t == 1.0f)
-    {
-        return world->bodies.transforms[body];
-    }
-    m2BodySweep way = m2StepSweep(world, body);
-    return m2SweepPose(&way, t);
-}
-
 // What the bullet may find in its way: a body at a pose, or on its own way as
 // far as its place.
 typedef struct Obstacle
@@ -579,9 +565,9 @@ static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, 
         }
         Obstacle o;
         o.moves = true;
-        o.xf = EndPose(world, c, other);
         o.way = m2StepSweep(world, other);
         o.place = c->settled ? world->solver.impacts[other].t : 1.0f;
+        o.xf = o.place < 1.0f ? m2SweepPose(&o.way, o.place) : world->bodies.transforms[other];
         float meets = StopBefore(world, c, w, shape, &o);
         o.moves = false;
         float ends = StopBefore(world, c, w, shape, &o);

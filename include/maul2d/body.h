@@ -217,32 +217,26 @@ extern "C"
     /// behind it, so a bullet slides over a chain's seams. A dynamic body
     /// that is not a bullet sweeps too, once a step, against static shapes
     /// only, when the step moves it more than a quarter of its thinnest
-    /// width, and by the same rules, and so does a bullet that something
-    /// presses into one. A stale id counts one misuse. Journaled.
+    /// width, and by the same rules. A stale id counts one misuse. Journaled.
     ///
-    /// Bodies that move are met once a step, each on its own way, however
-    /// slow the bullet is; a sleeping bullet meets none. From where they
-    /// meet, the bullet and the body go on together along the body's way.
-    /// A kinematic body, or one of higher dominance, takes the bullet to
-    /// the end of it. Otherwise the two go the body's share of both masses
-    /// of what is left: a light body stops at a heavy bullet, a heavy one
-    /// takes a light bullet with it. What holds the bullet still does: its
-    /// locks, and the shapes it touches or finds in the way. A dynamic body
-    /// then waits with it, but a kinematic one goes on. So does one on a
-    /// joint, which takes a bullet along that is no heavier. Velocities
-    /// change with the contact of the next step.
+    /// A bullet that flies free, and another free body that moves, meet once
+    /// a step, each on its own way: however fast the body crosses, and
+    /// however slow the bullet is. A body is free when it has no contact as
+    /// the step begins and no joint but a filter joint; a bullet with a
+    /// locked axis is not. From where they meet, the two go on together
+    /// along the body's way, with a kinematic body, or one of higher
+    /// dominance, to its end, and else for the body's share of both masses
+    /// of what is left. What lies in the way stops the bullet, and a dynamic
+    /// body waits with it. The contact of the next step changes the
+    /// velocities.
     ///
-    /// A bullet on a joint does not take part in this. Each substep sweeps
-    /// it against bodies where they are then, so a body that moves fast can
-    /// still pass it. Another bullet can pass any bullet, and so can a body
-    /// that turns by some tens of degrees in a step or goes on without it.
-    /// A second body that reaches the bullet in the same step, from any
-    /// side, can pass it by as much as it still moves in that step: shorter
-    /// steps help, more substeps do not.
-    ///
-    /// A bullet or a body that is stopped gives up the rest of its own way,
-    /// as at a wall. What follows it closely runs into it, and what is
-    /// jointed to it is off by that much, until the next step.
+    /// Any others that move are met in each substep, where they are then: a
+    /// fast one can pass a bullet that rests on something or hangs on a
+    /// joint. Another bullet can pass any bullet, and so can a body that
+    /// turns by some tens of degrees in a step, or a kinematic one while
+    /// something holds the bullet. A second body that reaches the bullet in
+    /// the same step can pass it by as much as it still moves in that step:
+    /// shorter steps help, more substeps do not.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
