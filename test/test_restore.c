@@ -934,9 +934,10 @@ static void TestFuzzFinds(void)
 // replay take: the edge of each range restores, the next float past it is
 // refused and changes nothing.
 
-// The snapshot with one float written at a byte offset into a field's
+// The snapshot with some bytes written at an offset into a field's
 // incoming bytes, restored; the scene is put back after.
-static m2Result RestoreWithFloat(const Scene* scene, const void* field, size_t at, float value)
+static m2Result RestoreWithBytes(const Scene* scene, const void* field, size_t at,
+                                 const void* value, size_t size)
 {
     uint8_t* bytes = (uint8_t*)malloc((size_t)scene->size);
     CHECK(bytes != NULL, "a copy of the snapshot");
@@ -945,13 +946,18 @@ static m2Result RestoreWithFloat(const Scene* scene, const void* field, size_t a
         return m2_errorCapacity;
     }
     memcpy(bytes, scene->valid, (size_t)scene->size);
-    memcpy(At(scene, bytes, field) + at, &value, sizeof(value));
+    memcpy(At(scene, bytes, field) + at, value, size);
     uint64_t misuse = m2World_GetCounters(scene->world).misuseCount;
     m2Result result = RestoreImage(scene, bytes);
     CHECK(m2World_GetCounters(scene->world).misuseCount == misuse, "a restore counts no misuse");
     CHECK(RestoreImage(scene, scene->valid) == m2_success, "the valid snapshot restores again");
     free(bytes);
     return result;
+}
+
+static m2Result RestoreWithFloat(const Scene* scene, const void* field, size_t at, float value)
+{
+    return RestoreWithBytes(scene, field, at, &value, sizeof(value));
 }
 
 typedef struct Bound
@@ -1409,6 +1415,122 @@ static int32_t ContactWith(const m2World* world, int32_t points)
         }
     }
     return -1;
+}
+
+// The contact between two bodies' shapes, or -1.
+static int32_t ContactBetween(const m2World* world, m2BodyId a, m2BodyId b)
+{
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        uint64_t key = world->contacts.pairKeys[i];
+        int32_t one = world->shapes.shapeBody[key >> 32];
+        int32_t two = world->shapes.shapeBody[key & 0xFFFFFFFFu];
+        if ((one == a.index1 - 1 && two == b.index1 - 1) ||
+            (one == b.index1 - 1 && two == a.index1 - 1))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// A contact's points know one flag, and take or refuse impulses.
+static void ExpectPoints(const Scene* scene, int32_t contact, m2Result withImpulse)
+{
+    const m2World* w = scene->world;
+    CHECK(contact >= 0, "the scene has the contact");
+    if (contact < 0)
+    {
+        return;
+    }
+    const void* field = &w->contacts.manifolds;
+    size_t start = (size_t)contact * sizeof(m2Manifold);
+    const m2Manifold* m = &w->contacts.manifolds[contact];
+    CHECK(m->pointCount > 0, "and it has a point");
+    for (int32_t k = 0; k < m->pointCount; ++k)
+    {
+        size_t point = start + (size_t)k * sizeof(m2ManifoldPoint);
+        for (uint32_t bit = 1; bit <= 0x8000u; bit *= 2)
+        {
+            uint16_t flags = (uint16_t)bit;
+            CHECK(RestoreWithBytes(scene, field, point + offsetof(m2ManifoldPoint, flags), &flags,
+                                   sizeof(flags)) == (bit == 1 ? m2_success : m2_errorFormat),
+                  "a point knows the persisted bit and no other");
+        }
+        size_t normal = point + offsetof(m2ManifoldPoint, normalImpulse);
+        size_t tangent = point + offsetof(m2ManifoldPoint, tangentImpulse);
+        CHECK(RestoreWithFloat(scene, field, normal, 0.5f) == withImpulse &&
+                  RestoreWithFloat(scene, field, normal, -0.0f) == withImpulse,
+              "a normal impulse is where a step may have left one");
+        CHECK(RestoreWithFloat(scene, field, tangent, 0.5f) == withImpulse &&
+                  RestoreWithFloat(scene, field, tangent, -0.0f) == withImpulse,
+              "a tangent impulse too");
+    }
+    size_t rolling = start + offsetof(m2Manifold, rollingImpulse);
+    CHECK(RestoreWithFloat(scene, field, rolling, 0.5f) == withImpulse &&
+              RestoreWithFloat(scene, field, rolling, -0.0f) == withImpulse,
+          "and a rolling one");
+}
+
+// Whether a contact holds an impulse.
+static bool HoldsImpulse(const m2World* world, int32_t contact)
+{
+    return contact >= 0 && world->contacts.manifolds[contact].points[0].normalImpulse > 0.0f;
+}
+
+// No step solves a sensor's pair, so it holds no impulse. A pair of two
+// sleepers, or of two bodies made static, is not solved either, but holds
+// what the last step that solved it left.
+static void TestImpulsesOfUnsolvedPairs(void)
+{
+    Scene scene;
+    memset(&scene, 0, sizeof(scene));
+    m2WorldDef def = m2DefaultWorldDef();
+    scene.world = NewWorld(&def);
+    m2World* w = scene.world;
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(5.0f, 0.5f);
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2BodyId ground = NewBody(w, &bd);
+    NewPolygonShape(w, ground, &sd, &slab);
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, 1.0};
+    m2BodyId lower = NewBody(w, &bd);
+    NewPolygonShape(w, lower, &sd, &box);
+    bd.position = (m2Pos2){0.0, 2.0};
+    m2BodyId upper = NewBody(w, &bd);
+    NewPolygonShape(w, upper, &sd, &box);
+    bd.gravityScale = 0.0f;
+    bd.position = (m2Pos2){3.0, 0.9};
+    m2BodyId sensor = NewBody(w, &bd);
+    sd.isSensor = true;
+    NewPolygonShape(w, sensor, &sd, &box);
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        Step(w, 1.0f / 60.0f, 4);
+    }
+    TakeValid(&scene, "a stack and a sensor snapshot");
+    ExpectPoints(&scene, ContactBetween(w, ground, sensor), m2_errorFormat);
+    ExpectPoints(&scene, ContactBetween(w, lower, upper), m2_success);
+
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        Step(w, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m2Body_IsAwake(w, lower) && !m2Body_IsAwake(w, upper), "the stack sleeps");
+    CHECK(HoldsImpulse(w, ContactBetween(w, lower, upper)), "with the impulses it slept with");
+    free(scene.valid);
+    TakeValid(&scene, "two sleepers snapshot");
+    ExpectPoints(&scene, ContactBetween(w, lower, upper), m2_success);
+
+    m2Body_SetType(w, lower, m2_staticBody);
+    m2Body_SetType(w, upper, m2_staticBody);
+    CHECK(HoldsImpulse(w, ContactBetween(w, lower, upper)), "two bodies made static hold theirs");
+    free(scene.valid);
+    TakeValid(&scene, "a changed body type snapshots");
+    ExpectPoints(&scene, ContactBetween(w, lower, upper), m2_success);
+    FreeScene(&scene);
 }
 
 static void TestUnusedContactValues(void)
@@ -4142,6 +4264,7 @@ int main(void)
     TestJointKindBounds();
     TestUnusedJointFields();
     TestUnusedContactValues();
+    TestImpulsesOfUnsolvedPairs();
     TestDroppedChainPoints();
     TestVanishingSpringsStep();
     TestStoredImpulsesStayInRange();

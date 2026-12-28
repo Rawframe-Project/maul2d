@@ -117,8 +117,9 @@ M2_NODISCARD static bool RestIsZero(const m2Manifold* m)
     return m->pointCount == 2 || AllZero(&m->points[1], sizeof(m->points[1]));
 }
 
-// A point count that fits, finite geometry, and the accumulated impulses
-// within M2_IMPULSE_LIMIT, where the solver holds them.
+// A point count that fits, finite geometry, no flag but the persisted bit,
+// and the accumulated impulses within M2_IMPULSE_LIMIT, where the solver
+// holds them.
 M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
 {
     for (size_t i = 0; i < count; ++i)
@@ -139,7 +140,7 @@ M2_NODISCARD static bool CheckManifolds(const uint8_t* data, size_t count)
             const m2ManifoldPoint* p = &m.points[k];
             if (!m2FiniteVec2(p->anchorA) || !m2FiniteVec2(p->anchorB) ||
                 !m2FiniteF(p->separation) || !m2ValidImpulse(p->normalImpulse) ||
-                !m2ValidImpulse(p->tangentImpulse))
+                !m2ValidImpulse(p->tangentImpulse) || p->flags > 1)
             {
                 return false;
             }
