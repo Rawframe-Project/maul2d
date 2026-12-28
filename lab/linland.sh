@@ -29,12 +29,12 @@ int main(void)
     const double bm = 10 * 3.14159265 * 0.0025;
     // A free bullet in the air, a heavy ball from above, and a thin plate 0 to 3 steps of the way below where the two are at the end of the step they meet in.
     static const char* under[] = {"static plate", "awake heavy plate", "kinematic plate", "kinematic plate that rises 5 m/s", "kinematic plate that sinks 5 m/s"};
-    for (int g = 0; g < 5; ++g) for (int st = 0; st < 4; ++st) { printf("falls on: %s, %d steps below:", under[g], st); for (int m = 0; m < 4; ++m) for (int mv = 0; mv < 2; ++mv) { int through = 0; s_rng = 88172645463325252ull;
+    for (int g = 0; g < 5; ++g) for (int st = 0; st < 4; ++st) { printf("falls on: %s, %d steps below:", under[g], st); for (int m = 0; m < 4; ++m) for (int mv = 0; mv < 2; ++mv) { int through = 0, landed = 0; s_rng = 88172645463325252ull;
         for (int i = 0; i < 300; ++i) { m2World* w = W(0); double U = 15 + 30 * R(), t = (3 + R()) / 60, v = mv ? 3 * (R() - 0.5) : 0, M = (double[]){1, 10, 100, 1000}[m], r = 0.25, end = -(U * (4 / 60.0 - t)), y = end - 0.05 - 0.02 - (st + 0.9 * R()) * U / 60 - 0.021, side = 0.6 * (R() - 0.5) * r;
             double gv = g == 3 ? 5 : g == 4 ? -5 : 0; m2BodyId gr = B(w, g == 0 ? m2_staticBody : g == 1 ? m2_dynamicBody : m2_kinematicBody, 0, y - gv * 4 / 60, 0, gv); Box(w, gr, 2, 0.02, g == 1 ? 10 * M * bm / 0.16 : 0);
             m2BodyId b = B(w, m2_dynamicBody, 0, -v * t, 0, v); Ball(w, b, 0.05, 10); m2Body_EnableBullet(w, b, true); m2BodyId k = B(w, m2_dynamicBody, side, sqrt((r + 0.05) * (r + 0.05) - side * side) + U * t, 0, -U); Ball(w, k, r, M * bm / (3.14159265 * r * r));
-            int went = 0; for (int n = 0; n < 40 && !went; ++n) { (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 q = In(w, gr, m2Body_GetPosition(w, b)); went = q.y < -0.02 && fabs(q.x) < 2; } through += went; m2DestroyWorld(w); }
-        printf(" %d", through); } printf("   through of 300, mass x1, x10, x100, x1000, each at rest and moving\n"); }
+            bool landed_one = false; int went = 0; for (int n = 0; n < 40 && !went; ++n) { (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 q = In(w, gr, m2Body_GetPosition(w, b)); went = q.y < -0.02 && fabs(q.x) < 2; landed_one = landed_one || m2Body_GetLinearVelocity(w, b).y < -2; } through += went; landed += landed_one; m2DestroyWorld(w); }
+        printf(" %d/%d", through, landed); } printf("   through / struck of 300, mass x1, x10, x100, x1000, each at rest and moving\n"); }
     // Masses about the line, free, on a road and as a link; and two equal balls head on and crossing.
     static const double rs[] = {0.5, 0.7, 0.74, 0.76, 0.8, 0.9, 1, 1.1, 1.5};
     for (int kind = 0; kind < 3; ++kind) { printf("mass, %s at 40 m/s:", (const char*[]){"free plate", "plate on a road", "link of a chain"}[kind]); for (int m = 0; m < 9; ++m) { int no = 0; s_rng = 88172645463325252ull;

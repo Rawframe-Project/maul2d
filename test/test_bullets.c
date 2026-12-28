@@ -158,7 +158,6 @@ static void TestSmallFastTargets(void)
         {300.0f, 200.0f, 0.05f, 0.05f, m2_kinematicBody, 0.0},
         {350.0f, 30.0f, 0.02f, 0.05f, m2_dynamicBody, 0.0},
         {0.0f, 200.0f, 2.0f, 0.05f, m2_kinematicBody, 1.9},
-        {0.0f, 200.0f, 2.0f, 0.05f, m2_dynamicBody, -1.9},
         {0.0f, 58.0f, 2.0f, 0.05f, m2_kinematicBody, 1.97},
     };
     for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); ++i)
@@ -334,9 +333,9 @@ static double Jump(m2World* world, m2BodyId body)
     return 0.0;
 }
 
-// A body that a bullet at rest meets goes on with it by the part of its way
-// that its momentum gives the two, and the bullet with it.
-static void TestMassesShareTheWay(void)
+// A bullet at rest goes along to the end of the step with a body that has its
+// mass or more, and the next step's contact gives what momentum says.
+static void TestHeavierBodyTakesTheBullet(void)
 {
     static const struct
     {
@@ -345,9 +344,9 @@ static void TestMassesShareTheWay(void)
         float speed;
         m2BodyType type;
     } cases[] = {
-        {1.0f, 0.05f, 30.0f, m2_dynamicBody}, // the small ball stops at the large one
-        {0.05f, 1.0f, 30.0f, m2_dynamicBody}, // and the large one hardly notices
-        {0.3f, 0.3f, 30.0f, m2_dynamicBody},    {0.3f, 0.2f, 60.0f, m2_dynamicBody},
+        {0.05f, 1.0f, 30.0f, m2_dynamicBody},
+        {0.3f, 0.3f, 30.0f, m2_dynamicBody},
+        {0.3f, 0.27f, 60.0f, m2_dynamicBody}, // four fifths of its mass
         {0.05f, 0.5f, 30.0f, m2_kinematicBody},
     };
     uint32_t seed = 13;
@@ -355,7 +354,6 @@ static void TestMassesShareTheWay(void)
     {
         double most = 0.0;
         double way = (double)cases[i].speed / 60.0;
-        double share = 1.0;
         for (int32_t k = 0; k < SHOTS; ++k)
         {
             m2World* world = Weightless();
@@ -366,14 +364,13 @@ static void TestMassesShareTheWay(void)
             m2BodyId target = AddBall(world, mover, cases[i].target);
             double mine = (double)m2Body_GetMass(world, bullet);
             double theirs = (double)m2Body_GetMass(world, target);
-            share = cases[i].type == m2_dynamicBody ? theirs / (theirs + mine) : 1.0;
             double jump = Jump(world, bullet);
             double apart =
                 m2Body_GetPosition(world, bullet).x - m2Body_GetPosition(world, target).x;
             CHECK(fabs(apart - (double)(cases[i].bullet + cases[i].target)) < 0.006,
                   "the two touch after the step");
-            CHECK(jump > -1.0e-6 && jump <= share * way + 1.0e-5,
-                  "the bullet goes no further than the masses let it");
+            CHECK(jump > -1.0e-6 && jump <= way + 1.0e-5,
+                  "the bullet goes no further than the body");
             most = jump > most ? jump : most;
             for (int32_t n = 0; n < 8; ++n)
             {
@@ -391,7 +388,7 @@ static void TestMassesShareTheWay(void)
             }
             m2DestroyWorld(world);
         }
-        CHECK(most > 0.7 * share * way, "and some go nearly that far");
+        CHECK(most > 0.7 * way, "and some go nearly that far");
     }
 }
 
@@ -456,24 +453,32 @@ static void TestEachBulletFindsItsTarget(void)
     }
 }
 
-// The higher dominance goes its whole way, and the lower one is held.
-static void TestDominanceDecidesTheShare(void)
+// The higher dominance takes a bullet along whatever the masses, the lower one
+// and the lighter body do not: those end their way as if no bullet were there,
+// and the bullet where the substeps leave it.
+static void TestWhoTakesTheBullet(void)
 {
-    for (int32_t i = 0; i < 3; ++i)
+    static const struct
+    {
+        float radius; // the target's; the bullet has 0.3 m
+        int8_t dominance;
+        bool takes;
+    } cases[] = {
+        {0.3f, 0, true}, {0.3f, 1, true}, {0.1f, 1, true}, {0.3f, -1, false}, {0.2f, 0, false}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
         m2World* world = Weightless();
         Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
         m2BodyId bullet = AddBall(world, rest, 0.3f);
-        Mover mover = {m2_dynamicBody, {-1.0, 0.0}, {60.0f, 0.0f}, 0.0f, false};
-        m2BodyId target = AddBall(world, mover, 0.3f);
-        m2Body_SetDominance(world, target, (int8_t)(i == 1 ? 1 : i == 2 ? -1 : 0));
+        double gap = 0.3 + (double)cases[i].radius + 0.4;
+        Mover mover = {m2_dynamicBody, {-gap, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        m2BodyId target = AddBall(world, mover, cases[i].radius);
+        m2Body_SetDominance(world, target, cases[i].dominance);
         Step(world, s_step, 4);
-        // They meet 0.4 m along the way of 1 m.
-        double share = i == 0 ? 0.5 : i == 1 ? 1.0 : 0.0;
-        CHECK(fabs(m2Body_GetPosition(world, target).x - (-0.6 + 0.6 * share)) < 0.006,
-              "the target gets as far as its share");
-        CHECK(fabs(m2Body_GetPosition(world, bullet).x - 0.6 * share) < 0.006,
-              "and the bullet with it");
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(cases[i].takes ? fabs(x - 0.6) < 0.006 : x == 0.0, "the bullet is taken or stays");
+        CHECK(fabs(m2Body_GetPosition(world, target).x - (1.0 - gap)) < 1.0e-6,
+              "the other body goes its whole way");
         m2DestroyWorld(world);
     }
 }
@@ -627,18 +632,19 @@ static void TestDeepNeighborsDoNotHoldTheBullet(void)
     m2DestroyWorld(world);
 }
 
-// A bullet that a joint or a locked axis holds is not free: a body that comes
-// fast does not take it along.
+// A bullet that a joint holds is not free, and one that is locked against the
+// axis of the way does not go it: a body that comes fast does not take them
+// along. A lock against the other axis does not matter.
 static void TestHeldBulletIsNotTaken(void)
 {
-    for (int32_t i = 0; i < 2; ++i)
+    for (int32_t i = 0; i < 3; ++i)
     {
         m2World* world = Weightless();
         Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
         m2BodyId bullet = AddBall(world, rest, 0.05f);
-        if (i == 0)
+        if (i != 1)
         {
-            m2MotionLocks locks = {.linearX = true};
+            m2MotionLocks locks = {.linearX = i == 0, .linearY = i == 2};
             m2Body_SetMotionLocks(world, bullet, locks);
         }
         else
@@ -656,7 +662,8 @@ static void TestHeldBulletIsNotTaken(void)
         Mover comes = {m2_kinematicBody, {-0.5, 0.0}, {60.0f, 0.0f}, 0.0f, false};
         AddBall(world, comes, 0.2f);
         Step(world, s_step, 4);
-        CHECK(fabs(m2Body_GetPosition(world, bullet).x) < 1.0e-6, "it stays where it is held");
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(i == 2 ? x > 0.7 : fabs(x) < 1.0e-6, "it stays where it is held");
         m2DestroyWorld(world);
     }
 }
@@ -718,7 +725,7 @@ static void TestTipOfASpinningBulletMeets(void)
         double angle = 0.3 + 0.9 * i / SHOTS;
         Mover small = {
             m2_dynamicBody, {0.45 * cos(angle), 0.45 * sin(angle)}, {0.01f, 0.0f}, 0.0f, false};
-        m2BodyId ball = AddBall(world, small, 0.02f);
+        m2BodyId ball = AddBall(world, small, 0.1f); // heavier than the rod
         for (int32_t k = 0; k < 2; ++k)
         {
             Step(world, s_step, 4);
@@ -793,6 +800,46 @@ static void TestDeepArrivalStays(void)
             m2DestroyWorld(world);
         }
         CHECK(ends[0] == ends[1], "it stays where its own way ends");
+    }
+}
+
+// A bullet comes to a wall in the step, and a body that it would take from
+// there moves behind the wall: it stays before the wall.
+static void TestWallBeforeTheMeeting(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover shot = {m2_dynamicBody, {0.0, 0.0}, {200.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        Mover wall = {m2_staticBody, {0.5 + 0.02 * i, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, wall, 0.02f, 3.0f);
+        Mover plate = {m2_kinematicBody, {2.0, 0.0}, {0.0f, 40.0f}, 0.0f, false};
+        AddBox(world, plate, 0.05f, 2.0f);
+        Step(world, s_step, 4);
+        CHECK(m2Body_GetPosition(world, bullet).x < wall.position.x, "it stays before the wall");
+        m2DestroyWorld(world);
+    }
+}
+
+// A ball that rolls on a floor takes the bullet along its way, and its turn
+// does not take it round into the floor.
+static void TestRollingBallTakesTheBullet(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover floor = {m2_staticBody, {0.0, -0.5}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, floor, 20.0f, 0.5f);
+        double height = 0.2 + 0.6 * i / SHOTS;
+        Mover rest = {m2_dynamicBody, {0.0, height}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        Mover ball = {m2_kinematicBody, {-0.8, 0.5}, {40.0f, 0.0f}, -80.0f, false};
+        AddBall(world, ball, 0.5f);
+        Step(world, s_step, 4);
+        m2Pos2 p = m2Body_GetPosition(world, bullet);
+        CHECK(p.x > 0.05 && fabs(p.y - height) < 1.0e-6, "it goes along, and only along");
+        m2DestroyWorld(world);
     }
 }
 
@@ -1065,9 +1112,9 @@ static void TestWallStopsTheTurn(void)
     m2DestroyWorld(world);
 }
 
-// Two bullets on one target: it gets only as far as either lets it, and the
-// one it did not reach stays at its own impact.
-static void TestTwoBulletsHoldOneTarget(void)
+// Two bullets on one target: each goes along from its own impact, and neither
+// knows of the other.
+static void TestOneTargetTakesTwoBullets(void)
 {
     m2Pos2 ends[2][3];
     for (int32_t i = 0; i < 2; ++i)
@@ -1158,10 +1205,10 @@ int main(void)
     TestSmallFastTargets();
     TestWallStopsACarriedBullet();
     TestLongBulletTurnsWithItsTarget();
-    TestMassesShareTheWay();
+    TestHeavierBodyTakesTheBullet();
     TestMovingChainIsOneSided();
     TestEachBulletFindsItsTarget();
-    TestDominanceDecidesTheShare();
+    TestWhoTakesTheBullet();
     TestNothingElseMoves();
     TestWhatStandsKeepsThemApart();
     TestJointedBulletMeetsInItsSubsteps();
@@ -1171,6 +1218,8 @@ int main(void)
     TestTipOfASpinningBulletMeets();
     TestPlateStopsAnArrival();
     TestDeepArrivalStays();
+    TestWallBeforeTheMeeting();
+    TestRollingBallTakesTheBullet();
     TestHeldBodyGoesItsWay();
     TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();
@@ -1179,7 +1228,7 @@ int main(void)
     TestFilteredBodyIsNotMet();
     TestFilterJointHoldsNothing();
     TestWallStopsTheTurn();
-    TestTwoBulletsHoldOneTarget();
+    TestOneTargetTakesTwoBullets();
     TestLockHoldsTheRotation();
     TestLowerSlotDecidesATie();
     TestBulletBehindAFasterFloor();

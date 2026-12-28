@@ -38,18 +38,12 @@ void m2MarkFreeBodies(m2World* world)
     }
 }
 
-M2_NODISCARD static bool FliesFree(const m2World* world, int32_t body)
-{
-    return world->solver.flies[body] != 0 && !m2JointsHold(world, body);
-}
-
-// Whether a body is a bullet that meets the free bodies here.
+// Whether a body is a bullet that flies free, and so may go along with others.
 M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
 {
     return world->bodies.bullets[body] != 0 &&
            world->bodies.types[body] == (uint8_t)m2_dynamicBody &&
-           (world->bodies.motionLocks[body] & (M2_LOCK_LINEAR_X | M2_LOCK_LINEAR_Y)) == 0 &&
-           FliesFree(world, body);
+           world->solver.flies[body] != 0 && !m2JointsHold(world, body);
 }
 
 // The least part of a bullet's mass that a dynamic body has when the bullet
@@ -698,6 +692,16 @@ M2_NODISCARD static bool MoverBlocks(const m2World* world, const Carry* c, const
     return false;
 }
 
+// Whether the way with the body leaves alone the axes that the bullet is locked
+// against.
+M2_NODISCARD static bool LocksLetGo(const m2World* world, const Carry* c)
+{
+    uint8_t locks = world->bodies.motionLocks[c->m.bullet];
+    const m2BodySweep* way = &c->m.targetWay;
+    return ((locks & M2_LOCK_LINEAR_X) == 0 || (way->moveX == 0.0 && way->turn == 0.0f)) &&
+           ((locks & M2_LOCK_LINEAR_Y) == 0 || (way->moveY == 0.0 && way->turn == 0.0f));
+}
+
 // Whether the bullet gets to the end of the step with the body, with nothing in
 // its way.
 M2_NODISCARD static bool GoesClear(m2World* world, const Carry* c, m2Crossers movers)
@@ -766,7 +770,7 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
         Carry c = StartCarry(world, i, world->solver.impacts[i]);
         // With something in the way there is no meeting, and the bullet stays
         // where the substeps left it.
-        if (ComesClear(world, &c) && GoesClear(world, &c, movers))
+        if (LocksLetGo(world, &c) && ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
             world->bodies.transforms[i] = CarriedPose(&c, 1.0f);
         }

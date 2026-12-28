@@ -8,14 +8,14 @@
 // and where nothing is, that stands to the bit. Only bullets are ever placed.
 //
 // A bullet flies free when it has no contact as the step begins, with a shape
-// or a particle, no joint holds it, and none of its axes is locked.
+// or a particle, and no joint holds it.
 //
 // When one meets a body that is kinematic, dominates it, or has at least three
 // quarters of its mass at the same dominance, it goes along with that body from
 // there to the end of the step, as if fixed to it, whatever touches or holds
-// the body. They do not meet when the bullet comes to something else first, or
-// when anything is in its way with the body, which the body would press it
-// through in the next step. Velocities stay, so the next step's contact gives
+// the body. They do not meet when the bullet comes to something else first,
+// when that way goes along an axis it is locked against, or when anything is in
+// the way, which the body would press it through in the next step. Velocities stay, so the next step's contact gives
 // the push.
 //
 // No bullet reads what another writes, so no order shows.
