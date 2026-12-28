@@ -358,8 +358,7 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
          k < crossers.count && world->solver.crossers[k].left <= box.upperBound.x; ++k)
     {
         int32_t shape = world->solver.crossers[k].shape;
-        if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]) ||
-            !IsMet(world, bullet, world->shapes.shapeBody[shape]))
+        if (!m2Aabb_Overlaps(box, world->broadphase.reachBoxes[shape]))
         {
             continue;
         }
@@ -381,7 +380,10 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
             }
         }
     }
-    return hit;
+    // What it comes to first decides: behind a body that it does not meet
+    // here, it meets nothing.
+    bool met = hit.shape >= 0 && IsMet(world, bullet, world->shapes.shapeBody[hit.shape]);
+    return met ? hit : NoImpact();
 }
 
 void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers crossers)
@@ -497,8 +499,10 @@ static float ObstacleAt(const m2World* world, const Carry* c, int32_t bulletShap
         float toward = CarriedToward(c, apart.normal);
         if (apart.gap < M2_TOI_TARGET)
         {
-            // One that it sets out beside or away from does not hold it.
-            return t == c->from && comes + toward <= 0.0f ? goal : t;
+            // One that it sets out beside or away from does not hold it. When
+            // the cores overlap there is no normal to tell.
+            bool overlap = apart.normal.x == 0.0f && apart.normal.y == 0.0f;
+            return t == c->from && !overlap && comes + toward <= 0.0f ? goal : t;
         }
         // It may stop on its way, so what it adds is never less than nothing.
         t = NextPlace(t, apart.gap, turns + m2MaxF(comes, 0.0f) + toward);
@@ -579,7 +583,7 @@ static float WallStop(const m2World* world, const Carry* c, const CarryWay* w)
 }
 
 // How far toward its goal the bullet gets before the other bodies that move,
-// each on its way over the same part of the step, and where it ends the step.
+// each on its way over the same part of the step.
 static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, m2Crossers movers)
 {
     float stop = w->goal;
@@ -597,10 +601,7 @@ static float MoverStop(const m2World* world, const Carry* c, const CarryWay* w, 
         o.way = m2StepSweep(world, other);
         o.place = c->settled ? world->solver.impacts[other].t : 1.0f;
         o.xf = o.place < 1.0f ? m2SweepPose(&o.way, o.place) : world->bodies.transforms[other];
-        float meets = StopBefore(world, c, w, shape, &o);
-        o.moves = false;
-        float ends = StopBefore(world, c, w, shape, &o);
-        stop = m2MinF(stop, m2MinF(meets, ends));
+        stop = m2MinF(stop, StopBefore(world, c, w, shape, &o));
     }
     return stop;
 }
