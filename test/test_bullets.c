@@ -683,6 +683,125 @@ static void TestDeepNeighborsDoNotHoldTheBullet(void)
     m2DestroyWorld(world);
 }
 
+// A bullet that a joint or a locked axis holds is not free: a body that comes
+// fast does not take it along.
+static void TestHeldBulletIsNotTaken(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        if (i == 0)
+        {
+            m2MotionLocks locks = {.linearX = true};
+            m2Body_SetMotionLocks(world, bullet, locks);
+        }
+        else
+        {
+            rest.position.y = 5.0;
+            rest.bullet = false;
+            m2BodyId partner = AddBall(world, rest, 0.05f);
+            m2WeldJointDef jd = m2DefaultWeldJointDef();
+            jd.bodyIdA = partner;
+            jd.bodyIdB = bullet;
+            jd.localAnchorA = (m2Vec2){0.0f, -5.0f};
+            m2JointId joint;
+            CHECK(m2CreateWeldJoint(world, &jd, &joint) == m2_success, "they are one");
+        }
+        Mover comes = {m2_kinematicBody, {-0.5, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        AddBall(world, comes, 0.2f);
+        Step(world, s_step, 4);
+        CHECK(fabs(m2Body_GetPosition(world, bullet).x) < 1.0e-6, "it stays where it is held");
+        m2DestroyWorld(world);
+    }
+}
+
+// Bodies whose filters let each other pass do not meet. Sensors, the bullet's
+// own and one that it lies in, change nothing. A slow plate that is far from
+// the bullet's own way stops it on the body's.
+static void TestWhatTheWayMeets(void)
+{
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        if (i == 1)
+        {
+            m2ShapeDef sd = m2DefaultShapeDef();
+            sd.isSensor = true;
+            m2Circle wide = {{0.0f, 0.0f}, 0.3f};
+            NewCircleShape(world, bullet, &sd, &wide);
+        }
+        Mover comes = {m2_kinematicBody, {-0.5, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        m2BodyId other = AddMover(world, comes);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.maskBits = i == 0 ? 0 : sd.maskBits;
+        m2Circle circle = {{0.0f, 0.0f}, 0.1f};
+        NewCircleShape(world, other, &sd, &circle);
+        if (i == 2)
+        {
+            Mover slow = {m2_kinematicBody, {0.5, 0.0}, {0.0f, 0.1f}, 0.0f, false};
+            AddBox(world, slow, 0.02f, 0.3f);
+        }
+        if (i == 3)
+        {
+            Mover zone = {m2_staticBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+            m2ShapeDef zd = m2DefaultShapeDef();
+            zd.isSensor = true;
+            m2Polygon box = m2MakeBox(2.0f, 2.0f);
+            NewPolygonShape(world, AddMover(world, zone), &zd, &box);
+        }
+        Step(world, s_step, 4);
+        // Taken along from the first meeting, it ends 0.15 m before the ball.
+        double x = m2Body_GetPosition(world, bullet).x;
+        static const double ends[4] = {0.0, 0.655, 0.425, 0.655};
+        CHECK(fabs(x - ends[i]) < 0.003, "it goes as far as it should");
+        m2DestroyWorld(world);
+    }
+}
+
+// Of two bullets that a body meets, the heavy one stops it. The light one would
+// go on for a larger share, and ends the step at the body instead.
+static void TestLightBulletWaitsForTheBody(void)
+{
+    m2World* world = Weightless();
+    Mover rest = {m2_dynamicBody, {0.0, 0.5}, {0.0f, 0.0f}, 0.0f, true};
+    AddBall(world, rest, 0.3f);
+    rest.position = (m2Pos2){-0.3, -0.5};
+    m2BodyId light = AddBall(world, rest, 0.02f);
+    Mover plate = {m2_dynamicBody, {-0.8, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+    m2BodyId target = AddBox(world, plate, 0.05f, 0.9f);
+    Step(world, s_step, 4);
+    double ahead = m2Body_GetPosition(world, light).x - m2Body_GetPosition(world, target).x;
+    CHECK(ahead > 0.069 && ahead < 0.076, "it ends the step at the body");
+    m2DestroyWorld(world);
+}
+
+// A long bullet that spins, and a small body that its tip meets.
+static void TestTipOfASpinningBulletMeets(void)
+{
+    int32_t hits = 0;
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rod = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 90.0f, true};
+        AddBox(world, rod, 0.5f, 0.01f);
+        double angle = 0.3 + 0.9 * i / SHOTS;
+        Mover small = {
+            m2_dynamicBody, {0.45 * cos(angle), 0.45 * sin(angle)}, {0.01f, 0.0f}, 0.0f, false};
+        m2BodyId ball = AddBall(world, small, 0.02f);
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        hits += fabsf(m2Body_GetLinearVelocity(world, ball).y) > 0.5f ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    CHECK(hits == SHOTS, "no tip goes through a ball");
+}
+
 // A restore in every step beside a world that runs on, with long bodies that
 // spin and cross, half of them bullets: what a restore clears must not show.
 static void TestRestoreKeepsTheMeetings(void)
@@ -937,6 +1056,10 @@ int main(void)
     TestWhatStandsHoldsBoth();
     TestJointedBulletMeetsInItsSubsteps();
     TestDeepNeighborsDoNotHoldTheBullet();
+    TestHeldBulletIsNotTaken();
+    TestWhatTheWayMeets();
+    TestLightBulletWaitsForTheBody();
+    TestTipOfASpinningBulletMeets();
     TestRestoreKeepsTheMeetings();
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();

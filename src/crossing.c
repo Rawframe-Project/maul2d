@@ -645,8 +645,8 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
     }
     m2Crossers movers =
         ListCrossers(world, movingCount, BulletArea(world, movingCount, true, longest));
-    // First what each bullet leaves its target, then the bullets, which are
-    // only written once all are placed: one can hold another.
+    // First what each bullet leaves its target, then the bullets, and the
+    // targets last: a bullet reads its target's way and place, and no other's.
     for (int32_t pass = 0; pass < 2; ++pass)
     {
         for (int32_t place = 0; place < movingCount; ++place)
@@ -657,29 +657,23 @@ void m2SettleImpacts(m2World* world, int32_t movingCount)
                 continue;
             }
             int32_t target = world->shapes.shapeBody[impacts[i].shape];
+            m2Transform end;
             if (pass == 1)
             {
-                (void)PlaceBullet(world, i, true, movers, &impacts[i].end);
+                (void)PlaceBullet(world, i, true, movers, &end);
+                world->bodies.transforms[i] = end;
             }
             else if (world->bodies.types[target] == (uint8_t)m2_dynamicBody)
             {
-                m2Transform unused;
-                impacts[target].t =
-                    m2MinF(impacts[target].t, PlaceBullet(world, i, false, movers, &unused));
+                float gets = PlaceBullet(world, i, false, movers, &end);
+                impacts[target].t = m2MinF(impacts[target].t, gets);
             }
         }
     }
     for (int32_t place = 0; place < movingCount; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (MeetsMovers(world, i))
-        {
-            if (impacts[i].shape >= 0)
-            {
-                world->bodies.transforms[i] = impacts[i].end;
-            }
-        }
-        else if (impacts[i].t < 1.0f)
+        if (!MeetsMovers(world, i) && impacts[i].t < 1.0f)
         {
             m2BodySweep way = m2StepSweep(world, i);
             world->bodies.transforms[i] = m2SweepPose(&way, impacts[i].t);

@@ -366,7 +366,6 @@ typedef struct m2BulletImpact
 {
     float t;
     int32_t shape;
-    m2Transform end; // where the bullet ends the step, once that is settled
 } m2BulletImpact;
 
 // A moving shape near a bullet's way, and the left edge of its own way's box.

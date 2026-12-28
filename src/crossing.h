@@ -23,7 +23,7 @@
 // Three passes, so that no order shows: each bullet finds its impact and
 // writes nothing else; each impact limits how far its body gets; then the
 // bullets are placed, one that met a body later than that body gets at its
-// impact. Poses are written once all are known.
+// impact, and the bodies last.
 
 #ifndef MAUL2D_SRC_CROSSING_H
 #define MAUL2D_SRC_CROSSING_H
