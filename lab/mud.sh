@@ -1,14 +1,13 @@
 TT="bullets"
-MUTS='targets before bullets@crossing.c@                impacts[target].t = m2MinF(impacts[target].t, gets);@                impacts[target].t = m2MinF(impacts[target].t, gets); { m2BodySweep way = m2StepSweep(world, target); world->bodies.transforms[target] = m2SweepPose(\u0026way, gets); }
+MUTS='nothing met is a carry@crossing.c@    if (longest < 0.0)@    if (longest <= 0.0)
+first thing does not decide@crossing.c@hit.shape >= 0 \u0026\u0026 IsMet(world, bullet, world->shapes.shapeBody[hit.shape])@hit.shape >= 0
+way to the impact not asked@crossing.c@ || (!settled \u0026\u0026 !ComesClear(world, \u0026c))@
+near one does not block@crossing.c@return t > c->from || overlap || comes + toward > 0.0f;@return t > c->from;
+near one always blocks@crossing.c@return t > c->from || overlap || comes + toward > 0.0f;@return true;
+overlapping one does not block@crossing.c@t > c->from || overlap ||@t > c->from ||
+nothing after the goal@crossing.c@float last = o->moves ? m2MaxF(goal, o->place) : goal;@float last = goal;
+free when the looks run out@crossing.c@return t < last;@return false;
+speed of an obstacle left out@crossing.c@turns + m2MaxF(comes, 0.0f) + m2MaxF(toward@turns + m2MaxF(toward
+speed of the bullet left out@crossing.c@m2MaxF(comes, 0.0f) + m2MaxF(toward, 0.0f)@m2MaxF(comes, 0.0f)
 not sorted@crossing.c@    SortCrossers(world->solver.crossers, crossers.count);@
-boxes without the turn@crossing.c@double bulge = (double)(m2AbsF(way.turn) * reach + M2_SPECULATIVE_DISTANCE);@double bulge = 0.0;
-way after a fast sweep@ccd.c@state->dp = (m2Vec2){minT * state->dp.x, minT * state->dp.y};@
-arm left out@crossing.c@(turned.x - c->arm.x)@0.0f
-not over the same part@crossing.c@m2MinF(stop, m2MinF(meets, ends))@m2MinF(stop, ends)
-not where it ends@crossing.c@m2MinF(stop, m2MinF(meets, ends))@m2MinF(stop, meets)
-near one does not hold@crossing.c@t == c->from \u0026\u0026 comes + toward <= 0.0f@t == c->from
-near one always holds@crossing.c@t == c->from \u0026\u0026 comes + toward <= 0.0f@false
-speed of an obstacle left out@crossing.c@turns + m2MaxF(comes, 0.0f) + toward@turns + toward
-nothing there after the last look@crossing.c@return m2MinF(t, goal);@return goal;
-kinematic one must be free@crossing.c@world->bodies.types[body] == (uint8_t)m2_kinematicBody || FliesFree(world, body)@FliesFree(world, body)
-overlapping one does not hold@crossing.c@comes + toward <= 0.0f@(apart.gap <= 0.0f || comes + toward <= 0.0f)'
+arm left out@crossing.c@(turned.x - c->arm.x)@0.0f'
