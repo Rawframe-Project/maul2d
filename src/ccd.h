@@ -9,9 +9,9 @@
 #include "world_internal.h"
 
 // Sweeps the bullets among bodies [begin, end), after a substep's position
-// integration: the last pass of the substep that moves transforms. Two that
-// fly free are left to crossing.h. A bullet never stops another, so ranges
-// may run in parallel.
+// integration: the last pass of the substep that moves transforms. A
+// bullet never stops another, so ranges may run in parallel. The way that a
+// sweep cuts off is kept in solver.heldBack.
 void m2SolveContinuous(m2World* world, int32_t begin, int32_t end);
 
 // Sweeps the fast bodies among bodies [begin, end), once per step after

@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Bullets that fly free against other bodies that do, and against kinematic
-// bodies, once a step, after the solve and the sweep of the other fast bodies:
-// every body's way is then the one it went.
+// Bullets that fly free against the other bodies that move, once a step, after
+// the solve and the sweep of the other fast bodies: every body's way is then
+// the one it went. The substeps have swept each bullet already (ccd.c), against
+// bodies where they are after each. What is found here takes the place of that,
+// and where nothing is, that stands.
 //
 // A body flies free when it has no contact as the step begins and no joint
-// holds it. A bullet with a locked axis does not count as free. Between any
-// others the substeps sweep the bullet, against bodies where they are after
-// each (ccd.c).
+// holds it. A bullet with a locked axis does not count as free.
 //
-// A bullet that meets a body at a part f of the step, before anything else
-// that moves, goes on with it as if fixed to it, along that body's own way,
-// by the share of the rest that the momentum it brings leaves the two:
-// - all of it when the body is kinematic or dominates the bullet;
-// - none when the bullet dominates it;
-// - else its mass over both masses.
-// What lies in the way stops the bullet. A dynamic body goes no further than
-// the bullet that it meets, and a kinematic one goes on alone. Velocities
+// A bullet that meets a body at a part f of the step goes on with it as if
+// fixed to it, along that body's own way:
+// - to its end when the body is kinematic, dominates the bullet, or does not
+//   fly free and is no lighter than the bullet: it goes its whole way;
+// - by its mass over both masses of what is left when it flies free: that is
+//   the share of the momentum that takes both, and it waits there, too;
+// - not at all when the bullet dominates a body that flies free: both stay.
+// A lighter body that does not fly free is not met here. A body that waits
+// while something touches or holds it would tear that, or press the bullet
+// through it.
+//
+// They do not meet when the bullet comes to something else first, or when
+// anything is in its way with the body: the body would wait at a bullet with
+// something behind it, and press it through that in the next step. Velocities
 // stay, so the next step's contact gives the push.
 //
 // Three passes, so that no order shows: each bullet finds its impact and
@@ -32,9 +38,6 @@
 
 // Marks in solver.flies the bodies without a contact, as the step begins.
 void m2MarkFreeBodies(m2World* world);
-// Whether a bullet and another body that moves meet here, so that the
-// substeps leave them alone.
-M2_NODISCARD bool m2MeetsOnceAStep(const m2World* world, int32_t bullet, int32_t other);
 
 // The moving shapes near the bullets' ways, in solver.crossers by the left
 // edge of the box around each one's way, which is in broadphase.reachBoxes

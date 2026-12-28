@@ -66,12 +66,8 @@ M2_NODISCARD static bool IsMet(const m2World* world, int32_t bullet, int32_t bod
            (theirs == mine && world->bodies.invMass[body] <= world->bodies.invMass[bullet]);
 }
 
-bool m2MeetsOnceAStep(const m2World* world, int32_t bullet, int32_t other)
-{
-    return MeetsMovers(world, bullet) && IsMet(world, bullet, other);
-}
-
-// The way that a bullet would go without the bodies that it may meet.
+// The way that a bullet would go if nothing stopped it. The place where a sweep
+// left it does not tell when it was where.
 static m2BodySweep BulletWay(const m2World* world, int32_t bullet)
 {
     m2BodySweep way = m2StepSweep(world, bullet);
@@ -639,9 +635,8 @@ M2_NODISCARD static bool GoesClear(m2World* world, const Carry* c, float goal, m
     return !WallBlocks(world, c, &w) && !MoverBlocks(world, c, &w, movers);
 }
 
-// Whether no wall lies before the impact. The substeps saw to that, but for a
-// bullet that a body held back in one of them: its way then goes on from
-// another place than they asked for.
+// Whether no wall lies before the impact, which only a bullet that a sweep of
+// the substeps cut off can have.
 M2_NODISCARD static bool ComesClear(m2World* world, const Carry* c)
 {
     m2Vec2 held = world->solver.heldBack[c->m.bullet];

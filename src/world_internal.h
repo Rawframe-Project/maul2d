@@ -394,7 +394,7 @@ typedef struct m2SolverScratch
     uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
     m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
     uint8_t* flies;           // per body: without a contact (step-transient)
-    m2Vec2* heldBack;         // per bullet: the way it lost to bodies it may meet (step-transient)
+    m2Vec2* heldBack;         // per bullet: the way that its sweeps cut off (step-transient)
     m2BulletImpact* impacts;  // per body (step-transient)
     m2Crosser* crossers;      // up to one a shape, by their left edge (step-transient)
     uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)

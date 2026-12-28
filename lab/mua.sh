@@ -9,4 +9,5 @@ held ones wait@crossing.c@return world->bodies.types[body] == (uint8_t)m2_dynami
 held ones never met@crossing.c@world->bodies.types[body] != (uint8_t)m2_dynamicBody || FliesFree(world, body) ||\n           theirs > mine ||@FliesFree(world, body); return true ||
 lighter held ones met@crossing.c@world->bodies.invMass[body] <= world->bodies.invMass[bullet]@true
 held back way left out@crossing.c@way.moveX += (double)world->solver.heldBack[bullet].x;@
+own wall not kept apart@ccd.c@        world->solver.heldBack[body].x += rest.x;@
 held back way not cleared@crossing.c@    memset(world->solver.heldBack, 0, (size_t)world->bodies.maxBodyIndex * sizeof(m2Vec2));@'
