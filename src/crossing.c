@@ -488,14 +488,17 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
     float x = o->moves ? (float)o->way.moveX : 0.0f;
     float y = o->moves ? (float)o->way.moveY : 0.0f;
     turns += o->moves ? m2AbsF(o->way.turn) * m2CoreReach(g, o->way.localCenter) : 0.0f;
-    float last = o->moves ? m2MaxF(goal, o->place) : goal;
+    float place = o->moves ? o->place : 0.0f;
+    float last = m2MaxF(goal, place);
     float t = c->from;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS && t < last; ++iter)
     {
         m2Transform with = CarriedPose(c, m2MinF(t, goal));
         m2Apart apart = m2ApartAtPoses(&a, ObstaclePose(o, t), &b, with);
-        float comes = x * apart.normal.x + y * apart.normal.y;
-        float toward = CarriedToward(c, apart.normal);
+        // How fast the two come closer, as long as neither gets to its place.
+        float toward = t < goal ? CarriedToward(c, apart.normal) : 0.0f;
+        float comes = t < place ? x * apart.normal.x + y * apart.normal.y : 0.0f;
+        float until = t < goal && t < place ? m2MinF(goal, place) : last;
         if (apart.gap < M2_TOI_TARGET)
         {
             // One that it sets out beside, along with or away from is not in
@@ -504,8 +507,7 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
             bool overlap = apart.normal.x == 0.0f && apart.normal.y == 0.0f;
             return t > c->from || overlap || comes + toward > 0.1f * M2_TOI_TARGET;
         }
-        // Either may stop on its way, so neither adds less than nothing.
-        t = NextPlace(t, apart.gap, turns + m2MaxF(comes, 0.0f) + m2MaxF(toward, 0.0f));
+        t = m2MinF(NextPlace(t, apart.gap, turns + m2MaxF(comes + toward, 0.0f)), until);
     }
     return t < last; // not surely free when the looks run out
 }
