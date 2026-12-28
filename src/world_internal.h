@@ -360,8 +360,7 @@ typedef struct m2BodyState
 _Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four floats");
 
 // A bullet's first impact on a body that moves: at which part of the step,
-// and on which shape, -1 for none. For any other body, t is the part of its
-// way that the bullets it met leave it.
+// and on which shape, -1 for none.
 typedef struct m2BulletImpact
 {
     float t;

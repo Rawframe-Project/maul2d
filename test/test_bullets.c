@@ -706,23 +706,6 @@ static void TestWhatTheWayMeets(void)
     }
 }
 
-// Of two bullets that a body meets, the heavy one stops it. The light one would
-// go on for a larger share, and ends the step at the body instead.
-static void TestLightBulletWaitsForTheBody(void)
-{
-    m2World* world = Weightless();
-    Mover rest = {m2_dynamicBody, {0.0, 0.5}, {0.0f, 0.0f}, 0.0f, true};
-    AddBall(world, rest, 0.3f);
-    rest.position = (m2Pos2){-0.3, -0.5};
-    m2BodyId light = AddBall(world, rest, 0.02f);
-    Mover plate = {m2_dynamicBody, {-0.8, 0.0}, {60.0f, 0.0f}, 0.0f, false};
-    m2BodyId target = AddBox(world, plate, 0.05f, 0.9f);
-    Step(world, s_step, 4);
-    double ahead = m2Body_GetPosition(world, light).x - m2Body_GetPosition(world, target).x;
-    CHECK(ahead > 0.069 && ahead < 0.076, "it ends the step at the body");
-    m2DestroyWorld(world);
-}
-
 // A long bullet that spins, and a small body that its tip meets.
 static void TestTipOfASpinningBulletMeets(void)
 {
@@ -810,59 +793,6 @@ static void TestDeepArrivalStays(void)
             m2DestroyWorld(world);
         }
         CHECK(ends[0] == ends[1], "it stays where its own way ends");
-    }
-}
-
-// A body that a heavy bullet stops stands in the way of another bullet, which
-// its whole way would have left free.
-static void TestWaitingBodyIsInTheWay(void)
-{
-    for (int32_t i = 0; i < 2; ++i)
-    {
-        m2World* world = Weightless();
-        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
-        m2BodyId bullet = AddBall(world, rest, 0.05f);
-        Mover comes = {m2_kinematicBody, {-0.66, 0.0}, {60.0f, 0.0f}, 0.0f, false};
-        AddBall(world, comes, 0.06f);
-        Mover crosses = {m2_dynamicBody, {0.3, -0.3}, {0.0f, 120.0f}, 0.0f, false};
-        AddBall(world, crosses, 0.1f);
-        if (i == 1)
-        {
-            rest.position = (m2Pos2){0.3, 0.7};
-            AddBall(world, rest, 0.6f);
-        }
-        Step(world, s_step, 4);
-        double x = m2Body_GetPosition(world, bullet).x;
-        CHECK(i == 0 ? x > 0.4 : x == 0.0, "only what waits is in the way");
-        m2DestroyWorld(world);
-    }
-}
-
-// A plate that goes beside a body, just as fast, comes no closer to the bullet
-// that the body takes along until those two stand at their share.
-static void TestFollowerComesAfterTheShare(void)
-{
-    for (int32_t i = 0; i < 2; ++i)
-    {
-        m2World* world = Weightless();
-        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
-        m2BodyId bullet = AddBall(world, rest, 0.05f);
-        m2ShapeDef sd = m2DefaultShapeDef();
-        sd.groupIndex = -1; // the two pass each other
-        Mover comes = {m2_dynamicBody, {-0.4, 0.0}, {60.0f, 0.0f}, 0.0f, false};
-        m2Circle ball = {{0.0f, 0.0f}, 0.05f};
-        NewCircleShape(world, AddMover(world, comes), &sd, &ball);
-        if (i == 1)
-        {
-            comes.type = m2_kinematicBody;
-            comes.position = (m2Pos2){-0.45, 0.05};
-            m2Polygon plate = m2MakeBox(0.02f, 0.02f);
-            NewPolygonShape(world, AddMover(world, comes), &sd, &plate);
-        }
-        Step(world, s_step, 4);
-        double x = m2Body_GetPosition(world, bullet).x;
-        CHECK(i == 0 ? x > 0.3 : x == 0.0, "nothing runs into the two");
-        m2DestroyWorld(world);
     }
 }
 
@@ -1238,12 +1168,9 @@ int main(void)
     TestDeepNeighborsDoNotHoldTheBullet();
     TestHeldBulletIsNotTaken();
     TestWhatTheWayMeets();
-    TestLightBulletWaitsForTheBody();
     TestTipOfASpinningBulletMeets();
     TestPlateStopsAnArrival();
     TestDeepArrivalStays();
-    TestWaitingBodyIsInTheWay();
-    TestFollowerComesAfterTheShare();
     TestHeldBodyGoesItsWay();
     TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();

@@ -5,31 +5,20 @@
 // the solve and the sweep of the other fast bodies: every body's way is then
 // the one it went. The substeps have swept each bullet already (ccd.c), against
 // bodies where they are after each. What is found here takes the place of that,
-// and where nothing is, that stands.
+// and where nothing is, that stands to the bit. Only bullets are ever placed.
 //
-// A body flies free when it has no contact as the step begins and no joint
-// holds it. A bullet with a locked axis does not count as free.
+// A bullet flies free when it has no contact as the step begins, with a shape
+// or a particle, no joint holds it, and none of its axes is locked.
 //
-// A bullet that meets a body at a part f of the step goes on with it as if
-// fixed to it, along that body's own way:
-// - to its end when the body is kinematic, dominates the bullet, or does not
-//   fly free and is no lighter than the bullet: it goes its whole way;
-// - by its mass over both masses of what is left when it flies free: that is
-//   the share of the momentum that takes both, and it waits there, too;
-// - not at all when the bullet dominates a body that flies free: both stay.
-// A lighter body that does not fly free is not met here. A body that waits
-// while something touches or holds it would tear that, or press the bullet
-// through it.
+// When one meets a body that is kinematic, dominates it, or has at least three
+// quarters of its mass at the same dominance, it goes along with that body from
+// there to the end of the step, as if fixed to it, whatever touches or holds
+// the body. They do not meet when the bullet comes to something else first, or
+// when anything is in its way with the body, which the body would press it
+// through in the next step. Velocities stay, so the next step's contact gives
+// the push.
 //
-// They do not meet when the bullet comes to something else first, or when
-// anything is in its way with the body: the body would wait at a bullet with
-// something behind it, and press it through that in the next step. Velocities
-// stay, so the next step's contact gives the push.
-//
-// Three passes, so that no order shows: each bullet finds its impact and
-// writes nothing else; each impact limits how far its body gets; then the
-// bullets are placed, one that met a body later than that body gets at its
-// impact, and the bodies last.
+// No bullet reads what another writes, so no order shows.
 
 #ifndef MAUL2D_SRC_CROSSING_H
 #define MAUL2D_SRC_CROSSING_H
