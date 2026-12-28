@@ -480,28 +480,6 @@ static m2Transform ObstaclePose(const Obstacle* o, float t)
 // the body keeps its distance only about.
 #define BLOCKS_AT (0.2f * M2_TOI_TARGET)
 
-// How far a body's whole way takes the point of it that is at p at a place.
-static m2Vec2 WayAt(const m2BodySweep* way, float place, m2Pos2 p)
-{
-    float x = (float)(p.x - (way->center0.x + (double)place * way->moveX));
-    float y = (float)(p.y - (way->center0.y + (double)place * way->moveY));
-    return (m2Vec2){(float)way->moveX - way->turn * y, (float)way->moveY + way->turn * x};
-}
-
-// Whether a bullet that sets out beside an obstacle comes closer to it, by more
-// than rounding tells. When the cores overlap there is no normal to tell.
-M2_NODISCARD static bool SetsOutInto(const Carry* c, const Obstacle* o, m2Vec2 normal)
-{
-    m2Vec2 goes = WayAt(&c->m.targetWay, c->from, c->center);
-    m2Vec2 comes = {0.0f, 0.0f};
-    if (o->moves && c->from < o->place)
-    {
-        comes = WayAt(&o->way, c->from, c->center);
-    }
-    float closer = (comes.x - goes.x) * normal.x + (comes.y - goes.y) * normal.y;
-    return (normal.x == 0.0f && normal.y == 0.0f) || closer > BLOCKS_AT;
-}
-
 // Whether one of the bullet's shapes meets a shape of an obstacle on its way
 // with the body to goal, or once it is there, as long as the obstacle moves on.
 // `turns` bounds what turning adds to the speed of its surface over the
@@ -528,7 +506,7 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
         float until = t < goal && t < place ? m2MinF(goal, place) : last;
         if (apart.gap < BLOCKS_AT)
         {
-            return t > c->from || SetsOutInto(c, o, apart.normal);
+            return true;
         }
         float closing = turns + m2MaxF(comes + toward, 0.0f);
         t = closing > 0.0f ? t + (apart.gap - 0.5f * BLOCKS_AT) / closing : last;
