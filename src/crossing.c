@@ -498,10 +498,11 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
         float toward = CarriedToward(c, apart.normal);
         if (apart.gap < M2_TOI_TARGET)
         {
-            // One that it sets out beside or away from is not in its way. When
-            // the cores overlap there is no normal to tell.
+            // One that it sets out beside, along with or away from is not in
+            // its way: they come no closer than rounding tells. When the cores
+            // overlap there is no normal to tell.
             bool overlap = apart.normal.x == 0.0f && apart.normal.y == 0.0f;
-            return t > c->from || overlap || comes + toward > 0.0f;
+            return t > c->from || overlap || comes + toward > 0.1f * M2_TOI_TARGET;
         }
         // Either may stop on its way, so neither adds less than nothing.
         t = NextPlace(t, apart.gap, turns + m2MaxF(comes, 0.0f) + m2MaxF(toward, 0.0f));
