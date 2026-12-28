@@ -219,24 +219,26 @@ extern "C"
     /// only, when the step moves it more than a quarter of its thinnest
     /// width, and by the same rules. A stale id counts one misuse. Journaled.
     ///
-    /// A bullet that flies free, and another free body that moves, meet once
-    /// a step, each on its own way: however fast the body crosses, and
-    /// however slow the bullet is. A body is free when it has no contact as
-    /// the step begins and no joint but a filter joint; a bullet with a
-    /// locked axis is not. From where they meet, the two go on together
-    /// along the body's way, with a kinematic body, or one of higher
-    /// dominance, to its end, and else for the body's share of both masses
-    /// of what is left. What lies in the way stops the bullet, and a dynamic
-    /// body waits with it. The contact of the next step changes the
-    /// velocities.
+    /// A bullet that flies free is also not passed by a body that crosses
+    /// its way, however fast that body is and however slow the bullet: by
+    /// one that is no lighter than the bullet, whatever it touches or hangs
+    /// on, such as a car on a road, a train with crates on it, a door or a
+    /// link of a chain, and by a lighter one that flies free, too. The two
+    /// then end the step together, and the contact of the next step changes
+    /// their velocities. To fly free is to have no contact as the step
+    /// begins and no joint but a filter joint; a bullet with a locked linear
+    /// axis does not. A higher dominance counts as heavier. Rounding decides
+    /// between equal masses, so do not build on them.
     ///
-    /// Any others that move are met in each substep, where they are then: a
-    /// fast one can pass a bullet that rests on something or hangs on a
-    /// joint. Another bullet can pass any bullet, and so can a body that
-    /// turns by some tens of degrees in a step, or a kinematic one while
-    /// something holds the bullet. A second body that reaches the bullet in
-    /// the same step can pass it by as much as it still moves in that step:
-    /// shorter steps help, more substeps do not.
+    /// Without that, a bullet meets a body that moves only where it is after
+    /// each substep, and a fast one can pass it. So it is
+    /// - for a bullet that rests on something, hangs on a joint or has a
+    ///   locked axis,
+    /// - for a lighter body that touches something or hangs on a joint,
+    /// - when something else is in the way of the two within the step,
+    /// - for a body that turns by more than some 20 degrees in a step, or
+    ///   that a wall stops in it, and for a second body in the same step.
+    /// Shorter steps help. Two bullets never stop each other.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
