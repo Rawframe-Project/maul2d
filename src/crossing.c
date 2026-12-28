@@ -22,8 +22,8 @@ static int32_t ListBullets(m2World* world, int32_t movingCount)
     for (int32_t place = 0; place < movingCount; ++place)
     {
         int32_t i = world->solver.movingBodies[place];
-        if (world->bodies.bullets[i] != 0 &&
-            world->bodies.types[i] == (uint8_t)m2_dynamicBody && !m2JointsHold(world, i))
+        if (world->bodies.bullets[i] != 0 && world->bodies.types[i] == (uint8_t)m2_dynamicBody &&
+            !m2JointsHold(world, i))
         {
             world->solver.meetings[count] = (m2BulletMeeting){i, -1, 1.0f};
             count += 1;
