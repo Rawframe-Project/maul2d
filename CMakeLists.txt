@@ -138,6 +138,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/state_block.c
     src/state_checks.c
     src/solver.c
+    src/sort.c
     src/world.c
     src/world_validate.c
     src/world_hash.c

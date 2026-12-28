@@ -13,12 +13,12 @@
 #include "kept_contact.h"
 #include "pair_search.h"
 #include "snapshot_read.h"
+#include "sort.h"
 #include "state_block.h"
 
 #include "maul2d/base.h"
 
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 // The moved list holds distinct shapes, and the flags mark exactly them.
@@ -175,15 +175,6 @@ static uint64_t BodyPairKey(int32_t a, int32_t b)
                  : ((uint64_t)(uint32_t)b << 32) | (uint32_t)a;
 }
 
-static int CompareKeys(const void* a, const void* b)
-{
-    uint64_t x;
-    uint64_t y;
-    memcpy(&x, a, sizeof(x));
-    memcpy(&y, b, sizeof(y));
-    return (x > y) - (x < y);
-}
-
 // Whether `key`, two bodies, is among the `count` sorted keys.
 M2_NODISCARD static bool HasKey(const uint64_t* keys, int32_t count, uint64_t key)
 {
@@ -270,7 +261,7 @@ M2_NODISCARD static bool CheckKeptPairs(m2World* world, const m2StateBlock* in)
             kept += 1;
         }
     }
-    qsort(bodyPairs, (size_t)kept, sizeof(uint64_t), CompareKeys);
+    m2SortKeys(bodyPairs, kept);
     for (int32_t j = 0; j < Held(in, m2_extent_joint); ++j)
     {
         if (ReadU8(jointAlive, j) != 0 && ReadU8(collide, j) == 0 &&
