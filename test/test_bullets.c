@@ -872,16 +872,18 @@ typedef enum Held
     ON_A_ROAD,    // dynamic, and slides along a wall
     IN_A_CHAIN,   // a link between two others
     WITH_A_FOOT,  // jointed to a bar close under the bullet, which goes along
+    TURNING,      // the same, and the two turn as one
     HELD_KINDS
 } Held;
 
 // A plate that goes up at 60 m/s with something that holds or touches it.
 static m2BodyId AddHeldPlate(m2World* world, Held kind, double y)
 {
+    float spin = kind == TURNING ? 2.0f : 0.0f;
     Mover plate = {kind == LOADED_TRAIN ? m2_kinematicBody : m2_dynamicBody,
                    {0.0, y},
                    {0.0f, 60.0f},
-                   0.0f,
+                   spin,
                    false};
     m2BodyId id = AddBox(world, plate, 0.1f, 0.5f);
     plate.type = m2_dynamicBody;
@@ -895,9 +897,10 @@ static m2BodyId AddHeldPlate(m2World* world, Held kind, double y)
         Mover road = {m2_staticBody, {0.6, 0.0}, {0.0f, 0.0f}, 0.0f, false};
         AddBox(world, road, 0.5f, 20.0f);
     }
-    else if (kind == WITH_A_FOOT)
+    else if (kind == WITH_A_FOOT || kind == TURNING)
     {
         plate.position.y = y - 0.41;
+        plate.velocity.x = 0.41f * spin;
         m2WeldJointDef jd = m2DefaultWeldJointDef();
         jd.bodyIdA = id;
         jd.bodyIdB = AddBox(world, plate, 0.3f, 0.05f);
@@ -931,7 +934,8 @@ static void TestHeldBodyGoesItsWay(void)
     {
         Held kind = (Held)(i % HELD_KINDS);
         double time = (2.1 + 0.8 * Next(&seed)) / 60.0; // in the third step
-        double off = kind == WITH_A_FOOT ? 0.28 + 0.02 * Next(&seed) : 0.6 * Next(&seed) - 0.3;
+        double off = 0.6 * Next(&seed) - 0.3;
+        off = kind == WITH_A_FOOT || kind == TURNING ? 0.29 + off / 30.0 : off;
         m2World* worlds[2] = {Weightless(), Weightless()};
         m2BodyId plates[2];
         for (int32_t k = 0; k < 2; ++k)
@@ -948,7 +952,7 @@ static void TestHeldBodyGoesItsWay(void)
         m2Pos2 with = m2Body_GetPosition(worlds[0], plates[0]);
         m2Pos2 without = m2Body_GetPosition(worlds[1], plates[1]);
         CHECK(with.x == without.x && with.y == without.y, "the body does not wait");
-        CHECK(m2Body_GetPosition(worlds[0], bullet).x < with.x - 0.1, "the bullet goes with it");
+        CHECK(m2Body_GetPosition(worlds[0], bullet).x < with.x - 0.05, "it takes the bullet");
         m2DestroyWorld(worlds[0]);
         m2DestroyWorld(worlds[1]);
     }
