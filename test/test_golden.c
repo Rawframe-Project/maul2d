@@ -278,9 +278,63 @@ static void SceneStack(void)
     Expect("STACK", serial, M2_GOLDEN_STACK);
 }
 
+static m2BodyId AddFlying(m2World* world, m2BodyType type, m2Pos2 position, m2Vec2 velocity,
+                          bool bullet)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = type;
+    bd.position = position;
+    bd.linearVelocity = velocity;
+    bd.gravityScale = 0.0f;
+    bd.enableBullet = bullet;
+    return NewBody(world, &bd);
+}
+
+// Bullets at a kinematic ball that crosses their way, one at rest that a
+// spinning bar sweeps off, a light one under a heavy ball and a heavy one
+// under a light ball.
+static void AddCrossings(m2World* world)
+{
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle tiny = {{0.0f, 0.0f}, 0.05f};
+    m2Circle large = {{0.0f, 0.0f}, 0.6f};
+    m2Polygon bar = m2MakeBox(0.05f, 1.5f);
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        double y = 30.0 + 0.3 * (double)i;
+        NewCircleShape(
+            world,
+            AddFlying(world, m2_dynamicBody, (m2Pos2){-12.0, y}, (m2Vec2){200.0f, 0.0f}, true), &sd,
+            &tiny);
+    }
+    NewCircleShape(
+        world,
+        AddFlying(world, m2_kinematicBody, (m2Pos2){0.0, 27.6}, (m2Vec2){0.0f, 40.0f}, false), &sd,
+        &large);
+    NewCircleShape(
+        world, AddFlying(world, m2_dynamicBody, (m2Pos2){1.0, 40.5}, (m2Vec2){0.0f, 0.0f}, true),
+        &sd, &tiny);
+    m2BodyId spinner =
+        AddFlying(world, m2_kinematicBody, (m2Pos2){0.0, 40.0}, (m2Vec2){0.0f, 0.0f}, false);
+    m2Body_SetAngularVelocity(world, spinner, 25.0f);
+    NewPolygonShape(world, spinner, &sd, &bar);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        double y = 50.0 + 5.0 * (double)i;
+        NewCircleShape(
+            world, AddFlying(world, m2_dynamicBody, (m2Pos2){0.0, y}, (m2Vec2){0.0f, 0.0f}, true),
+            &sd, i == 0 ? &tiny : &large);
+        NewCircleShape(world,
+                       AddFlying(world, m2_dynamicBody, (m2Pos2){-4.0, y + 0.02},
+                                 (m2Vec2){60.0f, 0.0f}, false),
+                       &sd, i == 0 ? &large : &tiny);
+    }
+}
+
 // CONTACTS: bullets at a thin wall, boxes sliding over a one-way chain
 // floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a
-// conveyor, and a ball that rolls to a stop on its rolling resistance;
+// conveyor, a ball that rolls to a stop on its rolling resistance, and
+// bullets that meet bodies that move;
 // the contact and sensor event streams, the belt's and the ball's surface
 // types among them, go into the hash with the world state.
 static void BuildContacts(m2World* world)
@@ -391,6 +445,7 @@ static void BuildContacts(m2World* world)
     rs.materialId = 7;
     m2Circle wheel = {{0.0f, 0.0f}, 0.4f};
     NewCircleShape(world, roller, &rs, &wheel);
+    AddCrossings(world);
 }
 
 static uint64_t HashShapeId(uint64_t hash, m2ShapeId id)

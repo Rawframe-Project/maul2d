@@ -219,6 +219,25 @@ extern "C"
     /// only, when the step moves it more than a quarter of its thinnest
     /// width, and by the same rules. A stale id counts one misuse. Journaled.
     ///
+    /// Bodies that move are met once a step, each on its own way, however
+    /// slow the bullet is; a sleeping bullet meets none. From where they
+    /// meet, the bullet and the body go on together along the body's way.
+    /// A kinematic body, or one of higher dominance, takes the bullet to
+    /// the end of it. Otherwise the two go the body's share of both masses
+    /// of what is left: a light body stops at a heavy bullet, a heavy one
+    /// takes a light bullet with it. What holds the bullet still does: its
+    /// locks, the shapes it touches or finds in the way, and its joints; a
+    /// jointed bullet stays where it is met. A dynamic body then waits with
+    /// it, but a kinematic one, or one on a joint of its own, goes on, and
+    /// takes the bullet all of its way or, when the bullet is held or the
+    /// heavier of the two, none. Velocities change with the contact of the
+    /// next step.
+    ///
+    /// Some still get past a bullet: another bullet, and a body that turns
+    /// by some tens of degrees in a step or goes on without the bullet. A
+    /// body that follows close behind one that waits runs into it, until
+    /// their own contact pushes them apart.
+    ///
     /// @param world   The world.
     /// @param bodyId  The body.
     /// @param flag    True for a bullet.

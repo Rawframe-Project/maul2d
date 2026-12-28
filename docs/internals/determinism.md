@@ -26,7 +26,7 @@ Every result that depends on an order has a canonical one:
 - Pairs live in a list sorted by key (the two shape indices), rebuilt each step by a merge, and `m2World_Validate` checks the order. Manifolds, events and contact data follow it.
 - Islands union toward the lowest body index, and every pass over bodies, shapes, joints and particles walks slots in ascending order.
 - Ties break to the lower index: the closest hit of a query, the deepest face of a manifold, the first ear of a decomposition.
-- A query that keeps only some of its hits keeps the lowest shape slots (`m2TreeKeepLowest`): a particle's crossing candidates. A particle's body contacts test every shape in its box and keep the four touching shapes with the lowest slots, and a bullet advances against every shape in its sweep and takes the earliest impact. A broadphase tree yields its leaves in an order that follows its history, which is not hashed, so what a capped query keeps must depend only on which leaves overlap.
+- A query that keeps only some of its hits keeps the lowest shape slots (`m2TreeKeepLowest`): a particle's crossing candidates. A particle's body contacts test every shape in its box and keep the four touching shapes with the lowest slots, and a bullet advances against every shape in its sweep and takes the earliest impact, of two moving shapes at the same time the lower slot. A broadphase tree yields its leaves in an order that follows its history, which is not hashed, so what a capped query keeps must depend only on which leaves overlap.
 - A slot freed by a destroy is reused in FIFO order under a new generation, so the same calls hand out the same ids. A slot at its last generation (`M2_LAST_GENERATION`, the largest 32-bit value) retires instead, in every pool, so no id is handed out twice.
 
 ## Threads
@@ -46,7 +46,7 @@ Five scenes pin simulation results. maul3d uses the same names for the scenes th
 | Name | What it runs | Extra check |
 |---|---|---|
 | `STACK` | A settling pyramid, a revolute chain, a sprung two-wheeler on wheel joints, a prismatic elevator that rides into its soft upper limit, and a welded beam, far from the origin. | A four-worker twin must match the serial run. |
-| `CONTACTS` | Bullets against a thin wall, a one-way chain floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a conveyor, and a ball with rolling resistance. | The contact and sensor event streams are hashed with the world state. |
+| `CONTACTS` | Bullets against a thin wall, a one-way chain floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a conveyor, a ball with rolling resistance, and bullets that meet moving bodies: a ball that crosses, a spinning bar, a light and a heavy one. | The contact and sensor event streams are hashed with the world state. |
 | `FLUID` | Water in a basin, a tensile droplet, a spring-and-triad jelly, a buoyancy volume with a floating and a sinking crate, and wind. | A four-worker twin must match the serial run. |
 | `ROLLBACK` | The stack and the fluid in one world: snapshot, a divergent future, restore. | The hash sequence must repeat, and a re-snapshot must be byte-equal. |
 | `JOURNAL` | The seeded API walk's ten canonical seeds, each recorded and replayed. | Each replay must match an unjournaled twin and a threaded twin. |

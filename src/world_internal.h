@@ -359,6 +359,24 @@ typedef struct m2BodyState
 
 _Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four floats");
 
+// A bullet's first impact on a body that moves: at which part of the step,
+// and on which shape, -1 for none. For any other body, t is the part of its
+// way that the bullets it met leave it.
+typedef struct m2BulletImpact
+{
+    float t;
+    int32_t shape;
+    m2Transform end; // where the bullet ends the step, once that is settled
+} m2BulletImpact;
+
+// A moving shape near a bullet's way, and the left edge of its own way's box.
+typedef struct m2Crosser
+{
+    double left;
+    int32_t shape;
+    int32_t pad;
+} m2Crosser;
+
 // Solver scratch: step-transient, zeroed at prepare, plus the last
 // step's coloring diagnostics.
 typedef struct m2SolverScratch
@@ -376,6 +394,8 @@ typedef struct m2SolverScratch
     uint8_t* islandDisturbed; // island flags scratch (step-transient)
     uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
     m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
+    m2BulletImpact* impacts;  // per body (step-transient)
+    m2Crosser* crossers;      // up to one a shape, by their left edge (step-transient)
     uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)
     uint32_t* colorMasks;     // per body and the padding: colors used (step-transient)
     int32_t* colorOrder;      // constraints sorted by color (step-transient)
