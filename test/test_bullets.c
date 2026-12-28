@@ -539,9 +539,10 @@ static void TestNothingElseMoves(void)
     }
 }
 
-// Whatever does not move holds a bullet and what it goes with: a wall, a
-// kinematic door that rests, a crate that sleeps.
-static void TestWhatStandsHoldsBoth(void)
+// With something that stands in the way of the two, a wall, a kinematic door
+// that rests or a crate that sleeps, they do not go together: the substeps
+// decide, as for any bullet, and the other body goes its whole way.
+static void TestWhatStandsKeepsThemApart(void)
 {
     static const m2BodyType types[] = {m2_staticBody, m2_kinematicBody, m2_dynamicBody};
     for (int32_t i = 0; i < 6; ++i)
@@ -563,10 +564,8 @@ static void TestWhatStandsHoldsBoth(void)
                        false};
         m2BodyId target = AddBall(world, comes, 0.5f);
         Step(world, s_step, 4);
-        double x = m2Body_GetPosition(world, bullet).x;
-        CHECK(x > 0.44 && x < 0.456, "it goes up to what stands");
-        double behind = x - m2Body_GetPosition(world, target).x;
-        CHECK(kinematic ? behind < 0.0 : behind > 0.54, "a dynamic body stays behind it");
+        CHECK(m2Body_GetPosition(world, bullet).x == 0.0, "it stays where it was");
+        CHECK(fabs(m2Body_GetPosition(world, target).x - 1.0) < 1.0e-5, "the body goes on");
         m2DestroyWorld(world);
     }
 }
@@ -662,7 +661,7 @@ static void TestHeldBulletIsNotTaken(void)
 
 // Bodies whose filters let each other pass do not meet. Sensors, the bullet's
 // own and one that it lies in, change nothing. A slow plate that is far from
-// the bullet's own way stops it on the body's.
+// the bullet's own way, but not from the body's, keeps them apart.
 static void TestWhatTheWayMeets(void)
 {
     for (int32_t i = 0; i < 4; ++i)
@@ -699,7 +698,7 @@ static void TestWhatTheWayMeets(void)
         Step(world, s_step, 4);
         // Taken along from the first meeting, it ends 0.15 m before the ball.
         double x = m2Body_GetPosition(world, bullet).x;
-        static const double ends[4] = {0.0, 0.655, 0.425, 0.655};
+        static const double ends[4] = {0.0, 0.655, 0.0, 0.655};
         CHECK(fabs(x - ends[i]) < 0.003, "it goes as far as it should");
         m2DestroyWorld(world);
     }
@@ -778,32 +777,109 @@ static void TestPlateStopsAnArrival(void)
         AddBall(world, comes, 0.2f);
         Step(world, s_step, 4);
         double between = m2Body_GetPosition(world, plate).x - m2Body_GetPosition(world, bullet).x;
-        CHECK(between > 0.06, "it stays before the plate");
+        CHECK(between > 0.05, "it stays before the plate");
         m2DestroyWorld(world);
     }
 }
 
-// A kinematic body need not be free: a train with a crate on it meets every
-// bullet that crosses its way.
-static void TestLoadedTrainIsMet(void)
+typedef enum Held
+{
+    LOADED_TRAIN, // kinematic, and a crate touches it
+    ON_A_ROAD,    // dynamic, and slides along a wall
+    IN_A_CHAIN,   // a link between two others
+    HELD_KINDS
+} Held;
+
+// A plate that goes up at 60 m/s with something that holds or touches it.
+static m2BodyId AddHeldPlate(m2World* world, Held kind, double y)
+{
+    Mover plate = {kind == LOADED_TRAIN ? m2_kinematicBody : m2_dynamicBody,
+                   {0.0, y},
+                   {0.0f, 60.0f},
+                   0.0f,
+                   false};
+    m2BodyId id = AddBox(world, plate, 0.1f, 0.5f);
+    plate.type = m2_dynamicBody;
+    if (kind == LOADED_TRAIN)
+    {
+        plate.position.x = 0.2;
+        AddBall(world, plate, 0.1f);
+    }
+    else if (kind == ON_A_ROAD)
+    {
+        Mover road = {m2_staticBody, {0.6, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, road, 0.5f, 20.0f);
+    }
+    else
+    {
+        for (int32_t side = -1; side < 2; side += 2)
+        {
+            plate.position.y = y + side;
+            m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+            jd.bodyIdA = id;
+            jd.bodyIdB = AddBox(world, plate, 0.1f, 0.5f);
+            jd.localAnchorA = (m2Vec2){0.0f, 0.5f * (float)side};
+            jd.localAnchorB = (m2Vec2){0.0f, -0.5f * (float)side};
+            m2JointId joint;
+            CHECK(m2CreateRevoluteJoint(world, &jd, &joint) == m2_success, "two links");
+        }
+    }
+    return id;
+}
+
+// A body that is held, and no lighter than the bullet, goes its whole way to
+// the bit, and the bullet with it.
+static void TestHeldBodyGoesItsWay(void)
 {
     uint32_t seed = 79;
-    for (int32_t i = 0; i < SHOTS; ++i)
+    for (int32_t i = 0; i < HELD_KINDS * SHOTS; ++i)
+    {
+        Held kind = (Held)(i % HELD_KINDS);
+        double time = (2.0 + Next(&seed)) / 60.0;
+        double off = 0.6 * Next(&seed) - 0.3;
+        m2World* worlds[2] = {Weightless(), Weightless()};
+        m2BodyId plates[2];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            plates[k] = AddHeldPlate(worlds[k], kind, off - 60.0 * time);
+        }
+        Mover shot = {m2_dynamicBody, {-0.15 - 200.0 * time, 0.0}, {200.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(worlds[0], shot, 0.05f);
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            Step(worlds[0], s_step, 4);
+            Step(worlds[1], s_step, 4);
+        }
+        m2Pos2 with = m2Body_GetPosition(worlds[0], plates[0]);
+        m2Pos2 without = m2Body_GetPosition(worlds[1], plates[1]);
+        CHECK(with.x == without.x && with.y == without.y, "the body does not wait");
+        CHECK(m2Body_GetPosition(worlds[0], bullet).x < with.x - 0.1, "the bullet goes with it");
+        m2DestroyWorld(worlds[0]);
+        m2DestroyWorld(worlds[1]);
+    }
+}
+
+// What a bullet comes to first decides. A light crate that touches another is
+// not met here, so neither is the heavy plate behind it.
+static void TestFirstThingDecides(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
     {
         m2World* world = Weightless();
-        double time = (4.0 + Next(&seed)) / 60.0;
-        Mover train = {m2_kinematicBody, {0.0, -40.0 * time}, {0.0f, 40.0f}, 0.0f, false};
-        AddBall(world, train, 0.5f);
-        train.type = m2_dynamicBody;
-        train.position.x = 0.6;
-        AddBall(world, train, 0.1f);
-        Mover shot = {m2_dynamicBody, {-200.0 * time, 0.0}, {200.0f, 0.0f}, 0.0f, true};
-        m2BodyId bullet = AddBall(world, shot, 0.05f);
-        for (int32_t k = 0; k < 10; ++k)
+        Mover heavy = {m2_dynamicBody, {0.0, 0.0}, {40.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, heavy, 0.5f);
+        Mover plate = {m2_kinematicBody, {0.9, 0.0}, {0.0f, 1.0f}, 0.0f, false};
+        AddBox(world, plate, 0.1f, 3.0f);
+        if (i == 1)
         {
-            Step(world, s_step, 4);
+            Mover light = {m2_dynamicBody, {0.65, 0.0}, {0.0f, 1.0f}, 0.0f, false};
+            AddBall(world, light, 0.04f);
+            light.position.y = 0.08;
+            AddBall(world, light, 0.04f);
         }
-        CHECK(fabsf(m2Body_GetLinearVelocity(world, bullet).x - 200.0f) > 1.0f, "it is hit");
+        Step(world, s_step, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(i == 0 ? x < 0.31 : x > 0.32, "only a clear way leads to the plate");
         m2DestroyWorld(world);
     }
 }
@@ -868,9 +944,9 @@ static void TestCrateHoldsItsBullet(void)
     }
 }
 
-// A thin plate that comes toward the bullet from its far side holds it: one
-// that is past its place by the end of the step, and one that comes to its
-// way only after the two have gone their share.
+// A thin plate that comes toward the bullet from its far side keeps it from
+// going with a body: one that it would pass on the way, and one that reaches it
+// only after the two have gone their share.
 static void TestComingPlateStopsTheWay(void)
 {
     for (int32_t i = 0; i < 2; ++i)
@@ -885,8 +961,7 @@ static void TestComingPlateStopsTheWay(void)
         AddBox(world, plate, 0.02f, 0.5f);
         Step(world, s_step, 4);
         double x = m2Body_GetPosition(world, bullet).x;
-        // The first pair meets with the bullet at 0.17 m.
-        CHECK(i == 0 ? x > 0.15 && x < 0.18 : x > 0.0 && x < 0.04, "it does not pass the plate");
+        CHECK(x == 0.0, "it stays where it was");
         m2DestroyWorld(world);
     }
 }
@@ -1059,7 +1134,7 @@ int main(void)
     TestEachBulletFindsItsTarget();
     TestDominanceDecidesTheShare();
     TestNothingElseMoves();
-    TestWhatStandsHoldsBoth();
+    TestWhatStandsKeepsThemApart();
     TestJointedBulletMeetsInItsSubsteps();
     TestDeepNeighborsDoNotHoldTheBullet();
     TestHeldBulletIsNotTaken();
@@ -1067,7 +1142,8 @@ int main(void)
     TestLightBulletWaitsForTheBody();
     TestTipOfASpinningBulletMeets();
     TestPlateStopsAnArrival();
-    TestLoadedTrainIsMet();
+    TestHeldBodyGoesItsWay();
+    TestFirstThingDecides();
     TestRestoreKeepsTheMeetings();
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();
