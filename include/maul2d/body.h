@@ -207,7 +207,8 @@ extern "C"
 
     /// Makes a body a bullet, which sweeps continuously against the shapes
     /// of non-bullets, or a plain body again. A bullet stops where any of
-    /// its shapes would pass into a shape. One of its shapes that already
+    /// its shapes would pass into a shape, but for those of a body that a
+    /// joint keeps from colliding with it. One of its shapes that already
     /// touches a shape and has a contact with it slides along it, and the
     /// bullet stops where it is when a substep would take that shape more
     /// than 5 mm into it; its other shapes still stop it at that shape. A
