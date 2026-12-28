@@ -1,0 +1,3 @@
+# Functions src/ may not call besides the family's list in check_source.py:
+# a name and the reason, one a line.
+qsort the C library may allocate for it, and a step must not: use sort.h

@@ -10,11 +10,11 @@
 #include "island.h"
 #include "pair_search.h"
 #include "proxies.h"
+#include "sort.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 // The filter takes effect through the normal rebuild road: wake both
@@ -33,21 +33,7 @@ void m2RefilterJointedBodies(m2World* world, int32_t bodyA, int32_t bodyB)
     }
 }
 
-static int CompareU64(const void* a, const void* b)
-{
-    uint64_t ua = *(const uint64_t*)a;
-    uint64_t ub = *(const uint64_t*)b;
-    return ua < ub ? -1 : (ua > ub ? 1 : 0);
-}
-
-static int CompareI32(const void* a, const void* b)
-{
-    int32_t ia = *(const int32_t*)a;
-    int32_t ib = *(const int32_t*)b;
-    return ia < ib ? -1 : (ia > ib ? 1 : 0);
-}
-
-// Below this many keys the library sort is cheaper than clearing the
+// Below this many keys a sort in place is cheaper than clearing the
 // radix sort's counters.
 #define M2_RADIX_MIN_KEYS 256
 
@@ -58,7 +44,7 @@ static void SortKeys(uint64_t* keys, uint64_t* temp, int32_t count)
 {
     if (count < M2_RADIX_MIN_KEYS)
     {
-        qsort(keys, (size_t)count, sizeof(uint64_t), CompareU64);
+        m2SortKeys(keys, count);
         return;
     }
     int32_t counts[8][256];
@@ -115,7 +101,7 @@ static void SortMoved(m2World* world)
     }
     if ((int64_t)count * 8 < (int64_t)highest + 1)
     {
-        qsort(moved, (size_t)count, sizeof(int32_t), CompareI32);
+        m2SortIndices(moved, count);
         return;
     }
     int32_t listed = 0;

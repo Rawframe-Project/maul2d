@@ -218,6 +218,99 @@ static m2WorldDef LedgerDef(Ledger* ledger)
     return def;
 }
 
+// Counts what the C library allocates by itself, which no allocator of a
+// world sees. Only glibc lets a program take malloc's place this simply, and
+// the sanitizers take it themselves.
+#if defined(__has_feature)
+#define HAS_FEATURE(x) __has_feature(x)
+#else
+#define HAS_FEATURE(x) 0
+#endif
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) &&       \
+    !HAS_FEATURE(address_sanitizer) && !HAS_FEATURE(thread_sanitizer) &&                           \
+    !HAS_FEATURE(memory_sanitizer)
+#define COUNTS_MALLOC 1
+extern void* __libc_malloc(size_t size);
+static int32_t s_mallocs;
+
+void* malloc(size_t size)
+{
+    s_mallocs += 1;
+    return __libc_malloc(size);
+}
+#else
+#define COUNTS_MALLOC 0
+static int32_t s_mallocs;
+#endif
+
+// Steps and a restore of worlds with few and many bodies in motion, alone and
+// among many that stand, so that what they sort has every length.
+static void TestNothingAllocatesBehindTheWorld(void)
+{
+    int32_t before = s_mallocs;
+    void* block = malloc(64);
+    CHECK(block != NULL && (COUNTS_MALLOC == 0 || s_mallocs == before + 1), "malloc is counted");
+    free(block);
+
+    static const int32_t moving[] = {40, 300, 800};
+    for (int32_t c = 0; c < 6; ++c)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.bodyCapacity = 6000;
+        def.shapeCapacity = 6000;
+        m2World* world = NewWorld(&def);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.3f};
+        for (int32_t i = 0; i < (c < 3 ? 0 : 5000); ++i)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.position = (m2Pos2){-100.0 - 2.0 * (double)(i % 100), 2.0 * (double)(i / 100)};
+            NewCircleShape(world, NewBody(world, &bd), &sd, &ball);
+        }
+        m2BodyId last = {0};
+        for (int32_t i = 0; i < moving[c % 3]; ++i)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            bd.position = (m2Pos2){0.55 * (double)(i % 20), 0.55 * (double)(i / 20)};
+            bd.linearVelocity =
+                (m2Vec2){(float)(i % 7) * 4.0f - 12.0f, (float)(i % 5) * 4.0f - 8.0f};
+            m2BodyId body = NewBody(world, &bd);
+            NewCircleShape(world, body, &sd, &ball);
+            // The lower half in pairs.
+            if (i % 2 == 1 && i < moving[c % 3] / 2)
+            {
+                // Pairs that a joint keeps apart are what a restore sorts.
+                m2DistanceJointDef jd = m2DefaultDistanceJointDef();
+                jd.bodyIdA = last;
+                jd.bodyIdB = body;
+                jd.length = 0.55f;
+                m2JointId joint;
+                CHECK(m2CreateDistanceJoint(world, &jd, &joint) == m2_success, "a joint");
+            }
+            last = body;
+        }
+        int64_t size = m2World_GetSnapshotSize(world);
+        void* snapshot = malloc((size_t)size);
+        CHECK(snapshot != NULL, "room for a snapshot");
+        for (int32_t i = 0; i < 120; ++i)
+        {
+            before = s_mallocs;
+            Step(world, 1.0f / 60.0f, 4);
+            CHECK(s_mallocs == before, "a step takes no memory from the C library");
+            if (i == 3)
+            {
+                int64_t written = 0;
+                CHECK(m2World_Snapshot(world, snapshot, size, &written) == m2_success, "it saves");
+                CHECK(m2World_Restore(world, snapshot, written) == m2_success, "it restores");
+                CHECK(s_mallocs == before, "nor does a snapshot or a restore");
+            }
+        }
+        free(snapshot);
+        m2DestroyWorld(world);
+    }
+}
+
 static void TestWorldAllocator(void)
 {
     // Every allocation of a world goes through its own allocator, each free
@@ -564,6 +657,7 @@ int main(void)
     printf("maul2d %d.%d.%d (%s backend)\n", version.major, version.minor, version.patch,
            m2GetSimdBackend());
     TestWorldAllocator();
+    TestNothingAllocatesBehindTheWorld();
     TestDestroyedWorldReadsEmpty();
     TestWorldSnapshotBound();
     TestWorldDefChecks();
