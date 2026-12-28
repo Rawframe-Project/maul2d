@@ -21,10 +21,10 @@ int main(void)
 {
     static const char* names[] = {"dynamic, free", "kinematic, free", "kinematic, a crate rides on it", "dynamic, slides on a road", "dynamic, link of a chain", "dynamic, struck one step before"};
     static const double tv[] = {0, 10, 40, 80}, ratio[] = {100, 1, 0.1}, bm = 10 * 3.14159265 * 0.0025;
-    printf("a ball bullet of 5 cm at 200 m/s, a plate of 4 cm by 1 m that crosses: passed THROUGH of 300, joint gap in mm; plate at 0, 10, 40, 80 m/s\n");
+    printf("a ball bullet of 5 cm at 200 m/s, a plate of 4 cm by 1 m that crosses: passed THROUGH of 300 (of them before any contact), joint gap in mm; plate at 0, 10, 40, 80 m/s\n");
     for (int c = 0; c < ROWS; ++c) for (int m = 0; m < 3; ++m) { if ((c == KIN || c == KINLOAD) && m) continue;
         printf("%-34s mass x%-5g", names[c], ratio[m]); double wide = 0;
-        for (int s = 0; s < 4; ++s) { int through = 0; s_rng = 88172645463325252ull; double V = tv[s];
+        for (int s = 0; s < 4; ++s) { int through = 0, clean = 0; s_rng = 88172645463325252ull; double V = tv[s];
             for (int i = 0; i < 300; ++i) { m2World* w = W(0); double t = (6 + Draw()) / 60, off = 0.7 * (Draw() - 0.5); bool kin = c == KIN || c == KINLOAD, road = c == ROAD;
                 m2BodyId k = B(w, kin ? m2_kinematicBody : m2_dynamicBody, 0, off - V * t, 0, V); double area = 0.04 + (road ? 0.058 * 2 : 0); m2ShapeDef sd = m2DefaultShapeDef(); sd.density = (float)(ratio[m] * bm / area); sd.friction = c == ROAD ? 0 : 0.6f; m2ShapeId id; m2Polygon p = m2MakeBox(0.02f, 0.5f); (void)!m2CreatePolygonShape(w, k, &sd, &p, &id);
                 m2BodyId up = {0}, down = {0};
@@ -32,10 +32,10 @@ int main(void)
                 if (c == KINLOAD) { m2BodyId r = B(w, m2_dynamicBody, 0, off - V * t + 0.6, 0, V); Box(w, r, 0.1, 0.1, 1); m2World_SetGravity(w, (m2Vec2){0, -10}); }
                 if (c == LINK) for (int f = -1; f < 2; f += 2) { m2BodyId r = B(w, m2_dynamicBody, 0, off - V * t + 1.0 * f, 0, V); (void)!m2CreatePolygonShape(w, r, &sd, &p, &id); m2RevoluteJointDef d = m2DefaultRevoluteJointDef(); d.bodyIdA = k; d.bodyIdB = r; d.localAnchorA = (m2Vec2){0, 0.5f * f}; d.localAnchorB = (m2Vec2){0, -0.5f * f}; m2JointId j; (void)!m2CreateRevoluteJoint(w, &d, &j); if (f > 0) up = r; else down = r; }
                 int shots = c == STRUCK ? 2 : 1; m2BodyId b[2]; for (int n = 0; n < shots; ++n) { double tt = t + n / 60.0; b[n] = B(w, m2_dynamicBody, -200 * tt, V * n / 60, 200, 0); Ball(w, b[n], 0.05, 10); m2Body_SetGravityScale(w, b[n], 0); m2Body_EnableBullet(w, b[n], true); }
-                int last = shots - 1, gone = 0; for (int n = 0; n < 14 && !gone; ++n) { m2Vec2 q = In(w, k, m2Body_GetPosition(w, b[last])); (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 r = In(w, k, m2Body_GetPosition(w, b[last])); if (q.x < 0 && r.x > 0) { double f = q.x / (q.x - r.x), y = q.y + f * (r.y - q.y); gone = fabs(y) < 0.5; }
+                int last = shots - 1, gone = 0, touched = 0; for (int n = 0; n < 14 && !gone; ++n) { m2Vec2 q = In(w, k, m2Body_GetPosition(w, b[last])); (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 r = In(w, k, m2Body_GetPosition(w, b[last])); if (q.x < 0 && r.x > 0) { double f = q.x / (q.x - r.x), y = q.y + f * (r.y - q.y); gone = fabs(y) < 0.5; } m2Vec2 bv = m2Body_GetLinearVelocity(w, b[last]); if (!gone) touched = fabs(bv.x - 200) > 0.01 || fabs(bv.y) > 0.01; else if (!touched) ++clean;
                     if (c == LINK) for (int f = -1; f < 2; f += 2) { m2Pos2 o = m2Body_GetPosition(w, f > 0 ? up : down); m2Transform tr = m2Body_GetTransform(w, f > 0 ? up : down); m2Vec2 a = In(w, k, (m2Pos2){o.x - tr.q.s * -0.5 * f, o.y + tr.q.c * -0.5 * f}); double e = Len(a.x, a.y - 0.5 * f); if (e > wide) wide = e; } }
                 through += gone; m2DestroyWorld(w); }
-            printf(" %4d", through); }
+            printf(" %4d (%3d)", through, clean); }
         if (c == LINK) printf("   gap %.1f mm", 1000 * wide); printf("\n"); }
 
     printf("a slow bullet that ARRIVES on something in a step while a ball of 0.2 m comes from behind at 80 m/s: through after 1 step / after 60 steps, of 300\n");
