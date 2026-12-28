@@ -42,8 +42,8 @@ void m2MarkFreeBodies(m2World* world)
 M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
 {
     return world->bodies.bullets[body] != 0 &&
-           world->bodies.types[body] == (uint8_t)m2_dynamicBody &&
-           world->solver.flies[body] != 0 && !m2JointsHold(world, body);
+           world->bodies.types[body] == (uint8_t)m2_dynamicBody && world->solver.flies[body] != 0 &&
+           !m2JointsHold(world, body);
 }
 
 // The least part of a bullet's mass that a dynamic body has when the bullet

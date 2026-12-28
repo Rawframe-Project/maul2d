@@ -15,8 +15,8 @@
 // there to the end of the step, as if fixed to it, whatever touches or holds
 // the body. They do not meet when the bullet comes to something else first,
 // when that way goes along an axis it is locked against, or when anything is in
-// the way, which the body would press it through in the next step. Velocities stay, so the next step's contact gives
-// the push.
+// the way, which the body would press it through in the next step. Velocities
+// stay, so the next step's contact gives the push.
 //
 // No bullet reads what another writes, so no order shows.
 
