@@ -643,11 +643,12 @@ static void TestFastBallsRollOn(void)
 {
     static const float radii[] = {0.1f, 0.25f, 0.5f, 1.0f};
     static const float speeds[] = {3.0f, 10.0f, 15.0f, 20.0f, 30.0f, 40.0f};
-    for (int32_t i = 0; i < 4 * 6 * 2; ++i)
+    for (int32_t i = 0; i < 4 * 6 * 2 * 2; ++i)
     {
         float radius = radii[i % 4];
         float speed = speeds[i / 4 % 6];
-        bool wheel = i >= 4 * 6;
+        bool wheel = i / 24 % 2 != 0;
+        bool floorFirst = i / 48 == 0; // so that each side of the pair is round once
         if (speed / radius > 180.0f || (wheel && radius < 0.5f))
         {
             continue; // faster than a body may turn, or too short a capsule
@@ -659,7 +660,11 @@ static void TestFastBallsRollOn(void)
         bd.position = (m2Pos2){0.0, -0.5};
         m2ShapeDef sd = m2DefaultShapeDef();
         m2Polygon floor = m2MakeBox(200.0f, 0.5f);
-        NewPolygonShape(world, NewBody(world, &bd), &sd, &floor);
+        m2BodyId ground = NewBody(world, &bd);
+        if (floorFirst)
+        {
+            NewPolygonShape(world, ground, &sd, &floor);
+        }
         bd.type = m2_dynamicBody;
         bd.position = (m2Pos2){0.0, (double)radius};
         bd.linearVelocity = (m2Vec2){speed, 0.0f};
@@ -674,6 +679,10 @@ static void TestFastBallsRollOn(void)
         else
         {
             NewCapsuleShape(world, ball, &sd, &capsule);
+        }
+        if (!floorFirst)
+        {
+            NewPolygonShape(world, ground, &sd, &floor);
         }
         double low = 0.0;
         double high = 0.0;
