@@ -11,11 +11,22 @@ across minor versions, unless an entry says otherwise.
 
 ## [1.15.0](https://github.com/Rawframe-Project/maul2d/compare/v1.14.0...v1.15.0) (2026-12-28)
 
+This release mends balls that roll fast: they could sink into the ground, or stand still for good. A step also no longer takes memory from the C library in large worlds. Results change wherever a circle, a capsule or a rounded polygon turns while it touches something; worlds without such shapes go on as before, with the same hashes. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.14 are refused by their version.
+
+Not in it: a bullet can still fly through a fast body that crosses its way ([#491](https://github.com/Rawframe-Project/maul2d/issues/491)). The notes of 1.14.0 planned the fix for this release; it takes longer and comes in a later one.
 
 ### Fixed
 
-* **solver:** follow the gap of a round shape by its core ([#503](https://github.com/Rawframe-Project/maul2d/issues/503)) ([237699f](https://github.com/Rawframe-Project/maul2d/commit/237699f9228cea84fb1a99c300850a3a4f37544e))
-* **world:** sort without the C library, which may allocate ([#498](https://github.com/Rawframe-Project/maul2d/issues/498)) ([6d0c2d0](https://github.com/Rawframe-Project/maul2d/commit/6d0c2d0768ed6c81ca0383b3338fdea40cd28141))
+- **Fast rolling balls** ([#502](https://github.com/Rawframe-Project/maul2d/issues/502), [#503](https://github.com/Rawframe-Project/maul2d/pull/503)): within a step the solver took a rolling ball for lifted, because it followed the point that had touched as the ball turned on. Gravity then pulled the ball into the ground, up to 6 cm deep, and on a static box it could stop for good while its velocity stayed as it was. That began at 15 m/s for a ball of 0.1 m radius and at 30 m/s for one of 0.5 m. Now balls of 0.1 to 1 m at 3 to 40 m/s go their whole way, and on a flat box they stay within 6 mm of its surface. **If you tuned a game's wheels or balls by how they behaved,** look at them again: they keep more of their speed.
+- **A step that took memory** ([#497](https://github.com/Rawframe-Project/maul2d/issues/497), [#498](https://github.com/Rawframe-Project/maul2d/pull/498)): sorting many pairs or many moving shapes used the C library, which may allocate for a long list. On Linux a step did so with 2,400 bodies in motion among 30,000 that stood. Sorting now happens in place. No result changes by it.
+
+### Still open
+
+- A round body that is not quite a circle, such as a very short capsule, can still be held for some steps at a high spin: one of 0.5 m radius and 1 cm length lost 5% of its way in two seconds at 40 m/s.
+
+### Cost
+
+Counted in instructions a step with one worker, not timed: the joint grid is as before, the large pyramid takes 0.9% more, the scattered bodies, half of them balls, 2.1% more, and the bullets 9% less, since their balls no longer sink. Box2D 3.2.0 is still ahead where the [notes of 1.13.2](https://github.com/Rawframe-Project/maul2d/releases/tag/v1.13.2) say so.
 
 ## [1.14.0](https://github.com/Rawframe-Project/maul2d/compare/v1.13.2...v1.14.0) (2026-12-28)
 
