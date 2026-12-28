@@ -48,20 +48,17 @@ typedef struct Sources
     float softer[M2_LANES]; // 1 between dynamic bodies, 0 against an anchored one
 } Sources;
 
-// A shape's rounding: the radius a rolling resistance acts through.
+// A shape's rounding: the radius a rolling resistance acts through, and that
+// does not turn with the body.
 static float ShapeRadius(const m2ShapeGeometry* g)
 {
-    switch (g->type)
+    if (g->type == m2_polygonShape) // most of them, so they come first
     {
-    case m2_circleShape:
-        return g->circle.radius;
-    case m2_capsuleShape:
-        return g->capsule.radius;
-    case m2_polygonShape:
         return g->polygon.radius;
-    default:
-        return 0.0f;
     }
+    return g->type == m2_circleShape    ? g->circle.radius
+           : g->type == m2_capsuleShape ? g->capsule.radius
+                                        : 0.0f;
 }
 
 // Surface mixing: friction by geometric mean, restitution by maximum,
@@ -122,8 +119,11 @@ static void ReadLane(const m2World* world, const m2ContactConstraint* c, Sources
     PutPair(&from->centers, lane, world->bodies.localCenters[a], world->bodies.localCenters[b]);
     PutVelocity(world, &from->velocityA, lane, a);
     PutVelocity(world, &from->velocityB, lane, b);
-    MixMaterials(world, world->contacts.pairKeys[pair], from->materials.copy[lane]);
+    uint64_t key = world->contacts.pairKeys[pair];
+    MixMaterials(world, key, from->materials.copy[lane]);
     from->materials.at[lane] = from->materials.copy[lane];
+    block->radiusA[lane] = ShapeRadius(&world->shapes.shapeGeometry[(int32_t)(key >> 32)]);
+    block->radiusB[lane] = ShapeRadius(&world->shapes.shapeGeometry[(int32_t)(key & 0xFFFFFFFFu)]);
 }
 
 static m2f8 Dot(Vec a, Vec b)

@@ -37,6 +37,8 @@ typedef struct m2ContactConstraint
     float rollingResistance; // the pair's, times the larger radius
     float rollingMass;
     float rollingImpulse;
+    float radiusA; // the shapes' rounding: it does not turn with the bodies
+    float radiusB;
     float pushRate;     // the soft row's mass scale times its bias rate
     float massScale;    // the soft row's
     float impulseScale; // the soft row's
