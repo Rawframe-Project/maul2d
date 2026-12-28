@@ -745,22 +745,30 @@ static void TestTipOfASpinningBulletMeets(void)
     CHECK(hits == SHOTS, "no tip goes through a ball");
 }
 
-// A slow bullet comes to an awake plate as a fast body hits it from behind: it
-// is not taken through the plate, wherever in the step the two are.
-static void TestAwakePlateStopsTheWay(void)
+// A slow bullet comes to a plate as a fast body hits it from behind: it is not
+// taken through the plate, awake, asleep, kinematic or static, wherever in the
+// step the two are.
+static void TestPlateStopsAnArrival(void)
 {
     static const float speeds[] = {0.4f, 2.0f, 8.0f};
-    for (int32_t i = 0; i < 6 * SHOTS; ++i)
+    static const m2BodyType types[] = {m2_dynamicBody, m2_dynamicBody, m2_kinematicBody,
+                                       m2_staticBody};
+    for (int32_t i = 0; i < 24 * SHOTS; ++i)
     {
         m2World* world = Weightless();
         float speed = speeds[i % 3];
-        double part = 0.1 + 0.8 * (i / 6) / SHOTS;
+        double part = 0.1 + 0.8 * (i / 6 % SHOTS) / SHOTS;
         double gap = 0.001 * (i / 6 % 8) + (double)speed * part / 60.0;
         gap = gap > 0.021 ? gap : 0.021; // no contact as the step begins
         Mover flies = {m2_dynamicBody, {0.0, 0.0}, {speed, 0.0f}, 0.0f, true};
         m2BodyId bullet = AddBall(world, flies, 0.05f);
-        Mover stands = {m2_dynamicBody, {0.05 + gap + 0.02, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        int32_t kind = i / (6 * SHOTS);
+        Mover stands = {types[kind], {0.05 + gap + 0.02, 0.0}, {0.0f, 0.0f}, 0.0f, false};
         m2BodyId plate = AddBox(world, stands, 0.02f, 0.5f);
+        if (kind == 1)
+        {
+            m2Body_SetAwake(world, plate, false);
+        }
         double behind = 0.25 + (80.0 - (double)speed) * part / 60.0;
         Mover comes = {i / 3 % 2 == 0 ? m2_kinematicBody : m2_dynamicBody,
                        {-behind, 0.0},
@@ -1058,7 +1066,7 @@ int main(void)
     TestWhatTheWayMeets();
     TestLightBulletWaitsForTheBody();
     TestTipOfASpinningBulletMeets();
-    TestAwakePlateStopsTheWay();
+    TestPlateStopsAnArrival();
     TestLoadedTrainIsMet();
     TestRestoreKeepsTheMeetings();
     TestCrateHoldsItsBullet();

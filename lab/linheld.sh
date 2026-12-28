@@ -26,7 +26,7 @@ int main(void)
         printf("%-34s mass x%-5g", names[c], ratio[m]); double wide = 0;
         for (int s = 0; s < 4; ++s) { int through = 0; s_rng = 88172645463325252ull; double V = tv[s];
             for (int i = 0; i < 300; ++i) { m2World* w = W(0); double t = (6 + Draw()) / 60, off = 0.7 * (Draw() - 0.5); bool kin = c == KIN || c == KINLOAD, road = c == ROAD;
-                m2BodyId k = B(w, kin ? m2_kinematicBody : m2_dynamicBody, 0, off - V * t, 0, V); double area = 0.04 + (road ? 0.058 * 2 : 0); m2ShapeDef sd = m2DefaultShapeDef(); sd.density = (float)(ratio[m] * bm / area); sd.friction = 0; m2ShapeId id; m2Polygon p = m2MakeBox(0.02f, 0.5f); (void)!m2CreatePolygonShape(w, k, &sd, &p, &id);
+                m2BodyId k = B(w, kin ? m2_kinematicBody : m2_dynamicBody, 0, off - V * t, 0, V); double area = 0.04 + (road ? 0.058 * 2 : 0); m2ShapeDef sd = m2DefaultShapeDef(); sd.density = (float)(ratio[m] * bm / area); sd.friction = c == ROAD ? 0 : 0.6f; m2ShapeId id; m2Polygon p = m2MakeBox(0.02f, 0.5f); (void)!m2CreatePolygonShape(w, k, &sd, &p, &id);
                 m2BodyId up = {0}, down = {0};
                 if (road) { for (int f = -1; f < 2; f += 2) { m2Polygon q = m2MakeBox(0.29f, 0.05f); for (int e = 0; e < 4; ++e) { q.vertices[e].x += 0.31f; q.vertices[e].y += 0.45f * f; }; (void)!m2CreatePolygonShape(w, k, &sd, &q, &id); } m2BodyId r = B(w, m2_staticBody, 0.8, 0, 0, 0); m2Polygon q = m2MakeBox(0.2f, 60); (void)!m2CreatePolygonShape(w, r, &sd, &q, &id); m2World_SetGravity(w, (m2Vec2){10, 0}); }
                 if (c == KINLOAD) { m2BodyId r = B(w, m2_dynamicBody, 0, off - V * t + 0.6, 0, V); Box(w, r, 0.1, 0.1, 1); m2World_SetGravity(w, (m2Vec2){0, -10}); }

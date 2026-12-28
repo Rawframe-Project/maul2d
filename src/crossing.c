@@ -476,9 +476,8 @@ static float ObstacleAt(const m2World* world, const Carry* c, int32_t bulletShap
         float toward = CarriedToward(c, apart.normal);
         if (apart.gap < M2_TOI_TARGET)
         {
-            // One that it lies in or leaves as it sets out does not hold it.
-            bool passes = t == c->from && (apart.gap <= 0.0f || comes + toward <= 0.0f);
-            return passes ? goal : t;
+            // One that it sets out beside or away from does not hold it.
+            return t == c->from && comes + toward <= 0.0f ? goal : t;
         }
         // It may stop on its way, so what it adds is never less than nothing.
         t = NextPlace(t, apart.gap, turns + m2MaxF(comes, 0.0f) + toward);

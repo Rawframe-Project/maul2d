@@ -20,7 +20,7 @@ enum { FREE, KIN, KINLOAD, ROAD, LINK, STRUCK, ROWS };
 int main(void)
 {
     static const double bm = 10 * 3.14159265 * 0.0025; int shown = 0, why[4] = {0}; s_rng = 88172645463325252ull; double V = 10;
-    for (int i = 0; i < 300; ++i) { m2World* w = W(0); double t = (6 + Draw()) / 60, off = 0.7 * (Draw() - 0.5); m2BodyId k = B(w, m2_dynamicBody, 0, off - V * t, 0, V); Box(w, k, 0.02, 0.5, 100 * bm / 0.04);
+    for (int i = 0; i < 300; ++i) { m2World* w = W(0); double t = (6 + Draw()) / 60, off = 0.7 * (Draw() - 0.5); m2BodyId k = B(w, m2_dynamicBody, 0, off - V * t, 0, V); { m2ShapeDef sd = m2DefaultShapeDef(); sd.density = 100 * bm / 0.04; sd.friction = 0; m2ShapeId id; m2Polygon p = m2MakeBox(0.02f, 0.5f); (void)!m2CreatePolygonShape(w, k, &sd, &p, &id); }
         m2BodyId b = B(w, m2_dynamicBody, -200 * t, 0, 200, 0); Ball(w, b, 0.05, 10); m2Body_EnableBullet(w, b, true); char log[4000]; int l = 0, gone = 0;
         for (int n = 0; n < 14; ++n) { m2Vec2 q = In(w, k, m2Body_GetPosition(w, b)); (void)!m2World_Step(w, 1.0f / 60, 4); m2Vec2 r = In(w, k, m2Body_GetPosition(w, b)), v = m2Body_GetLinearVelocity(w, b); m2Vec2 u = m2Body_GetLinearVelocity(w, k);
             if (n > 4) l += sprintf(log + l, "  step %2d in the plate's frame %.3f %.3f  bullet v %.1f %.1f  plate v %.2f %.2f spin %.2f\n", n, r.x, r.y, v.x, v.y, u.x, u.y, m2Body_GetAngularVelocity(w, k));
