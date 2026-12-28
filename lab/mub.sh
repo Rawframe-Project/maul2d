@@ -6,5 +6,5 @@ chain from both sides@crossing.c@return g->type != m2_chainSegmentShape ||@retur
 filters not asked@crossing.c@m2SidesMayPair(\u0026mine, \u0026theirs) \u0026\u0026 @
 filter joint not asked@crossing.c@ \u0026\u0026 !m2JointsForbidPair(world, bullet, other)@
 sensors stop@crossing.c@        world->shapes.shapeSensor[shape] != 0 || world->shapes.shapeSensor[bulletShape] != 0)@        false)
-turn of the target left out@crossing.c@m2AbsF(m->targetWay.turn) * m2CoreReach(ga, m->targetWay.localCenter) +@0.0f +
-turn of the bullet left out@crossing.c@m2AbsF(m->bulletWay.turn) * m2CoreReach(gb, m->bulletWay.localCenter);@0.0f;'
+turn of the target left out@crossing.c@m2AbsF(m->targetWay.turn) * m2CoreReach(\u0026a, m->targetWay.localCenter) +@0.0f +
+turn of the bullet left out@crossing.c@m2AbsF(m->bulletWay.turn) * m2CoreReach(\u0026b, m->bulletWay.localCenter);@0.0f;'

@@ -1,7 +1,7 @@
 TT="bullets"
 MUTS='all fly free@crossing.c@    memset(flies, 1, (size_t)world->bodies.maxBodyIndex);@    memset(flies, 1, (size_t)world->bodies.maxBodyIndex); return;
 none flies free@crossing.c@    memset(flies, 1,@    memset(flies, 0,
-sensor contacts count@crossing.c@ \u0026\u0026 world->shapes.shapeSensor[a] == 0 \u0026\u0026\n            world->shapes.shapeSensor[b] == 0@
+sensor contacts count@crossing.c@        if (world->shapes.shapeSensor[a] == 0 \u0026\u0026 world->shapes.shapeSensor[b] == 0)@        if (true)
 joints not asked@crossing.c@!m2JointsHold(world, i)@true
 filter joint holds@joint_edges.c@if (world->joints.jointType[e >> 1] != (uint8_t)m2_filterJoint)@if (true)
 locks not asked@crossing.c@LocksLetGo(world, \u0026c) \u0026\u0026 @
