@@ -229,7 +229,8 @@ M2_NODISCARD static bool PassesChain(const m2ShapeGeometry* g, m2Transform befor
            (m2ChainSide(g, before, from) >= 0.0f && m2ChainSide(g, after, to) < -M2_TOI_TARGET);
 }
 
-// Whether a body that a bullet comes near could stop it with a shape: the two could pair, and no joint keeps the bodies apart.
+// Whether a body that a bullet comes near could stop it with a shape: the two
+// could pair, and no joint keeps the bodies apart.
 M2_NODISCARD static bool MayStop(const m2World* world, int32_t bullet, int32_t bulletShape,
                                  int32_t shape)
 {
