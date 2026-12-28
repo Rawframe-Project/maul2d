@@ -15,11 +15,28 @@
 #include <math.h>
 #include <string.h>
 
-void m2MarkFreeBodies(m2World* world)
+// Lists the moving bullets that no joint holds, whatever touches them.
+static int32_t ListBullets(m2World* world, int32_t movingCount)
+{
+    int32_t count = 0;
+    for (int32_t place = 0; place < movingCount; ++place)
+    {
+        int32_t i = world->solver.movingBodies[place];
+        if (world->bodies.bullets[i] != 0 &&
+            world->bodies.types[i] == (uint8_t)m2_dynamicBody && !m2JointsHold(world, i))
+        {
+            world->solver.meetings[count] = (m2BulletMeeting){i, -1, 1.0f};
+            count += 1;
+        }
+    }
+    return count;
+}
+
+// Marks in solver.flies the bodies without a contact.
+static void MarkFreeBodies(m2World* world)
 {
     uint8_t* flies = world->solver.flies;
     memset(flies, 1, (size_t)world->bodies.maxBodyIndex);
-    memset(world->solver.heldBack, 0, (size_t)world->bodies.maxBodyIndex * sizeof(m2Vec2));
     for (int32_t pair = 0; pair < world->contacts.pairCount; ++pair)
     {
         uint64_t key = world->contacts.pairKeys[pair];
@@ -38,12 +55,26 @@ void m2MarkFreeBodies(m2World* world)
     }
 }
 
-// Whether a body is a bullet that flies free, and so may go along with others.
-M2_NODISCARD static bool MeetsMovers(const m2World* world, int32_t body)
+int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
 {
-    return world->bodies.bullets[body] != 0 &&
-           world->bodies.types[body] == (uint8_t)m2_dynamicBody && world->solver.flies[body] != 0 &&
-           !m2JointsHold(world, body);
+    int32_t bulletCount = ListBullets(world, movingCount);
+    if (bulletCount == 0)
+    {
+        return 0;
+    }
+    MarkFreeBodies(world);
+    int32_t count = 0;
+    for (int32_t k = 0; k < bulletCount; ++k)
+    {
+        m2BulletMeeting meeting = world->solver.meetings[k];
+        if (world->solver.flies[meeting.bullet] != 0)
+        {
+            world->solver.heldBack[meeting.bullet] = (m2Vec2){0.0f, 0.0f};
+            world->solver.meetings[count] = meeting;
+            count += 1;
+        }
+    }
+    return count;
 }
 
 // The least part of a bullet's mass that a dynamic body has when the bullet
@@ -216,7 +247,7 @@ M2_NODISCARD static bool InArea(const Area* area, m2Aabb box)
 
 // The area of the bullets, or of those that met something, each of their boxes
 // grown by a length.
-static Area BulletArea(m2World* world, int32_t movingCount, bool onlyMet, double by)
+static Area BulletArea(m2World* world, int32_t bulletCount, bool onlyMet, double by)
 {
     double inf = (double)INFINITY;
     Area area;
@@ -224,13 +255,13 @@ static Area BulletArea(m2World* world, int32_t movingCount, bool onlyMet, double
     area.box = (m2Aabb){{inf, inf}, {-inf, -inf}};
     for (int32_t pass = 0; pass < 2; ++pass)
     {
-        for (int32_t place = 0; place < movingCount; ++place)
+        for (int32_t k = 0; k < bulletCount; ++k)
         {
-            int32_t i = world->solver.movingBodies[place];
-            if (!MeetsMovers(world, i) || (onlyMet && world->solver.impacts[i].shape < 0))
+            if (onlyMet && world->solver.meetings[k].shape < 0)
             {
                 continue;
             }
+            int32_t i = world->solver.meetings[k].bullet;
             m2BodySweep way = BulletWay(world, i);
             m2Aabb box = Grown(WayBox(&way, m2BodySize(world, i).reach), by);
             if (pass == 0)
@@ -292,9 +323,9 @@ static m2Crossers ListCrossers(m2World* world, int32_t movingCount, const Area* 
     return crossers;
 }
 
-m2Crossers m2FindCrossers(m2World* world, int32_t movingCount)
+m2Crossers m2FindCrossers(m2World* world, int32_t movingCount, int32_t bulletCount)
 {
-    Area area = BulletArea(world, movingCount, false, 0.0);
+    Area area = BulletArea(world, bulletCount, false, 0.0);
     return ListCrossers(world, movingCount, &area);
 }
 
@@ -413,19 +444,11 @@ static int32_t FirstCrosser(const m2World* world, int32_t count, double x)
     return first;
 }
 
-static m2BulletImpact NoImpact(void)
+static m2BulletMeeting FirstMeeting(const m2World* world, int32_t bullet, m2Aabb box,
+                                    m2Crossers crossers)
 {
-    m2BulletImpact none;
-    memset(&none, 0, sizeof(none));
-    none.t = 1.0f;
-    none.shape = -1;
-    return none;
-}
-
-static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb box,
-                                   m2Crossers crossers)
-{
-    m2BulletImpact hit = NoImpact();
+    m2BulletMeeting none = {bullet, -1, 1.0f};
+    m2BulletMeeting hit = none;
     Meeting m;
     m.bullet = bullet;
     m.bulletWay = BulletWay(world, bullet);
@@ -458,20 +481,17 @@ static m2BulletImpact FirstMeeting(const m2World* world, int32_t bullet, m2Aabb 
     // What it comes to first decides: behind a body that it does not meet
     // here, it meets nothing.
     bool met = hit.shape >= 0 && TakesAlong(world, world->shapes.shapeBody[hit.shape], bullet);
-    return met ? hit : NoImpact();
+    return met ? hit : none;
 }
 
 void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers crossers)
 {
-    for (int32_t place = begin; place < end; ++place)
+    for (int32_t k = begin; k < end; ++k)
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (MeetsMovers(world, i))
-        {
-            m2BodySweep way = BulletWay(world, i);
-            world->solver.impacts[i] =
-                FirstMeeting(world, i, WayBox(&way, m2BodySize(world, i).reach), crossers);
-        }
+        int32_t i = world->solver.meetings[k].bullet;
+        m2BodySweep way = BulletWay(world, i);
+        world->solver.meetings[k] =
+            FirstMeeting(world, i, WayBox(&way, m2BodySize(world, i).reach), crossers);
     }
 }
 
@@ -494,8 +514,9 @@ M2_NODISCARD static bool IsWheel(const m2ShapeGeometry* g, m2Vec2 center)
            g->circle.center.y == center.y;
 }
 
-static Carry StartCarry(const m2World* world, int32_t bullet, m2BulletImpact hit)
+static Carry StartCarry(const m2World* world, m2BulletMeeting hit)
 {
+    int32_t bullet = hit.bullet;
     Carry c;
     c.m.bullet = bullet;
     c.m.target = world->shapes.shapeBody[hit.shape];
@@ -731,19 +752,20 @@ M2_NODISCARD static bool ComesClear(m2World* world, const Carry* c)
 
 // How far any bullet that met something can be taken from there at most;
 // negative when none did.
-static double LongestCarry(m2World* world, int32_t movingCount)
+static double LongestCarry(m2World* world, int32_t bulletCount)
 {
     double longest = -1.0;
-    for (int32_t place = 0; place < movingCount; ++place)
+    for (int32_t k = 0; k < bulletCount; ++k)
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (!MeetsMovers(world, i) || world->solver.impacts[i].shape < 0)
+        m2BulletMeeting meeting = world->solver.meetings[k];
+        if (meeting.shape < 0)
         {
             continue;
         }
-        int32_t target = world->shapes.shapeBody[world->solver.impacts[i].shape];
+        int32_t target = world->shapes.shapeBody[meeting.shape];
         m2BodySweep way = m2StepSweep(world, target);
-        float arm = m2BodySize(world, target).reach + 2.0f * m2BodySize(world, i).reach;
+        float arm =
+            m2BodySize(world, target).reach + 2.0f * m2BodySize(world, meeting.bullet).reach;
         double most = Higher(way.moveX, -way.moveX) + Higher(way.moveY, -way.moveY) +
                       (double)(m2AbsF(way.turn) * arm);
         longest = Higher(longest, most);
@@ -751,28 +773,28 @@ static double LongestCarry(m2World* world, int32_t movingCount)
     return longest;
 }
 
-void m2SettleImpacts(m2World* world, int32_t movingCount)
+void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount)
 {
-    double longest = LongestCarry(world, movingCount);
+    double longest = LongestCarry(world, bulletCount);
     if (longest < 0.0)
     {
         return;
     }
-    Area area = BulletArea(world, movingCount, true, longest);
+    Area area = BulletArea(world, bulletCount, true, longest);
     m2Crossers movers = ListCrossers(world, movingCount, &area);
-    for (int32_t place = 0; place < movingCount; ++place)
+    for (int32_t k = 0; k < bulletCount; ++k)
     {
-        int32_t i = world->solver.movingBodies[place];
-        if (!MeetsMovers(world, i) || world->solver.impacts[i].shape < 0)
+        m2BulletMeeting meeting = world->solver.meetings[k];
+        if (meeting.shape < 0)
         {
             continue;
         }
-        Carry c = StartCarry(world, i, world->solver.impacts[i]);
-        // With something in the way there is no meeting, and the bullet stays
+        Carry c = StartCarry(world, meeting);
+        // With something in the way they do not meet, and the bullet stays
         // where the substeps left it.
         if (LocksLetGo(world, &c) && ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
-            world->bodies.transforms[i] = CarriedPose(&c, 1.0f);
+            world->bodies.transforms[meeting.bullet] = CarriedPose(&c, 1.0f);
         }
     }
 }

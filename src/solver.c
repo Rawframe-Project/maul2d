@@ -164,6 +164,7 @@ typedef struct StepWork
     bool firstSubstep;
     int32_t movingCount; // bodies the integrator moves
     bool crossing;       // whether a bullet and another body are among them
+    int32_t freeBullets; // of those, the ones that crossing.c looks at
     m2Crossers crossers;
     m2ContactStage op; // what the color stages run
 } StepWork;
@@ -398,7 +399,7 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_FAST:
         m2SweepFastBodies(w->world, begin, end);
-        if (!w->crossing)
+        if (w->freeBullets == 0)
         {
             // Every body of the range is where the step leaves it.
             m2MarkLeavers(w->world, begin, end);
@@ -463,10 +464,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
                 JOINT_BLOCK);
     m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
                 LANE_BLOCK);
-    if (w.crossing)
-    {
-        m2MarkFreeBodies(world);
-    }
+    w.freeBullets = w.crossing ? m2ListFreeBullets(world, w.movingCount) : 0;
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
         Substep(&w, sub);
@@ -481,13 +479,13 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     // Then the fast bodies sweep from where the step began.
     m2StagesRun(&w.runner, STAGE_FAST, world->bodies.maxBodyIndex, BULLET_BLOCK);
     // And then the bullets meet the bodies that moved.
-    if (w.crossing)
+    if (w.freeBullets > 0)
     {
-        w.crossers = m2FindCrossers(world, w.movingCount);
+        w.crossers = m2FindCrossers(world, w.movingCount, w.freeBullets);
         if (w.crossers.count > 0)
         {
-            m2StagesRun(&w.runner, STAGE_MEET, w.movingCount, BULLET_BLOCK);
-            m2SettleImpacts(world, w.movingCount);
+            m2StagesRun(&w.runner, STAGE_MEET, w.freeBullets, BULLET_BLOCK);
+            m2SettleMeetings(world, w.movingCount, w.freeBullets);
         }
         m2StagesRun(&w.runner, STAGE_LEAVERS, world->bodies.maxBodyIndex, BODY_BLOCK);
     }

@@ -25,8 +25,10 @@
 
 #include "world_internal.h"
 
-// Marks in solver.flies the bodies without a contact, as the step begins.
-void m2MarkFreeBodies(m2World* world);
+// Lists in solver.meetings the bullets that fly free as the step begins, of the
+// bodies at the first movingCount places of solver.movingBodies, and says how
+// many.
+int32_t m2ListFreeBullets(m2World* world, int32_t movingCount);
 
 // The moving shapes near the bullets' ways, in solver.crossers by the left
 // edge of the box around each one's way, which is in broadphase.reachBoxes
@@ -37,13 +39,13 @@ typedef struct m2Crossers
     double widest; // of those boxes
 } m2Crossers;
 
-// Lists the moving shapes near the bullets' ways, for the bodies at the first
-// movingCount places of solver.movingBodies.
-m2Crossers m2FindCrossers(m2World* world, int32_t movingCount);
-// Finds the first impact of each bullet at places [begin, end) into
-// solver.impacts. Ranges may run at once.
+// Lists the moving shapes near the ways of the listed bullets.
+m2Crossers m2FindCrossers(m2World* world, int32_t movingCount, int32_t bulletCount);
+// Finds what each bullet at places [begin, end) of the list meets. Ranges may
+// run at once.
 void m2MeetCrossers(m2World* world, int32_t begin, int32_t end, m2Crossers crossers);
-// Settles the impacts, on the calling thread.
-void m2SettleImpacts(m2World* world, int32_t movingCount);
+// Puts the bullets that met something where they end the step, on the calling
+// thread.
+void m2SettleMeetings(m2World* world, int32_t movingCount, int32_t bulletCount);
 
 #endif // MAUL2D_SRC_CROSSING_H
