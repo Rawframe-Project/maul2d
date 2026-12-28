@@ -1420,13 +1420,14 @@ static int32_t ContactWith(const m2World* world, int32_t points)
 // The contact between two bodies' shapes, or -1.
 static int32_t ContactBetween(const m2World* world, m2BodyId a, m2BodyId b)
 {
+    int32_t bodyA = (int32_t)a.index1 - 1;
+    int32_t bodyB = (int32_t)b.index1 - 1;
     for (int32_t i = 0; i < world->contacts.pairCount; ++i)
     {
         uint64_t key = world->contacts.pairKeys[i];
         int32_t one = world->shapes.shapeBody[key >> 32];
         int32_t two = world->shapes.shapeBody[key & 0xFFFFFFFFu];
-        if ((one == a.index1 - 1 && two == b.index1 - 1) ||
-            (one == b.index1 - 1 && two == a.index1 - 1))
+        if ((one == bodyA && two == bodyB) || (one == bodyB && two == bodyA))
         {
             return i;
         }
