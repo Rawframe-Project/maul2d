@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   gate:
-    uses: Rawframe-Project/.github/.github/workflows/pr-gate.yml@735b4dad1865e974d3ed3807ae1c50d9e284f895 # v0.0.77
+    uses: Rawframe-Project/.github/.github/workflows/pr-gate.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
     permissions:
       pull-requests: write
       issues: read
