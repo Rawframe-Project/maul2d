@@ -112,3 +112,28 @@ void m2RestartJoints(m2World* world, int32_t body)
                         (e & 1) != 0 ? world->joints.jointBodyA[j] : world->joints.jointBodyB[j]);
     }
 }
+
+M2_NODISCARD static bool IsDynamic(const m2World* world, int32_t body)
+{
+    return world->bodies.types[body] == (uint8_t)m2_dynamicBody;
+}
+
+// Whether the solver may ever move an end of the joint. A mouse joint moves body
+// B alone.
+M2_NODISCARD static bool MovesABody(const m2World* world, int32_t j)
+{
+    return IsDynamic(world, world->joints.jointBodyB[j]) ||
+           (world->joints.jointType[j] != (uint8_t)m2_mouseJoint &&
+            IsDynamic(world, world->joints.jointBodyA[j]));
+}
+
+void m2RestIdleJoints(m2World* world, int32_t body)
+{
+    for (int32_t e = world->joints.bodyJointHead[body]; e != -1; e = world->joints.jointEdgeNext[e])
+    {
+        if (!MovesABody(world, e >> 1))
+        {
+            DropImpulses(&world->joints, e >> 1);
+        }
+    }
+}

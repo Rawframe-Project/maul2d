@@ -611,6 +611,7 @@ static M2_NOINLINE void BodySetTypeWorker(m2World* world, m2BodyId bodyId, m2Bod
         world->bodies.linearVelocities[index] = (m2Vec2){0.0f, 0.0f};
         world->bodies.angularVelocities[index] = 0.0f;
     }
+    m2RestIdleJoints(world, index);
     // Fresh sleep state under the new identity.
     world->bodies.asleep[index] = 0;
     world->bodies.sleepTimes[index] = 0.0f;
