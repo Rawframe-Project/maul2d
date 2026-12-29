@@ -277,8 +277,64 @@ M2_NODISCARD static bool ContactInto(const m2World* world, const BulletMove* m, 
     return true;
 }
 
+// Whether a contact holds one of the bullet's shapes on its side of a shape that
+// the move does not lead into. The bullet then goes on, wherever that shape stands
+// by now: a thin body that struck it has moved on first, past the bullet, and a
+// sweep would stop the bullet at its back.
+M2_NODISCARD static bool HeldInFront(const m2World* world, const BulletMove* m, int32_t shape)
+{
+    for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
+         bs = world->shapes.shapeNext[bs])
+    {
+        float into = 0.0f;
+        if (ContactInto(world, m, bs, shape, &into) && into <= M2_TOI_TARGET)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the bullet comes to a shape on its way as the shape's body sees it. That
+// body has made its own move of the substep already: against where it is now, a
+// bullet that flies along just ahead of it would seem to run into its back.
+M2_NODISCARD static bool ComesTo(const m2World* world, const BulletMove* m, int32_t shape)
+{
+    int32_t other = world->shapes.shapeBody[shape];
+    if (m2BodyStands(world, other))
+    {
+        return true;
+    }
+    const m2BodyState* moved = &world->solver.bodyStates[other];
+    float h = 1.0f / world->lastInvH;
+    m2Transform xf = world->bodies.transforms[other];
+    m2Vec2 lc = m2RotateVec2(xf.q, world->bodies.localCenters[other]);
+    m2Pos2 center = {xf.p.x + (double)lc.x, xf.p.y + (double)lc.y};
+    // Where the bullet's start would be now, had it gone along with the body.
+    m2Vec2 from = {(float)(m->p0.x - center.x) + h * moved->v.x,
+                   (float)(m->p0.y - center.y) + h * moved->v.y};
+    from = m2RotateVec2(m2RotOfAngle(h * moved->w), from);
+    BulletMove seen = *m;
+    seen.p0 = (m2Pos2){center.x + (double)from.x, center.y + (double)from.y};
+    seen.mx = m->p0.x + m->mx - seen.p0.x;
+    seen.my = m->p0.y + m->my - seen.p0.y;
+    seen.moveLen = sqrtf((float)(seen.mx * seen.mx + seen.my * seen.my));
+    for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
+         bs = world->shapes.shapeNext[bs])
+    {
+        if (world->shapes.shapeSensor[bs] == 0 && FiltersPass(world, bs, shape) &&
+            ShapeImpact(world, &seen, bs, shape, ShapeGap(world, &seen, bs, shape, 0.0f), 1.0f) <
+                1.0f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The bullet's impact on one shape. Where its bounding circle does not
-// touch the shape at the start, the circle sweeps. Where it does, each of
+// touch the shape at the start, the circle sweeps, unless a contact holds the
+// bullet in front of the shape. Where it does touch, each of
 // the bullet's shapes that may hit the shape decides for itself:
 // - one with a contact against it slides along it, held on its side by
 //   the contact, unless the move goes deeper into it than the target;
@@ -288,9 +344,13 @@ M2_NODISCARD static bool ContactInto(const m2World* world, const BulletMove* m, 
 // A shape that cannot move stops the whole bullet where it is.
 static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, float minT)
 {
+    if (!ComesTo(world, m, shape))
+    {
+        return minT;
+    }
     if (DistanceToShape(world, shape, m->p0, m->radius) >= M2_TOI_TARGET)
     {
-        return EarliestImpact(world, m, shape, minT);
+        return HeldInFront(world, m, shape) ? minT : EarliestImpact(world, m, shape, minT);
     }
     for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
          bs = world->shapes.shapeNext[bs])

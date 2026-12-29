@@ -1104,6 +1104,66 @@ static void TestComingPlateStopsTheWay(void)
     }
 }
 
+// A bullet that a plate struck stays in front of it, though the plate goes further in
+// a substep than it is thick.
+static void TestStruckBulletStaysInFront(void)
+{
+    static const float halves[] = {0.01f, 0.02f, 0.1f};
+    static const float speeds[] = {40.0f, 80.0f};
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        float half = halves[i % 3];
+        float speed = speeds[(i / 3) % 2];
+        float own = i % 12 < 6 ? 0.0f : 200.0f; // toward the plate
+        for (int32_t shot = 0; shot < 10; ++shot)
+        {
+            double time = (2.0 + 0.1 * shot) / 60.0;
+            m2World* world = Weightless();
+            Mover comes = {m2_kinematicBody,
+                           {-(double)half - (double)speed * time, 0.0},
+                           {speed, 0.0f},
+                           0.0f,
+                           false};
+            m2BodyId plate = AddBox(world, comes, half, 0.5f);
+            Mover ball = {
+                m2_dynamicBody, {0.05 + (double)own * time, 0.0}, {-own, 0.0f}, 0.0f, true};
+            m2BodyId bullet =
+                i < 12 ? AddBall(world, ball, 0.05f) : AddBox(world, ball, 0.05f, 0.05f);
+            for (int32_t k = 0; k < 12; ++k)
+            {
+                Step(world, s_step, 4);
+            }
+            m2Vec2 at = m2Body_GetLocalPoint(world, plate, m2Body_GetPosition(world, bullet));
+            CHECK(at.x > half + 0.03f && at.x < half + 0.5f, "the plate pushes it along");
+            m2DestroyWorld(world);
+        }
+    }
+}
+
+// A shot that a fast car fires ahead flies off, though the car goes further in a
+// substep than the shot is ahead of it; one that is slower than the car is hit.
+static void TestShotFromAFastCar(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2World* world = Weightless();
+        Mover car = {m2_dynamicBody, {0.0, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+        AddBox(world, car, 0.1f, 0.5f);
+        Mover shot = {m2_dynamicBody, {0.2, 0.0}, {i == 0 ? 70.0f : 50.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        for (int32_t k = 0; k < 4; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        double flown = m2Body_GetPosition(world, bullet).x - 0.2;
+        float speed = m2Body_GetLinearVelocity(world, bullet).x;
+        CHECK(i == 0 ? fabs(flown - 70.0 * 4.0 / 60.0) < 1.0e-3 && speed == 70.0f
+                     : speed > 55.0f && flown > 3.4,
+              "only the slower one meets the car");
+        m2DestroyWorld(world);
+    }
+}
+
 // A block comes from far off the way of the bullet, and of the plate that takes it
 // along, and ends the step where the plate would put the bullet.
 static void TestBlockFromFarStopsTheWay(void)
@@ -1165,6 +1225,32 @@ static void TestRestingBulletIsInTheWay(void)
         CHECK(way == FLIES ? x > 1.1 : x < 0.8, "a bullet that rests is in the way");
         m2DestroyWorld(world);
     }
+}
+
+// One that the same plate already takes along is not in the way of the next, though
+// it slides toward its place.
+static void TestNextShotMeetsThePlateToo(void)
+{
+    m2World* world = Weightless();
+    Mover plate = {m2_kinematicBody, {-0.02, 0.0}, {90.0f, 0.0f}, 0.0f, false};
+    AddBox(world, plate, 0.02f, 0.5f);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.enableBullet = true;
+    bd.position = (m2Pos2){0.05, 0.19};
+    bd.linearVelocity = (m2Vec2){90.0f, -3.0f};
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Circle circle = {{0.0f, 0.0f}, 0.05f};
+    m2BodyId rides = NewBody(world, &bd);
+    NewCircleShape(world, rides, &sd, &circle);
+    Mover rest = {m2_dynamicBody, {2.3, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+    m2BodyId bullet = AddBall(world, rest, 0.05f);
+    Step(world, s_step, 4);
+    Step(world, s_step, 4);
+    CHECK(m2Body_GetPosition(world, rides).y < 0.1, "the first slides on");
+    CHECK(m2Body_GetPosition(world, bullet).x > 2.9, "the plate takes the second along");
+    m2DestroyWorld(world);
 }
 
 // A block that a wall stops, and then a bullet meets, wherever the three stand
@@ -1538,8 +1624,11 @@ int main(void)
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
+    TestStruckBulletStaysInFront();
+    TestShotFromAFastCar();
     TestBlockFromFarStopsTheWay();
     TestRestingBulletIsInTheWay();
+    TestNextShotMeetsThePlateToo();
     TestStoppedBodyMeetsAlikeInAnySlot();
     TestStandingPlateIsAWall();
     TestPlateFromAnySide();
