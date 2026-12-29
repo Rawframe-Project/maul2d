@@ -365,6 +365,24 @@ typedef struct m2BodyState
 
 _Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four floats");
 
+// A bullet that flies free, and what it meets in the step: which shape, -1 for
+// none, and at which part of the step.
+typedef struct m2BulletHit
+{
+    int32_t bullet;
+    int32_t shape;
+    float t;
+} m2BulletHit;
+
+// A shape near a bullet's way that left its broadphase box in the step, and the
+// box around its own way.
+typedef struct m2Crosser
+{
+    m2Aabb box;
+    int32_t shape;
+    int32_t pad;
+} m2Crosser;
+
 // Solver scratch: step-transient, zeroed at prepare, plus the last
 // step's coloring diagnostics.
 typedef struct m2SolverScratch
@@ -383,6 +401,9 @@ typedef struct m2SolverScratch
     uint8_t* islandDisturbed; // island flags scratch (step-transient)
     uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
     m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
+    m2Vec2* heldBack;         // per bullet: the way that its sweeps cut off (step-transient)
+    m2BulletHit* meetings;    // the bullets that fly free (step-transient)
+    m2Crosser* crossers;      // up to one a shape, by their left edge (step-transient)
     uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)
     uint32_t* colorMasks;     // per body and the padding: colors used (step-transient)
     int32_t* colorOrder;      // constraints sorted by color (step-transient)
@@ -546,6 +567,14 @@ typedef struct m2StatePrefix
 
 // The prefix this release writes for a format.
 m2StatePrefix m2MakeStatePrefix(uint32_t magic, uint32_t formatVersion, int32_t headerBytes);
+
+// Whether a body sweeps as a bullet, and lets other bullets pass: a dynamic one with
+// the flag. A static or kinematic body may have the flag too, from a copied def, and
+// is a wall all the same.
+M2_NODISCARD static inline bool m2IsBullet(const m2World* world, int32_t body)
+{
+    return world->bodies.bullets[body] != 0 && world->bodies.types[body] == (uint8_t)m2_dynamicBody;
+}
 
 // Every write to what a contact is prepared from goes by here: a body's
 // mass, inertia, center of mass, type and dominance, and the materials of its

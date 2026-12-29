@@ -217,7 +217,44 @@ extern "C"
     /// behind it, so a bullet slides over a chain's seams. A dynamic body
     /// that is not a bullet sweeps too, once a step, against static shapes
     /// only, when the step moves it more than a quarter of its thinnest
-    /// width, and by the same rules. A stale id counts one misuse. Journaled.
+    /// width, and by the same rules. A static or kinematic body with the flag
+    /// is a wall like any other. A stale id counts one misuse. Journaled.
+    ///
+    /// Only a shape that the bullet comes to, as that shape moves itself,
+    /// stops it. So a bullet that a thin fast plate struck stays in front of
+    /// the plate, and a shot fired ahead from a fast car flies off. A plate
+    /// about as light as the bullet can spin round under the blow and leave
+    /// it on the other side.
+    ///
+    /// A bullet that flies free is also not passed by a body that crosses
+    /// its way and is no lighter than it, however fast that body is, however
+    /// slow the bullet, and whatever the body touches or hangs on: a car on
+    /// a road, a train with crates on it, a door, a link of a chain, a ball
+    /// that rolls. The bullet then ends the step at that body, and the
+    /// contact of the next step changes the velocities. To fly free is to
+    /// have no contact as the step begins, with a shape or a particle, and
+    /// no joint but a filter joint. A contact begins about 2 cm before two
+    /// shapes touch. A higher dominance counts as heavier.
+    ///
+    /// Without that, a bullet meets a body that moves only where it is after
+    /// each substep, and a fast one can pass it. So it is
+    /// - for a bullet that rests on something, hangs on a joint, sleeps, or
+    ///   is locked against an axis that the body moves along,
+    /// - for a lighter body, which can be made a bullet itself,
+    /// - when something else is in the way of the two within the step,
+    /// - for a body that a wall stops in the step, and for a second body in
+    ///   the same step,
+    /// - for a few shots at a body, other than a ball, that turns by more
+    ///   than some 10 degrees in a step, and for more of them above 20,
+    /// - for a few shots that go in between two bodies jointed together, such
+    ///   as the head and the chest of a ragdoll, while the two turn fast.
+    /// Shorter steps help. Two bullets in flight never stop each other, and
+    /// a heavy body that hits a bullet can press it through a thin plate
+    /// that comes toward them.
+    ///
+    /// Each bullet that flies costs the step about as much as two or three
+    /// other bodies do. For hundreds of shots at once, rays or casts are
+    /// cheaper.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

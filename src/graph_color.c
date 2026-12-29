@@ -26,7 +26,7 @@ void m2ClearColors(m2World* world)
 }
 
 // The lowest color no bit of used marks: M2_GRAPH_COLORS when all are
-// taken, since no bit above them is ever set.
+// taken, since the bit above them is never set.
 static int32_t LowestFree(uint32_t used)
 {
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -39,7 +39,7 @@ static int32_t LowestFree(uint32_t used)
 }
 
 // The lowest color neither dynamic body uses yet, M2_GRAPH_COLORS for the
-// overflow; the color is then marked on both.
+// overflow; the color, or that there was none, is then marked on both.
 static int32_t TakeColor(m2World* world, int32_t bodyA, int32_t bodyB)
 {
     uint32_t* masks = world->solver.colorMasks;
@@ -47,16 +47,14 @@ static int32_t TakeColor(m2World* world, int32_t bodyA, int32_t bodyB)
     bool dynB = world->bodies.types[bodyB] == (uint8_t)m2_dynamicBody;
     uint32_t used = (dynA ? masks[bodyA] : 0u) | (dynB ? masks[bodyB] : 0u);
     int32_t color = LowestFree(used);
-    if (color < M2_GRAPH_COLORS)
+    uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : M2_TOUCHED_MARK;
+    if (dynA)
     {
-        if (dynA)
-        {
-            masks[bodyA] |= 1u << color;
-        }
-        if (dynB)
-        {
-            masks[bodyB] |= 1u << color;
-        }
+        masks[bodyA] |= mark;
+    }
+    if (dynB)
+    {
+        masks[bodyB] |= mark;
     }
     return color;
 }
@@ -166,7 +164,7 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
             heldMask = masks[a];
         }
         int32_t color = LowestFree(heldMask | masks[b]);
-        uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : 0u;
+        uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : M2_TOUCHED_MARK;
         heldMask |= a != (uint32_t)dummy ? mark : 0u;
         masks[b] |= mark;
         uint32_t two = (uint32_t)(edge >> (2 * M2_EDGE_BODY_BITS + 1));
@@ -177,6 +175,7 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
             (uint64_t)(uint32_t)pairs[i] | (uint64_t)(uint32_t)color << 32 | (uint64_t)two << 40;
         count += 1;
     }
+    masks[held] = heldMask;
     int32_t cursors[2][M2_GRAPH_COLORS + 1];
     colorStart[0] = 0;
     for (int32_t c = 0; c <= M2_GRAPH_COLORS; ++c)

@@ -81,6 +81,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/contact_kernel.c
     src/contact_prepare.c
     src/core.c
+    src/crossing.c
     src/decompose.c
     src/destruction.c
     src/distance.c
@@ -139,6 +140,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/state_checks.c
     src/solver.c
     src/sort.c
+    src/sweep.c
     src/world.c
     src/world_validate.c
     src/world_hash.c
