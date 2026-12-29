@@ -20,6 +20,7 @@
 
 #include "ccd.h"
 #include "contact_solver.h"
+#include "crossing.h"
 #include "graph_color.h"
 #include "integrate.h"
 #include "joint.h"
@@ -162,6 +163,7 @@ enum
     STAGE_FINISH,
     STAGE_CONTINUOUS,
     STAGE_FAST,
+    STAGE_MEET,
     STAGE_COLOR,
 };
 
@@ -186,7 +188,9 @@ typedef struct StepWork
     float invH;
     bool firstSubstep;
     int32_t movingCount; // bodies the integrator moves
-    m2ContactStage op;   // what the color stages run
+    int32_t freeBullets; // the bullets that crossing.c looks at
+    m2Crossers crossers;
+    m2ContactStage op; // what the color stages run
 } StepWork;
 
 static int32_t Groups(int32_t count)
@@ -409,8 +413,9 @@ M2_NODISCARD static bool NextRun(const int32_t* moving, int32_t* place, int32_t 
 
 // Runs the sweeps of the bullets, or of the other fast bodies, for the moving
 // bodies [begin, end).
-static void Sweep(m2World* world, int32_t stage, int32_t begin, int32_t end)
+static void Sweep(StepWork* w, int32_t stage, int32_t begin, int32_t end)
 {
+    m2World* world = w->world;
     int32_t first = 0;
     int32_t last = 0;
     while (NextRun(world->solver.movingBodies, &begin, end, &first, &last))
@@ -421,8 +426,13 @@ static void Sweep(m2World* world, int32_t stage, int32_t begin, int32_t end)
             continue;
         }
         m2SweepFastBodies(world, first, last);
-        // Every body of the range is where the step leaves it.
+        // Every body of the range is where the step leaves it, but for the
+        // bullets that meet something.
         m2MarkLeavers(world, first, last);
+        if (w->freeBullets > 0)
+        {
+            m2MarkTurned(world, first, last);
+        }
     }
 }
 
@@ -457,7 +467,10 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_CONTINUOUS:
     case STAGE_FAST:
-        Sweep(w->world, stage, begin, end);
+        Sweep(w, stage, begin, end);
+        break;
+    case STAGE_MEET:
+        m2MeetCrossers(w->world, begin, end, w->crossers);
         break;
     default:
         RunColor(w, stage - STAGE_COLOR, begin, end);
@@ -512,6 +525,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
                 JOINT_BLOCK);
     m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
                 LANE_BLOCK);
+    w.freeBullets = m2ListFreeBullets(world, w.movingCount);
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
         Substep(&w, sub);
@@ -526,6 +540,13 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     // Then the fast bodies sweep from where the step began.
     memset(world->solver.leftBoxes, 0, (size_t)world->bodies.maxBodyIndex);
     m2StagesRun(&w.runner, STAGE_FAST, w.movingCount, BULLET_BLOCK);
+    // And then the bullets meet the bodies that moved.
+    if (w.freeBullets > 0)
+    {
+        w.crossers = m2FindCrossers(world, w.freeBullets);
+        m2StagesRun(&w.runner, STAGE_MEET, w.freeBullets, BULLET_BLOCK);
+        m2SettleMeetings(world, w.freeBullets);
+    }
     m2StagesEnd(&w.runner);
     world->solver.movingCount = w.movingCount;
     if (BreakJoints(world, invH))
