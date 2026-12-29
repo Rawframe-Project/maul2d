@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [linheld, linstreams, linground, linlift, linswing, linpairs20]
+        what: [linheld, linstreams, linlift, linswing, linturn, linmass, linmore, linland, linslow]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

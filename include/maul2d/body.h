@@ -244,6 +244,9 @@ extern "C"
     /// body that hits a bullet can press it through a thin plate that comes
     /// toward them.
     ///
+    /// Each bullet that flies costs the step about as much as two or three
+    /// other bodies do. For hundreds of shots at once, rays or casts are cheaper.
+    ///
     /// @param world   The world.
     /// @param bodyId  The body.
     /// @param flag    True for a bullet.

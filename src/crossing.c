@@ -47,7 +47,7 @@ static int32_t ListBullets(m2World* world)
         if (world->bodies.alive[i] != 0 && world->bodies.disabled[i] == 0 &&
             world->bodies.types[i] == (uint8_t)m2_dynamicBody && world->bodies.asleep[i] == 0)
         {
-            world->solver.meetings[count] = (m2BulletMeeting){i, -1, 1.0f};
+            world->solver.meetings[count] = (m2BulletHit){i, -1, 1.0f};
             count += 1;
         }
     }
@@ -77,7 +77,7 @@ int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
     int32_t count = 0;
     for (int32_t k = 0; k < bulletCount; ++k)
     {
-        m2BulletMeeting meeting = world->solver.meetings[k];
+        m2BulletHit meeting = world->solver.meetings[k];
         if (!m2IsColored(world, meeting.bullet))
         {
             m2MeasureShapes(world, meeting.bullet); // here, since threads only read it
@@ -599,10 +599,10 @@ M2_NODISCARD static bool SurelySlow(const m2World* world, int32_t bullet, m2Swee
     return a->dq.c > 0.0f && b->dq.c > 0.0f && room > 0.0f && dx * dx + dy * dy < room * room;
 }
 
-static m2BulletMeeting FirstMeeting(const m2World* world, int32_t bullet, m2Crossers crossers)
+static m2BulletHit FirstMeeting(const m2World* world, int32_t bullet, m2Crossers crossers)
 {
-    m2BulletMeeting none = {bullet, -1, 1.0f};
-    m2BulletMeeting hit = none;
+    m2BulletHit none = {bullet, -1, 1.0f};
+    m2BulletHit hit = none;
     m2SweepSize size = m2BodySize(world, bullet);
     Meeting m;
     m.bullet = -1; // until its way is asked for
@@ -669,7 +669,7 @@ M2_NODISCARD static bool IsWheel(const m2ShapeGeometry* g, m2Vec2 center)
            g->circle.center.y == center.y;
 }
 
-static Carry StartCarry(const m2World* world, m2BulletMeeting hit)
+static Carry StartCarry(const m2World* world, m2BulletHit hit)
 {
     int32_t bullet = hit.bullet;
     Carry c;
@@ -911,7 +911,7 @@ static double LongestCarry(const m2World* world, int32_t bulletCount)
     double longest = -1.0;
     for (int32_t k = 0; k < bulletCount; ++k)
     {
-        m2BulletMeeting meeting = world->solver.meetings[k];
+        m2BulletHit meeting = world->solver.meetings[k];
         if (meeting.shape < 0)
         {
             continue;
@@ -938,7 +938,7 @@ void m2SettleMeetings(m2World* world, int32_t bulletCount)
     m2Crossers movers = ListLeavers(world, &area);
     for (int32_t k = 0; k < bulletCount; ++k)
     {
-        m2BulletMeeting meeting = world->solver.meetings[k];
+        m2BulletHit meeting = world->solver.meetings[k];
         if (meeting.shape < 0)
         {
             continue;

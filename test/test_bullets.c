@@ -1174,7 +1174,7 @@ static void TestSensorHoldsNothing(void)
 }
 
 // A body that touches more than the solver has colors for leaves some of its
-// contacts without one. A bullet on it touches it all the same.
+// contacts without one. A bullet a centimeter above it has a contact all the same.
 static void TestCrowdedBodyHoldsItsBullets(void)
 {
     enum
@@ -1190,7 +1190,7 @@ static void TestCrowdedBodyHoldsItsBullets(void)
         AddBox(worlds[k], table, 10.0f, 0.5f);
         for (int32_t i = 0; i < CROWD; ++i)
         {
-            Mover rest = {m2_dynamicBody, {-9.75 + 0.5 * i, 0.05}, {0.0f, 0.0f}, 0.0f, true};
+            Mover rest = {m2_dynamicBody, {-9.75 + 0.5 * i, 0.06}, {0.0f, 0.0f}, 0.0f, true};
             bullets[k][i] = AddBall(worlds[k], rest, 0.05f);
         }
         Mover plate = {

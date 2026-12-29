@@ -361,12 +361,12 @@ _Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four 
 
 // A bullet that flies free, and what it meets in the step: which shape, -1 for
 // none, and at which part of the step.
-typedef struct m2BulletMeeting
+typedef struct m2BulletHit
 {
     int32_t bullet;
     int32_t shape;
     float t;
-} m2BulletMeeting;
+} m2BulletHit;
 
 // A shape near a bullet's way that left its broadphase box in the step, and the
 // box around its own way.
@@ -383,24 +383,24 @@ typedef struct m2SolverScratch
 {
     // Per body slot, and the padding lanes' dummy after them.
     m2BodyState* bodyStates;
-    int32_t* movingBodies;     // the bodies the integrator moves, ascending (step-transient)
-    m2BodyKick* bodyKicks;     // per moving body, by its place in movingBodies (step-transient)
-    void* constraintScratch;   // a contact constraint per pair, then a joint one per joint
-    void* contactBlocks;       // wide SoA blocks, then what each was made from
-    int32_t preparedBlocks;    // how many of them the last step left (0: none to reuse)
-    float preparedStep;        // the substep they were made for
-    void* jointBlocks;         // wide SoA blocks of plain joints (step-transient)
-    int32_t* islandParent;     // union-find scratch (step-transient)
-    uint8_t* islandDisturbed;  // island flags scratch (step-transient)
-    uint8_t* leftBoxes;        // per body: outside a fat box (step-transient)
-    m2Pos2* ccdPrevPositions;  // bullet substep origins (step-transient)
-    m2Vec2* heldBack;          // per bullet: the way that its sweeps cut off (step-transient)
-    m2BulletMeeting* meetings; // the bullets that fly free (step-transient)
-    m2Crosser* crossers;       // up to one a shape, by their left edge (step-transient)
-    uint8_t* touchingScratch;  // pair-touching carry scratch (step-transient)
-    uint32_t* colorMasks;      // per body and the padding: colors used (step-transient)
-    int32_t* colorOrder;       // constraints sorted by color (step-transient)
-    uint8_t* jointColors;      // per joint slot: its color and marks (step-transient)
+    int32_t* movingBodies;    // the bodies the integrator moves, ascending (step-transient)
+    m2BodyKick* bodyKicks;    // per moving body, by its place in movingBodies (step-transient)
+    void* constraintScratch;  // a contact constraint per pair, then a joint one per joint
+    void* contactBlocks;      // wide SoA blocks, then what each was made from
+    int32_t preparedBlocks;   // how many of them the last step left (0: none to reuse)
+    float preparedStep;       // the substep they were made for
+    void* jointBlocks;        // wide SoA blocks of plain joints (step-transient)
+    int32_t* islandParent;    // union-find scratch (step-transient)
+    uint8_t* islandDisturbed; // island flags scratch (step-transient)
+    uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
+    m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
+    m2Vec2* heldBack;         // per bullet: the way that its sweeps cut off (step-transient)
+    m2BulletHit* meetings;    // the bullets that fly free (step-transient)
+    m2Crosser* crossers;      // up to one a shape, by their left edge (step-transient)
+    uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)
+    uint32_t* colorMasks;     // per body and the padding: colors used (step-transient)
+    int32_t* colorOrder;      // constraints sorted by color (step-transient)
+    uint8_t* jointColors;     // per joint slot: its color and marks (step-transient)
     int32_t lastConstraintCount;
     int32_t lastGraphColors;
     int32_t lastOverflow;
