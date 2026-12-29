@@ -36,7 +36,7 @@ M2_NODISCARD static bool OthersMove(const m2World* world, int32_t movingCount)
     return place < movingCount;
 }
 
-// Lists the moving bullets that no joint holds, whatever touches them.
+// Lists the moving bullets, whatever touches or holds them.
 static int32_t ListBullets(m2World* world)
 {
     int32_t count = 0;
@@ -45,8 +45,7 @@ static int32_t ListBullets(m2World* world)
          i = NextMarked(world->bodies.bullets, i + 1, slots))
     {
         if (world->bodies.alive[i] != 0 && world->bodies.disabled[i] == 0 &&
-            world->bodies.types[i] == (uint8_t)m2_dynamicBody && world->bodies.asleep[i] == 0 &&
-            !m2JointsHold(world, i))
+            world->bodies.types[i] == (uint8_t)m2_dynamicBody && world->bodies.asleep[i] == 0)
         {
             world->solver.meetings[count] = (m2BulletMeeting){i, -1, 1.0f};
             count += 1;
@@ -73,6 +72,8 @@ int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
         return 0;
     }
     MarkParticleBodies(world);
+    // The coloring has seen every contact that the step solves, and every joint; a
+    // filter joint, or one that rests since an end is disabled, holds nothing.
     int32_t count = 0;
     for (int32_t k = 0; k < bulletCount; ++k)
     {
