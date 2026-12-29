@@ -43,6 +43,22 @@ int32_t m2TouchingPair(const m2World* world, int32_t a, int32_t b)
     return first;
 }
 
+bool m2BodiesTouch(const m2World* world, int32_t bodyA, int32_t bodyB)
+{
+    for (int32_t a = world->bodies.bodyShapeHead[bodyA]; a != -1; a = world->shapes.shapeNext[a])
+    {
+        for (int32_t b = world->bodies.bodyShapeHead[bodyB]; b != -1;
+             b = world->shapes.shapeNext[b])
+        {
+            if (m2TouchingPair(world, a, b) >= 0)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 float m2ChainSide(const m2ShapeGeometry* g, m2Transform xf, m2Pos2 wp)
 {
     const m2ChainSegment* link = &g->chainSegment;

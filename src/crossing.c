@@ -819,30 +819,13 @@ static CarryWay WayToGoal(const Carry* c, float goal, float reach)
     return w;
 }
 
-// Whether two bodies have a contact with a point.
-M2_NODISCARD static bool Touching(const m2World* world, int32_t bodyA, int32_t bodyB)
-{
-    for (int32_t a = world->bodies.bodyShapeHead[bodyA]; a != -1; a = world->shapes.shapeNext[a])
-    {
-        for (int32_t b = world->bodies.bodyShapeHead[bodyB]; b != -1;
-             b = world->shapes.shapeNext[b])
-        {
-            if (m2TouchingPair(world, a, b) >= 0)
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 // Whether a shape of an obstacle is in the bullet's way. A bullet that the same body
 // already takes along is not: one shot must not make room for the next to pass.
 M2_NODISCARD static bool Blocks(const m2World* world, const Carry* c, const CarryWay* w,
                                 int32_t shape, const Obstacle* o)
 {
     int32_t other = world->shapes.shapeBody[shape];
-    if (world->bodies.bullets[other] != 0 && Touching(world, other, c->m.target))
+    if (world->bodies.bullets[other] != 0 && m2BodiesTouch(world, other, c->m.target))
     {
         return false;
     }

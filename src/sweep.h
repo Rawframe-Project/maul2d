@@ -123,6 +123,9 @@ m2Apart m2ApartAtPoses(const m2DistanceProxy* a, m2Transform xfA, const m2Distan
                        m2Transform xfB);
 // The place of two shapes' pair whose contact has points this step, or -1.
 int32_t m2TouchingPair(const m2World* world, int32_t a, int32_t b);
+
+// Whether two bodies have a contact with a point.
+M2_NODISCARD bool m2BodiesTouch(const m2World* world, int32_t bodyA, int32_t bodyB);
 // How far a world point lies from the line of a chain segment whose body is
 // at a pose: positive or zero on the solid side, negative on the ghost side.
 float m2ChainSide(const m2ShapeGeometry* g, m2Transform xf, m2Pos2 wp);
