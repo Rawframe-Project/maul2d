@@ -558,7 +558,9 @@ extern "C"
     /// velocities; becoming dynamic recomputes the mass from the shapes. The
     /// body and everything it touches wake, its shapes move to the tree of
     /// the new type, and pairs that no longer apply end with end events. A
-    /// stale id or an unknown type counts one misuse. Journaled.
+    /// joint left without a dynamic body to move carries no force and does
+    /// not break; a mouse joint moves its body B alone. A stale id or an unknown type counts one
+    /// misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
