@@ -226,7 +226,8 @@ extern "C"
     /// that rolls. The bullet then ends the step at that body, and the
     /// contact of the next step changes the velocities. To fly free is to
     /// have no contact as the step begins, with a shape or a particle, and
-    /// no joint but a filter joint. A higher dominance counts as heavier.
+    /// no joint but a filter joint. A contact begins about 2 cm before two
+    /// shapes touch. A higher dominance counts as heavier.
     ///
     /// Without that, a bullet meets a body that moves only where it is after
     /// each substep, and a fast one can pass it. So it is
@@ -240,7 +241,7 @@ extern "C"
     ///   than some 10 degrees in a step, and for more of them above 20,
     /// - for a few shots that go in between two bodies jointed together, such
     ///   as the head and the chest of a ragdoll, while the two turn fast.
-    /// Shorter steps help. Two bullets never stop each other, and a heavy
+    /// Shorter steps help. Two bullets in flight never stop each other, and a heavy
     /// body that hits a bullet can press it through a thin plate that comes
     /// toward them.
     ///

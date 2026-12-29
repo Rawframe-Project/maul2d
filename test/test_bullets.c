@@ -1104,6 +1104,106 @@ static void TestComingPlateStopsTheWay(void)
     }
 }
 
+// A block comes from far off the way of the bullet, and of the plate that takes it
+// along, and ends the step where the plate would put the bullet.
+static void TestBlockFromFarStopsTheWay(void)
+{
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        Mover plate = {m2_kinematicBody, {-0.3, 0.0}, {90.0f, 0.0f}, 0.0f, false};
+        AddBox(world, plate, 0.02f, 0.2f);
+        double off = k == 0 ? 0.0 : 3.0; // beside the way
+        Mover block = {m2_kinematicBody, {1.2 + off, 6.0}, {0.0f, -360.0f}, 0.0f, false};
+        AddBox(world, block, 0.4f, 0.1f);
+        Step(world, s_step, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(k == 0 ? fabs(x) < 0.01 : x > 1.1, "it goes only where no block comes");
+        m2DestroyWorld(world);
+    }
+}
+
+// Two bullets in flight never stop each other, but none is put into one that rests,
+// sleeps or hangs on a joint, or behind it.
+static void TestRestingBulletIsInTheWay(void)
+{
+    enum
+    {
+        RESTS,
+        SLEEPS,
+        HANGS,
+        FLIES,
+        WAYS
+    };
+    for (int32_t way = 0; way < WAYS; ++way)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        Mover plate = {m2_kinematicBody, {-0.3, 0.0}, {90.0f, 0.0f}, 0.0f, false};
+        AddBox(world, plate, 0.02f, 0.2f);
+        Mover crate = {m2_dynamicBody, {0.9, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId held = AddBox(world, crate, 0.1f, 0.5f);
+        Mover floor = {m2_staticBody, {0.9, way == RESTS ? -0.6 : -5.0}, {0.0f, 0.0f}, 0.0f, false};
+        m2BodyId ground = AddBox(world, floor, 0.1f, 0.1f);
+        if (way == SLEEPS)
+        {
+            m2Body_SetAwake(world, held, false);
+        }
+        if (way == HANGS)
+        {
+            m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+            jd.bodyIdA = ground;
+            jd.bodyIdB = held;
+            jd.localAnchorA = (m2Vec2){0.0f, 5.0f};
+            NewRevoluteJoint(world, &jd);
+        }
+        Step(world, s_step, 4);
+        double x = m2Body_GetPosition(world, bullet).x;
+        CHECK(way == FLIES ? x > 1.1 : x < 0.8, "a bullet that rests is in the way");
+        m2DestroyWorld(world);
+    }
+}
+
+// A block that a wall stops, and then a bullet meets, wherever the three stand
+// among the slots.
+static void TestStoppedBodyMeetsAlikeInAnySlot(void)
+{
+    m2Pos2 ends[6];
+    static const int32_t orders[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2},
+                                         {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+    for (int32_t k = 0; k < 6; ++k)
+    {
+        m2World* world = Weightless();
+        m2BodyId bullet = m2_nullBodyId;
+        for (int32_t n = 0; n < 3; ++n)
+        {
+            if (orders[k][n] == 0)
+            {
+                Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 12.0f}, 0.0f, true};
+                bullet = AddBall(world, rest, 0.05f);
+            }
+            else if (orders[k][n] == 1)
+            {
+                Mover block = {m2_dynamicBody, {-0.5, 0.1}, {90.0f, 0.0f}, 0.0f, false};
+                AddBox(world, block, 0.1f, 0.3f);
+            }
+            else
+            {
+                Mover wall = {m2_staticBody, {0.6, 0.36}, {0.0f, 0.0f}, 0.0f, false};
+                AddBox(world, wall, 0.05f, 0.03f); // above the bullet's way
+            }
+        }
+        Step(world, s_step, 4);
+        ends[k] = m2Body_GetPosition(world, bullet);
+        CHECK(ends[k].x == ends[0].x && ends[k].y == ends[0].y, "each order ends alike");
+        m2DestroyWorld(world);
+    }
+    CHECK(ends[0].x > 0.1, "the block takes the bullet along");
+}
+
 // A kinematic body without a velocity is a wall like any other.
 static void TestStandingPlateIsAWall(void)
 {
@@ -1200,6 +1300,47 @@ static void TestCrowdedBodyHoldsItsBullets(void)
     }
     int32_t overflow = m2World_GetCounters(worlds[0]).overflowCount;
     CHECK(overflow > 0, "some contacts have no color");
+    for (int32_t i = 0; i < CROWD; ++i)
+    {
+        double x = m2Body_GetPosition(worlds[0], bullets[0][i]).x;
+        double alone = m2Body_GetPosition(worlds[1], bullets[1][i]).x;
+        CHECK(fabs(x - alone) < 0.01, "none is taken along");
+    }
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+}
+
+// Nor does a joint that the solver has no color for let its bullet go.
+static void TestCrowdedHubHoldsItsBullets(void)
+{
+    enum
+    {
+        CROWD = 40
+    };
+    m2World* worlds[2];
+    m2BodyId bullets[2][CROWD];
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        worlds[k] = Weightless();
+        Mover hub = {m2_dynamicBody, {0.0, -5.0}, {0.0f, 0.0f}, 0.0f, false};
+        m2BodyId held = AddBox(worlds[k], hub, 10.0f, 0.5f);
+        for (int32_t i = 0; i < CROWD; ++i)
+        {
+            Mover rest = {m2_dynamicBody, {-9.75 + 0.5 * i, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+            bullets[k][i] = AddBall(worlds[k], rest, 0.05f);
+            m2DistanceJointDef jd = m2DefaultDistanceJointDef();
+            jd.bodyIdA = held;
+            jd.bodyIdB = bullets[k][i];
+            jd.localAnchorA = (m2Vec2){(float)rest.position.x, 0.0f};
+            jd.length = 5.0f;
+            NewDistanceJoint(worlds[k], &jd);
+        }
+        Mover plate = {
+            m2_kinematicBody, {-10.5, k == 0 ? 0.0 : 50.0}, {1230.0f, 0.0f}, 0.0f, false};
+        AddBox(worlds[k], plate, 0.02f, 0.04f);
+        Step(worlds[k], s_step, 4);
+    }
+    CHECK(m2World_GetCounters(worlds[0]).overflowCount > 0, "some joints have no color");
     for (int32_t i = 0; i < CROWD; ++i)
     {
         double x = m2Body_GetPosition(worlds[0], bullets[0][i]).x;
@@ -1397,10 +1538,14 @@ int main(void)
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
+    TestBlockFromFarStopsTheWay();
+    TestRestingBulletIsInTheWay();
+    TestStoppedBodyMeetsAlikeInAnySlot();
     TestStandingPlateIsAWall();
     TestPlateFromAnySide();
     TestSensorHoldsNothing();
     TestCrowdedBodyHoldsItsBullets();
+    TestCrowdedHubHoldsItsBullets();
     TestFilterJointHoldsNothing();
     TestWallStopsTheTurn();
     TestOneTargetTakesTwoBullets();

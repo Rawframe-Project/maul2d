@@ -43,7 +43,7 @@ static int32_t LowestFree(uint32_t used)
 }
 
 // The lowest color neither dynamic body uses yet, M2_GRAPH_COLORS for the
-// overflow; the color is then marked on both.
+// overflow; the color, or that there was none, is then marked on both.
 static int32_t TakeColor(m2World* world, int32_t bodyA, int32_t bodyB)
 {
     uint32_t* masks = world->solver.colorMasks;
@@ -51,16 +51,14 @@ static int32_t TakeColor(m2World* world, int32_t bodyA, int32_t bodyB)
     bool dynB = world->bodies.types[bodyB] == (uint8_t)m2_dynamicBody;
     uint32_t used = (dynA ? masks[bodyA] : 0u) | (dynB ? masks[bodyB] : 0u);
     int32_t color = LowestFree(used);
-    if (color < M2_GRAPH_COLORS)
+    uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : M2_TOUCHED_MARK;
+    if (dynA)
     {
-        if (dynA)
-        {
-            masks[bodyA] |= 1u << color;
-        }
-        if (dynB)
-        {
-            masks[bodyB] |= 1u << color;
-        }
+        masks[bodyA] |= mark;
+    }
+    if (dynB)
+    {
+        masks[bodyB] |= mark;
     }
     return color;
 }

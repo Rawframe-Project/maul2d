@@ -46,8 +46,8 @@ static inline uint64_t m2ContactEdge(int32_t bodyA, int32_t bodyB, int32_t point
 // many are solved.
 int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount);
 
-// Above the colors' bits: the body touches something that no color shows, for
-// a contact in the overflow does not take one.
+// Above the colors' bits: the body has a contact or a joint that no color shows,
+// since those in the overflow do not take one.
 #define M2_TOUCHED_MARK (1u << 31)
 _Static_assert(M2_GRAPH_COLORS < 31, "the mark must not be taken for a color");
 

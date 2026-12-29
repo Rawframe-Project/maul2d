@@ -106,6 +106,15 @@ M2_NODISCARD static bool TakesAlong(const m2World* world, int32_t body, int32_t 
                                                    world->bodies.invMass[bullet]);
 }
 
+// Whether a body is a bullet that flies: awake, without a contact or a joint that
+// the step solves. Only such ones are put elsewhere here, so the place of any other
+// does not depend on who is put first.
+M2_NODISCARD static bool Flies(const m2World* world, int32_t body)
+{
+    return world->bodies.bullets[body] != 0 && world->bodies.asleep[body] == 0 &&
+           !m2IsColored(world, body);
+}
+
 // The way that a bullet would go if nothing stopped it. The place where a sweep
 // left it does not tell when it was where.
 static m2BodySweep BulletWay(const m2World* world, int32_t bullet)
@@ -356,16 +365,23 @@ M2_NODISCARD static bool SurelyFar(const m2World* world, const Area* area, int32
     return isFar;
 }
 
+// Whether a body is looked for: any but a bullet, and with `held` also a bullet
+// that does not fly.
+M2_NODISCARD static bool IsSought(const m2World* world, int32_t body, bool held)
+{
+    return world->bodies.bullets[body] == 0 || (held && !Flies(world, body));
+}
+
 // Lists the shapes that left their boxes in the step and come near the bullets'
 // ways.
-static m2Crossers ListLeavers(m2World* world, const Area* area)
+static m2Crossers ListLeavers(m2World* world, const Area* area, bool held)
 {
     m2Crossers crossers = {0, 0.0};
     const uint8_t* left = world->solver.leftBoxes;
     int32_t slots = world->bodies.maxBodyIndex;
     for (int32_t i = 0; i < slots; ++i)
     {
-        if (left[i] == 0 || SurelyFar(world, area, i) || world->bodies.bullets[i] != 0 ||
+        if (left[i] == 0 || SurelyFar(world, area, i) || !IsSought(world, i, held) ||
             m2BodyStands(world, i))
         {
             continue;
@@ -405,7 +421,7 @@ m2Crossers m2FindCrossers(m2World* world, int32_t bulletCount)
         return (m2Crossers){0, 0.0};
     }
     Area area = BulletArea(world, bulletCount, false, 0.0);
-    return ListLeavers(world, &area);
+    return ListLeavers(world, &area, false);
 }
 
 // Goes through the shapes that may come near a box in the step: first those in
@@ -415,6 +431,7 @@ typedef struct NearShapes
     const m2World* world;
     m2Aabb box;
     m2Crossers crossers;
+    bool held;     // see IsSought
     int32_t place; // in the list
     int32_t tree;  // the one that is asked, -1 before the first
     m2TreeCursor cursor;
@@ -440,18 +457,19 @@ static int32_t FirstCrosser(const m2World* world, int32_t count, double x)
     return first;
 }
 
-static NearShapes BeginNear(const m2World* world, m2Aabb box, m2Crossers crossers)
+static NearShapes BeginNear(const m2World* world, m2Aabb box, m2Crossers crossers, bool held)
 {
     NearShapes n;
     n.world = world;
     n.box = box;
     n.crossers = crossers;
+    n.held = held;
     n.place = FirstCrosser(world, crossers.count, box.lowerBound.x - crossers.widest);
     n.tree = -1;
     return n;
 }
 
-// The next shape of a body that moves and is no bullet, or -1 after the last.
+// The next shape of a body that moves and is looked for, or -1 after the last.
 static int32_t NextNear(NearShapes* n)
 {
     const m2World* world = n->world;
@@ -471,7 +489,7 @@ static int32_t NextNear(NearShapes* n)
         while (n->tree >= 0 && m2TreeNextQuery(&n->cursor, &shape))
         {
             int32_t body = world->shapes.shapeBody[shape];
-            if (world->solver.leftBoxes[body] == 0 && world->bodies.bullets[body] == 0 &&
+            if (world->solver.leftBoxes[body] == 0 && IsSought(world, body, n->held) &&
                 !m2BodyStands(world, body))
             {
                 return shape;
@@ -516,13 +534,14 @@ M2_NODISCARD static bool PassesChain(const m2ShapeGeometry* g, m2Transform befor
 }
 
 // Whether a body that a bullet comes near could stop it with a shape: the two
-// could pair, and no joint keeps the bodies apart.
+// could pair, and no joint keeps the bodies apart. Whether bullets may is for the
+// caller to say.
 M2_NODISCARD static bool MayStop(const m2World* world, int32_t bullet, int32_t bulletShape,
                                  int32_t shape)
 {
     int32_t other = world->shapes.shapeBody[shape];
-    if (other == bullet || world->bodies.bullets[other] != 0 ||
-        world->shapes.shapeSensor[shape] != 0 || world->shapes.shapeSensor[bulletShape] != 0)
+    if (other == bullet || world->shapes.shapeSensor[shape] != 0 ||
+        world->shapes.shapeSensor[bulletShape] != 0)
     {
         return false;
     }
@@ -534,7 +553,9 @@ M2_NODISCARD static bool MayStop(const m2World* world, int32_t bullet, int32_t b
 // Up to here a part of the step, a float, tells the places on a way apart by
 // less than a millimeter.
 #define LONGEST_WAY 1.0e4f
-// A body that turns fast can take more looks than a sweep of the substeps.
+// A body that turns fast can take more looks than a sweep of the substeps. Past
+// the last one the two shapes do not meet: unless the bullet meets something
+// else, it stays where the substeps left it.
 #define MEETING_LOOKS 64
 
 // The part of the step at which one of the bullet's shapes meets a shape, if
@@ -604,9 +625,8 @@ static m2BulletHit FirstMeeting(const m2World* world, int32_t bullet, m2Crossers
     m2BulletHit none = {bullet, -1, 1.0f};
     m2BulletHit hit = none;
     m2SweepSize size = m2BodySize(world, bullet);
-    Meeting m;
-    m.bullet = -1; // until its way is asked for
-    NearShapes n = BeginNear(world, BulletBox(world, bullet), crossers);
+    Meeting m = {.bullet = -1}; // until its way is asked for
+    NearShapes n = BeginNear(world, BulletBox(world, bullet), crossers, false);
     for (int32_t shape = NextNear(&n); shape >= 0; shape = NextNear(&n))
     {
         m.target = world->shapes.shapeBody[shape];
@@ -655,6 +675,7 @@ typedef struct Carry
 {
     Meeting m;
     float from;
+    bool held;     // whether bullets that do not fly are in its way
     m2Pos2 center; // the bullet's at the impact
     m2Rot q;
     m2Vec2 arm; // from the body's center to it
@@ -685,6 +706,7 @@ static Carry StartCarry(const m2World* world, m2BulletHit hit)
     const m2BodySweep* t = &c.m.targetWay;
     double f = (double)hit.t;
     c.from = hit.t;
+    c.held = true;
     c.center = (m2Pos2){b->center0.x + f * b->moveX, b->center0.y + f * b->moveY};
     c.q = m2RotCompose(b->q0, m2RotOfAngle(hit.t * b->turn));
     c.arm = (m2Vec2){(float)(c.center.x - (t->center0.x + f * t->moveX)),
@@ -753,12 +775,15 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
     float y = o->moves ? (float)o->way.moveY : 0.0f;
     turns += o->moves ? m2AbsF(o->way.turn) * m2CoreReach(&a, o->way.localCenter) : 0.0f;
     float t = c->from;
+    // Past the last look the shape counts as in the way.
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS && t < goal; ++iter)
     {
         m2Apart apart = m2ApartAtPoses(&a, ObstaclePose(o, t), &b, CarriedPose(c, t));
         if (apart.gap < BLOCKS_AT)
         {
-            return true;
+            // A bullet that this one already overlaps does not hold it back.
+            bool both = world->bodies.bullets[world->shapes.shapeBody[shape]] != 0;
+            return !both || t > c->from;
         }
         // How fast the two come closer: what goes along with the body does not.
         float comes = x * apart.normal.x + y * apart.normal.y;
@@ -827,7 +852,7 @@ M2_NODISCARD static bool WallBlocks(const m2World* world, const Carry* c, const 
         while (m2TreeNextQuery(&cursor, &shape))
         {
             int32_t other = world->shapes.shapeBody[shape];
-            if (m2BodyStands(world, other))
+            if (m2BodyStands(world, other) && IsSought(world, other, c->held))
             {
                 Obstacle o;
                 memset(&o, 0, sizeof(o));
@@ -847,7 +872,7 @@ M2_NODISCARD static bool WallBlocks(const m2World* world, const Carry* c, const 
 M2_NODISCARD static bool MoverBlocks(const m2World* world, const Carry* c, const CarryWay* w,
                                      m2Crossers movers)
 {
-    NearShapes n = BeginNear(world, w->box, movers);
+    NearShapes n = BeginNear(world, w->box, movers, true);
     for (int32_t shape = NextNear(&n); shape >= 0; shape = NextNear(&n))
     {
         int32_t other = world->shapes.shapeBody[shape];
@@ -897,6 +922,7 @@ M2_NODISCARD static bool ComesClear(const m2World* world, const Carry* c)
     Carry own = *c;
     own.m.targetWay = c->m.bulletWay;
     own.from = 0.0f;
+    own.held = false; // in flight they never stop each other
     own.center = c->m.bulletWay.center0;
     own.q = c->m.bulletWay.q0;
     own.arm = (m2Vec2){0.0f, 0.0f};
@@ -935,7 +961,7 @@ void m2SettleMeetings(m2World* world, int32_t bulletCount)
         return;
     }
     Area area = BulletArea(world, bulletCount, true, longest);
-    m2Crossers movers = ListLeavers(world, &area);
+    m2Crossers movers = ListLeavers(world, &area, true);
     for (int32_t k = 0; k < bulletCount; ++k)
     {
         m2BulletHit meeting = world->solver.meetings[k];
