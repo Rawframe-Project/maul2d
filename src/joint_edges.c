@@ -6,6 +6,8 @@
 
 #include "joint_edges.h"
 
+#include "island.h"
+
 // Inserts edge (2 * joint + side) into body's list, keeping the list in
 // ascending joint order so walks visit joints in slot order.
 static void LinkJointEdge(m2World* world, int32_t body, int32_t edge)
@@ -88,4 +90,25 @@ bool m2JointsForbidPair(const m2World* world, int32_t bodyA, int32_t bodyB)
         }
     }
     return false;
+}
+
+// Everything a joint starts its next step from.
+static void DropImpulses(m2Joints* joints, int32_t j)
+{
+    joints->jointImpulse[j] = (m2Vec2){0.0f, 0.0f};
+    joints->jointMotorImpulse[j] = 0.0f;
+    joints->jointLowerImpulse[j] = 0.0f;
+    joints->jointUpperImpulse[j] = 0.0f;
+    joints->jointSpringImpulse[j] = 0.0f;
+}
+
+void m2RestartJoints(m2World* world, int32_t body)
+{
+    for (int32_t e = world->joints.bodyJointHead[body]; e != -1; e = world->joints.jointEdgeNext[e])
+    {
+        int32_t j = e >> 1;
+        DropImpulses(&world->joints, j);
+        m2WakeIfDynamic(world,
+                        (e & 1) != 0 ? world->joints.jointBodyA[j] : world->joints.jointBodyB[j]);
+    }
 }

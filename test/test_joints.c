@@ -3574,6 +3574,68 @@ static void TestJointCreatesAtCapacity(void)
     m2DestroyWorld(world);
 }
 
+// A joint rests while one of its bodies is disabled: it carries nothing, cannot
+// break, and what hung on it falls, asleep or not.
+static void TestDisabledEndRestsTheJoint(void)
+{
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        bool asleep = (i & 1) != 0;
+        bool anchorOff = (i & 2) != 0; // the ground body, else the box between
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, -10.0f};
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        m2BodyId ground = NewBody(world, &bd);
+        m2BodyId upper = AddBall(world, 0.0, -1.0, 0.2f);
+        m2BodyId lower = AddBall(world, 0.0, -2.0, 0.2f);
+        m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+        jd.localAnchorA = (m2Vec2){0.0f, -0.5f};
+        jd.localAnchorB = (m2Vec2){0.0f, 0.5f};
+        jd.bodyIdA = ground;
+        jd.bodyIdB = upper;
+        m2JointId top = NewRevoluteJoint(world, &jd);
+        jd.bodyIdA = upper;
+        jd.bodyIdB = lower;
+        m2JointId low = NewRevoluteJoint(world, &jd);
+        for (int32_t n = 0; n < 60; ++n)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(m2Joint_GetReactionForce(world, low) > 0.5f, "the lower joint carries the ball");
+        m2Body_SetAwake(world, upper, !asleep);
+        m2Body_SetAwake(world, lower, !asleep);
+
+        m2JointId rests = anchorOff ? top : low;
+        m2BodyId hangs = anchorOff ? upper : lower;
+        double before = m2Body_GetPosition(world, hangs).y;
+        m2Body_Enable(world, anchorOff ? ground : upper, false);
+        CHECK(m2Joint_GetReactionForce(world, rests) == 0.0f, "a resting joint carries nothing");
+        m2Joint_SetBreakLimits(world, rests, 0.01f, 0.0f);
+        for (int32_t n = 0; n < 30; ++n)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        double fell = before - m2Body_GetPosition(world, hangs).y;
+        CHECK(fell > 1.2 && fell < 1.35, "what hung on it falls freely");
+        CHECK(m2Joint_IsValid(world, rests), "and it does not break");
+
+        m2Joint_SetBreakLimits(world, rests, 0.0f, 0.0f);
+        m2Body_SetAwake(world, hangs, false);
+        m2Body_Enable(world, anchorOff ? ground : upper, true);
+        CHECK(m2Body_IsAwake(world, hangs), "to enable the body wakes what is jointed to it");
+        for (int32_t n = 0; n < 240; ++n)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        m2Pos2 a = m2Body_GetPosition(world, upper);
+        m2Pos2 b = m2Body_GetPosition(world, lower);
+        double apart = sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+        CHECK(fabs(apart - 1.0) < 0.05, "then the joint holds again");
+        m2DestroyWorld(world);
+    }
+}
+
 // The argument checks a host reaches that no other test does: each
 // refusal counts one misuse and changes nothing.
 static void TestJointArgumentRefusals(void)
@@ -3854,6 +3916,7 @@ int main(void)
     TestSoftPrismaticLimit();
     TestJointReadersCheckTheKind();
     TestJointCreatesAtCapacity();
+    TestDisabledEndRestsTheJoint();
     TestJointArgumentRefusals();
     TestFarApartJointsStayFinite();
     TestJointSwitchesAndRefusals();
