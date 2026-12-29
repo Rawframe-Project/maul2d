@@ -1140,6 +1140,31 @@ static void TestStruckBulletStaysInFront(void)
     }
 }
 
+// A wall with the bullet flag, from a def used for bullets before, is a wall: static,
+// or kinematic and at rest, or on its way.
+static void TestWallWithTheFlagIsAWall(void)
+{
+    for (int32_t i = 0; i < 30; ++i)
+    {
+        m2World* world = Weightless();
+        float comes = i % 3 == 2 ? 30.0f : 0.0f;
+        Mover wall = {i % 3 == 0 ? m2_staticBody : m2_kinematicBody,
+                      {3.0 + 6.0 * (double)comes / 60.0, 0.0},
+                      {-comes, 0.0f},
+                      0.0f,
+                      true};
+        AddBox(world, wall, 0.02f, 0.5f);
+        Mover shot = {m2_dynamicBody, {0.05 * (i / 3), 0.0}, {100.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        CHECK(m2Body_GetPosition(world, bullet).x < 3.0, "the wall stops the bullet");
+        m2DestroyWorld(world);
+    }
+}
+
 // A shot that a fast car fires ahead flies off, though the car goes further in a
 // substep than the shot is ahead of it; one that is slower than the car is hit.
 static void TestShotFromAFastCar(void)
@@ -1223,6 +1248,47 @@ static void TestRestingBulletIsInTheWay(void)
         Step(world, s_step, 4);
         double x = m2Body_GetPosition(world, bullet).x;
         CHECK(way == FLIES ? x > 1.1 : x < 0.8, "a bullet that rests is in the way");
+        m2DestroyWorld(world);
+    }
+}
+
+// A shot fired ahead of a long bar that turns, which goes further there in a substep
+// than it is thick.
+static void TestShotAheadOfATurningBar(void)
+{
+    for (int32_t i = 0; i < 10; ++i)
+    {
+        m2World* world = Weightless();
+        Mover bar = {m2_kinematicBody, {0.0, 0.0}, {0.0f, 0.0f}, 20.0f, false};
+        AddBox(world, bar, 2.0f, 0.02f);
+        Mover shot = {m2_dynamicBody, {1.5, 0.08 + 0.005 * i}, {0.0f, 60.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, shot, 0.05f);
+        Step(world, s_step, 4);
+        Step(world, s_step, 4);
+        double flown = m2Body_GetPosition(world, bullet).y - shot.position.y;
+        CHECK(fabs(flown - 2.0) < 1.0e-3, "it flies off");
+        m2DestroyWorld(world);
+    }
+}
+
+// A plate meets a bullet in flight where it passes another that lies on the floor.
+// Overlapped from the start, that one does not hold it back.
+static void TestMetWhileItPassesAnother(void)
+{
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        m2World* world = Weightless();
+        Mover ground = {m2_staticBody, {0.0, -0.1}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, ground, 0.02f, 0.05f);
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        AddBall(world, rest, 0.05f);
+        Mover flies = {m2_dynamicBody, {-0.2, 0.06}, {20.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, flies, 0.05f);
+        Mover comes = {m2_kinematicBody, {-1.01 + 0.03 * i, 0.3}, {90.0f, 0.0f}, 0.0f, false};
+        m2BodyId plate = AddBox(world, comes, 0.02f, 0.28f);
+        Step(world, s_step, 4);
+        CHECK(m2Body_GetPosition(world, bullet).x > m2Body_GetPosition(world, plate).x,
+              "the plate takes it along");
         m2DestroyWorld(world);
     }
 }
@@ -1625,9 +1691,12 @@ int main(void)
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
     TestStruckBulletStaysInFront();
+    TestWallWithTheFlagIsAWall();
     TestShotFromAFastCar();
     TestBlockFromFarStopsTheWay();
     TestRestingBulletIsInTheWay();
+    TestShotAheadOfATurningBar();
+    TestMetWhileItPassesAnother();
     TestNextShotMeetsThePlateToo();
     TestStoppedBodyMeetsAlikeInAnySlot();
     TestStandingPlateIsAWall();

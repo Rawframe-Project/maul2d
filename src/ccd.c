@@ -166,7 +166,7 @@ M2_NODISCARD static bool BulletMayHit(const m2World* world, int32_t body, int32_
         }
     }
     int32_t other = world->shapes.shapeBody[shape];
-    if (other == body || world->bodies.bullets[other] != 0)
+    if (other == body || m2IsBullet(world, other))
     {
         return false; // self or another bullet
     }
@@ -249,6 +249,10 @@ static float ShapeImpact(const m2World* world, const BulletMove* m, int32_t bull
         if (gap < M2_TOI_TARGET)
         {
             return t < minT ? t : minT;
+        }
+        if (m->moveLen <= 0.0f)
+        {
+            return minT; // the two keep their distance
         }
         t += (gap - 0.5f * M2_TOI_TARGET) / m->moveLen;
         if (t >= minT || t >= 1.0f)
@@ -334,8 +338,8 @@ M2_NODISCARD static bool ComesTo(const m2World* world, const BulletMove* m, int3
 
 // The bullet's impact on one shape. Where its bounding circle does not
 // touch the shape at the start, the circle sweeps, unless a contact holds the
-// bullet in front of the shape. Where it does touch, each of
-// the bullet's shapes that may hit the shape decides for itself:
+// bullet in front of the shape. Where it does touch, each of the bullet's
+// shapes that may hit the shape decides for itself:
 // - one with a contact against it slides along it, held on its side by
 //   the contact, unless the move goes deeper into it than the target;
 // - one touching it without a contact (stopped against it earlier in this
@@ -440,9 +444,8 @@ void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
 {
     for (int32_t i = begin; i < end; ++i)
     {
-        if (world->bodies.alive[i] == 0 || world->bodies.bullets[i] == 0 ||
-            world->bodies.asleep[i] != 0 || world->bodies.disabled[i] != 0 ||
-            world->bodies.types[i] != (uint8_t)m2_dynamicBody)
+        if (world->bodies.alive[i] == 0 || !m2IsBullet(world, i) || world->bodies.asleep[i] != 0 ||
+            world->bodies.disabled[i] != 0)
         {
             continue;
         }

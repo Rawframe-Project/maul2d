@@ -7,6 +7,7 @@
 #include "contact.h"
 
 #include "fpenv.h"
+#include "island.h"
 #include "kept_contact.h"
 #include "kept_lanes.h"
 #include "math_functions.h"
@@ -322,16 +323,26 @@ static m2Manifold ComputeManifoldRaw(const m2ShapeGeometry* ga, const m2ShapeGeo
 // Puts the last step's contacts aside, for m2UpdateContacts to carry over:
 // it writes a contact for every pair of the new list, so the two sets of
 // arrays only change places. The pair update still reads the old keys.
-void m2StashContacts(m2World* world)
+void m2StashContacts(m2World* world, int32_t first)
 {
-    memcpy(world->contacts.oldPairScratch, world->contacts.pairKeys,
-           (size_t)world->contacts.pairCount * sizeof(uint64_t));
-    m2Manifold* manifolds = world->contacts.manifolds;
-    world->contacts.manifolds = world->contacts.manifoldScratch;
-    world->contacts.manifoldScratch = manifolds;
-    m2KeptContact* kept = world->contacts.keptContacts;
-    world->contacts.keptContacts = world->contacts.keptScratch;
-    world->contacts.keptScratch = kept;
+    m2Contacts* c = &world->contacts;
+    int32_t count = c->oldPairCount;
+    if (first < count / 2)
+    {
+        // The arrays change places, and only what stays is copied.
+        m2Manifold* manifolds = c->manifolds;
+        c->manifolds = c->manifoldScratch;
+        c->manifoldScratch = manifolds;
+        m2KeptContact* kept = c->keptContacts;
+        c->keptContacts = c->keptScratch;
+        c->keptScratch = kept;
+        memcpy(c->manifolds, c->manifoldScratch, (size_t)first * sizeof(m2Manifold));
+        memcpy(c->keptContacts, c->keptScratch, (size_t)first * sizeof(m2KeptContact));
+        return;
+    }
+    size_t moved = (size_t)(count - first);
+    memcpy(c->manifoldScratch + first, c->manifolds + first, moved * sizeof(m2Manifold));
+    memcpy(c->keptScratch + first, c->keptContacts + first, moved * sizeof(m2KeptContact));
 }
 
 typedef struct m2UpdateContactsCtx
@@ -353,10 +364,10 @@ M2_NODISCARD static bool ShapeIsFrozen(const m2World* world, int32_t shape)
              world->bodies.asleep[body] != 0 && world->bodies.sleepStreak[body] >= 2));
 }
 
-// The first of the last step's pairs whose key is not below this one.
+// The first of the stashed pairs whose key is not below this one.
 static int32_t FirstOldPair(const m2World* world, uint64_t key)
 {
-    int32_t first = 0;
+    int32_t first = world->contacts.firstChanged;
     int32_t last = world->contacts.oldPairCount;
     while (first < last)
     {
@@ -431,8 +442,9 @@ M2_NODISCARD static inline bool TooFarApart(m2World* world, int32_t i)
     return true;
 }
 
-// Pair i's contact, from the last step's in place `old`, -1 for a new pair.
-static void UpdateContact(m2World* world, int32_t i, int32_t old)
+// Brings pair i's contact up to date from the last step's, which is in its
+// place; a new pair's is empty.
+static void UpdateContact(m2World* world, int32_t i)
 {
     int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
     int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
@@ -441,11 +453,8 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     m2KeptContact* kept = &world->contacts.keptContacts[i];
     world->contacts.unchangedPairs[i] = 0;
     m2Keeping keeping = m2_keepNothing;
-    bool wasKept = old >= 0 && m2IsKept(&world->contacts.keptScratch[old]);
-    if (wasKept)
+    if (m2IsKept(kept))
     {
-        *manifold = world->contacts.manifoldScratch[old];
-        *kept = world->contacts.keptScratch[old];
         keeping = m2ContactGoesOn(world, shapeA, shapeB, kept, manifold);
         if (keeping == m2_keepContact)
         {
@@ -457,21 +466,6 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     {
         return;
     }
-    if (old >= 0 && !wasKept && ShapeIsFrozen(world, shapeA) && ShapeIsFrozen(world, shapeB))
-    {
-        // Frozen pair: the stored manifold is exactly what
-        // m2ComputeManifold would return - skip the arithmetic, keep the
-        // bits. A new pair between frozen bodies (restore edges) is
-        // computed once. Recompute would match every id against itself and
-        // set the persisted bit; the copy owes the same.
-        *manifold = world->contacts.manifoldScratch[old];
-        *kept = world->contacts.keptScratch[old];
-        for (int32_t k = 0; k < manifold->pointCount; ++k)
-        {
-            manifold->points[k].flags |= 1;
-        }
-        return;
-    }
     m2RelativePose pose =
         m2MakeRelativePose(world->bodies.transforms[world->shapes.shapeBody[shapeA]],
                            world->bodies.transforms[world->shapes.shapeBody[shapeB]]);
@@ -481,10 +475,7 @@ static void UpdateContact(m2World* world, int32_t i, int32_t old)
     {
         return;
     }
-    if (old >= 0)
-    {
-        InheritImpulses(&fresh, &world->contacts.manifoldScratch[old]);
-    }
+    InheritImpulses(&fresh, manifold);
     *manifold = fresh;
     *kept = m2KeepContact(world, shapeA, shapeB, manifold);
 }
@@ -502,33 +493,25 @@ static void FinishKept(m2World* world, m2KeptGroup* group)
     {
         if (!done[k])
         {
-            UpdateContact(world, group->pairs[k], group->old[k]);
+            UpdateContact(world, group->pairs[k]);
         }
     }
     group->count = 0;
 }
 
 // Each pair writes only its own contact, so the range splits freely across
-// workers without touching the arithmetic. Both lists are sorted by key.
+// workers without touching the arithmetic.
 static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
 {
     m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
-    int32_t old = begin < end ? FirstOldPair(world, world->contacts.pairKeys[begin]) : 0;
     m2KeptGroup group;
     group.count = 0;
-    for (int32_t i = begin; i < end; ++i)
+    for (int32_t k = begin; k < end; ++k)
     {
-        uint64_t key = world->contacts.pairKeys[i];
-        while (old < world->contacts.oldPairCount && world->contacts.oldPairScratch[old] < key)
-        {
-            old += 1;
-        }
-        bool held =
-            old < world->contacts.oldPairCount && world->contacts.oldPairScratch[old] == key;
-        if (held && m2IsKept(&world->contacts.keptScratch[old]))
+        int32_t i = world->contacts.busyPairs[k];
+        if (m2IsKept(&world->contacts.keptContacts[i]))
         {
             group.pairs[group.count] = i;
-            group.old[group.count] = old;
             group.count += 1;
             if (group.count == M2_KEPT_LANES)
             {
@@ -538,16 +521,196 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
         }
         if (!TooFarApart(world, i))
         {
-            UpdateContact(world, i, held ? old : -1);
+            UpdateContact(world, i);
         }
     }
     FinishKept(world, &group);
 }
 
+// Brings the contacts of the pairs [begin, end) past the first changed one to
+// their new places, as many in a row at once as stay neighbors. Both lists are
+// sorted by key. A new pair starts with an empty contact.
+static void CarryContactsRange(int32_t begin, int32_t end, void* userCtx)
+{
+    m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
+    m2Contacts* c = &world->contacts;
+    const uint64_t* keys = c->pairKeys;
+    const uint64_t* old = c->oldPairScratch;
+    int32_t oldCount = c->oldPairCount;
+    int32_t i = begin + c->firstChanged;
+    int32_t last = end + c->firstChanged;
+    int32_t from = begin < end ? FirstOldPair(world, keys[i]) : 0;
+    while (i < last)
+    {
+        while (from < oldCount && old[from] < keys[i])
+        {
+            from += 1;
+        }
+        int32_t run = 0;
+        while (i + run < last && from + run < oldCount && keys[i + run] == old[from + run])
+        {
+            run += 1;
+        }
+        if (run == 0)
+        {
+            memset(&c->manifolds[i], 0, sizeof(m2Manifold));
+            memset(&c->keptContacts[i], 0, sizeof(m2KeptContact));
+            i += 1;
+            continue;
+        }
+        memcpy(&c->manifolds[i], &c->manifoldScratch[from], (size_t)run * sizeof(m2Manifold));
+        memcpy(&c->keptContacts[i], &c->keptScratch[from], (size_t)run * sizeof(m2KeptContact));
+        i += run;
+        from += run;
+    }
+}
+
+// A frozen pair: its contact is exactly what m2ComputeManifold would return, so
+// nothing reads or writes it until an end thaws.
+M2_NODISCARD static bool PairIsFrozen(const m2World* world, int32_t i)
+{
+    return ShapeIsFrozen(world, (int32_t)(world->contacts.pairKeys[i] >> 32)) &&
+           ShapeIsFrozen(world, (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu));
+}
+
+// Had it been tested once more, a contact that froze since the last step would
+// have matched every id against itself and set the persisted bit.
+void m2SettleContacts(m2World* world)
+{
+    m2Contacts* c = &world->contacts;
+    if (m2CountSleepers(world) == 0)
+    {
+        return; // two static shapes make no pair
+    }
+    bool known = c->busyCount >= 0;
+    int32_t count = known ? c->busyCount : c->pairCount;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        int32_t i = known ? c->busyPairs[k] : k;
+        if (PairIsFrozen(world, i))
+        {
+            for (int32_t p = 0; p < c->manifolds[i].pointCount; ++p)
+            {
+                c->manifolds[i].points[p].flags |= 1;
+            }
+        }
+    }
+}
+
+#ifndef NDEBUG
+// Whether a frozen pair's contact is the one its shapes give.
+M2_NODISCARD static bool FrozenHolds(const m2World* world, int32_t i)
+{
+    int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
+    int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+    m2Transform xfA = world->bodies.transforms[world->shapes.shapeBody[shapeA]];
+    m2Transform xfB = world->bodies.transforms[world->shapes.shapeBody[shapeB]];
+    const m2Manifold* held = &world->contacts.manifolds[i];
+    if (!m2Aabb_Overlaps(world->broadphase.reachBoxes[shapeA],
+                         world->broadphase.reachBoxes[shapeB]))
+    {
+        return held->pointCount == 0;
+    }
+    m2Manifold found =
+        m2ComputeManifold(&world->shapes.shapeGeometry[shapeA],
+                          &world->shapes.shapeGeometry[shapeB], m2MakeRelativePose(xfA, xfB));
+    bool same = held->pointCount == found.pointCount;
+    for (int32_t k = 0; same && k < found.pointCount; ++k)
+    {
+        same = held->points[k].id == found.points[k].id &&
+               held->points[k].separation == found.points[k].separation;
+    }
+    return same;
+}
+#endif
+
+// Marks in solver.islandDisturbed, free until the islands are built, the bodies
+// that stand: static, or asleep for two step ends, and none of whose shapes moved.
+static const uint8_t* MarkStanding(m2World* world)
+{
+    const uint8_t* types = world->bodies.types;
+    const uint8_t* asleep = world->bodies.asleep;
+    const uint8_t* streaks = world->bodies.sleepStreak;
+    uint8_t* stands = world->solver.islandDisturbed;
+    int32_t slots = world->bodies.maxBodyIndex;
+    // One expression a body, so that the compiler does many at once.
+    for (int32_t i = 0; i < slots; ++i)
+    {
+        bool sleeps = (types[i] == (uint8_t)m2_dynamicBody) & (asleep[i] != 0) & (streaks[i] >= 2);
+        stands[i] = (uint8_t)((types[i] == (uint8_t)m2_staticBody) | sleeps);
+    }
+    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
+    {
+        stands[world->shapes.shapeBody[world->broadphase.moved[m]]] = 0;
+    }
+    return stands;
+}
+
+// Lists the pairs that are not frozen. A pair counts as frozen when both of its
+// bodies stand, so another shape of a moved one's body may thaw more than it must:
+// to test a frozen pair again changes nothing.
+static void ListBusyPairs(m2World* world)
+{
+    m2Contacts* c = &world->contacts;
+    int32_t pairCount = c->pairCount;
+    int32_t* busy = c->busyPairs;
+    if (m2CountSleepers(world) == 0)
+    {
+        for (int32_t i = 0; i < pairCount; ++i)
+        {
+            busy[i] = i;
+        }
+        c->busyCount = pairCount;
+        return;
+    }
+    const uint8_t* stands = MarkStanding(world);
+    const int32_t* bodies = world->shapes.shapeBody;
+    const uint64_t* keys = c->pairKeys;
+    int32_t count = 0;
+    for (int32_t i = 0; i < pairCount; ++i)
+    {
+        uint64_t key = keys[i];
+        int32_t frozen = stands[bodies[key >> 32]] & stands[bodies[(uint32_t)key]];
+#ifndef NDEBUG
+        M2_ASSERT(frozen == 0 || FrozenHolds(world, i));
+#endif
+        busy[count] = i;
+        count += frozen ^ 1;
+    }
+    c->busyCount = count;
+}
+
+void m2ListWokenPairs(m2World* world)
+{
+    m2Contacts* c = &world->contacts;
+    int32_t* before = world->solver.colorOrder; // no pair has a color yet
+    int32_t beforeCount = c->busyCount;
+    memcpy(before, c->busyPairs, (size_t)beforeCount * sizeof(int32_t));
+    int32_t count = 0;
+    int32_t k = 0;
+    for (int32_t i = 0; i < c->pairCount; ++i)
+    {
+        bool was = k < beforeCount && before[k] == i;
+        k += was ? 1 : 0;
+        int32_t a = world->shapes.shapeBody[(int32_t)(c->pairKeys[i] >> 32)];
+        int32_t b = world->shapes.shapeBody[(int32_t)(c->pairKeys[i] & 0xFFFFFFFFu)];
+        if (was || m2IsAwakeDynamic(world, a) || m2IsAwakeDynamic(world, b))
+        {
+            c->busyPairs[count] = i;
+            count += 1;
+            c->unchangedPairs[i] = was ? c->unchangedPairs[i] : 0; // it had no rows
+        }
+    }
+    c->busyCount = count;
+}
+
 void m2UpdateContacts(m2World* world)
 {
     m2UpdateContactsCtx ctx = {world};
-    m2RunParallel(world, UpdateContactsRange, &ctx, world->contacts.pairCount, 16);
+    m2RunParallel(world, CarryContactsRange, &ctx,
+                  world->contacts.pairCount - world->contacts.firstChanged, 64);
+    ListBusyPairs(world);
+    m2RunParallel(world, UpdateContactsRange, &ctx, world->contacts.busyCount, 16);
     memset(world->contacts.changedBodies, 0, (size_t)world->bodies.maxBodyIndex);
 }
 

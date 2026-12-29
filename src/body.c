@@ -611,6 +611,7 @@ static M2_NOINLINE void BodySetTypeWorker(m2World* world, m2BodyId bodyId, m2Bod
         world->bodies.linearVelocities[index] = (m2Vec2){0.0f, 0.0f};
         world->bodies.angularVelocities[index] = 0.0f;
     }
+    m2RestIdleJoints(world, index);
     // Fresh sleep state under the new identity.
     world->bodies.asleep[index] = 0;
     world->bodies.sleepTimes[index] = 0.0f;
@@ -747,6 +748,7 @@ static void DisableBody(m2World* world, m2BodyId bodyId, int32_t index)
     world->bodies.disabled[index] = 1;
     world->bodies.asleep[index] = 0;
     world->bodies.sleepTimes[index] = 0.0f;
+    m2RestartJoints(world, index);
 }
 
 // Puts a live, disabled body's shapes back into the broadphase.
@@ -762,6 +764,7 @@ static void EnableBody(m2World* world, m2BodyId bodyId, int32_t index)
     }
     world->bodies.asleep[index] = 0;
     world->bodies.sleepTimes[index] = 0.0f;
+    m2RestartJoints(world, index);
 }
 
 static M2_NOINLINE void BodySetEnabledWorker(m2World* world, m2BodyId bodyId, bool flag)

@@ -217,7 +217,14 @@ extern "C"
     /// behind it, so a bullet slides over a chain's seams. A dynamic body
     /// that is not a bullet sweeps too, once a step, against static shapes
     /// only, when the step moves it more than a quarter of its thinnest
-    /// width, and by the same rules. A stale id counts one misuse. Journaled.
+    /// width, and by the same rules. A static or kinematic body with the flag
+    /// is a wall like any other. A stale id counts one misuse. Journaled.
+    ///
+    /// Only a shape that the bullet comes to, as that shape moves itself,
+    /// stops it. So a bullet that a thin fast plate struck stays in front of
+    /// the plate, and a shot fired ahead from a fast car flies off. A plate
+    /// about as light as the bullet can spin round under the blow and leave
+    /// it on the other side.
     ///
     /// A bullet that flies free is also not passed by a body that crosses
     /// its way and is no lighter than it, however fast that body is, however
@@ -241,12 +248,13 @@ extern "C"
     ///   than some 10 degrees in a step, and for more of them above 20,
     /// - for a few shots that go in between two bodies jointed together, such
     ///   as the head and the chest of a ragdoll, while the two turn fast.
-    /// Shorter steps help. Two bullets in flight never stop each other, and a heavy
-    /// body that hits a bullet can press it through a thin plate that comes
-    /// toward them.
+    /// Shorter steps help. Two bullets in flight never stop each other, and
+    /// a heavy body that hits a bullet can press it through a thin plate
+    /// that comes toward them.
     ///
     /// Each bullet that flies costs the step about as much as two or three
-    /// other bodies do. For hundreds of shots at once, rays or casts are cheaper.
+    /// other bodies do. For hundreds of shots at once, rays or casts are
+    /// cheaper.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.
@@ -370,7 +378,8 @@ extern "C"
     /// Takes a body out of the simulation without destroying it, or puts
     /// it back where it was. A disabled body's shapes leave the broadphase
     /// (contacts end, riders wake), its joints stay attached but inert, and
-    /// queries stop seeing it. Setting the state a body already has changes
+    /// queries stop seeing it. An inert joint carries no force and does not
+    /// break, and what it held is awake. Setting the state a body already has changes
     /// nothing and records nothing. A stale id counts one misuse.
     /// Journaled.
     ///
@@ -586,7 +595,9 @@ extern "C"
     /// velocities; becoming dynamic recomputes the mass from the shapes. The
     /// body and everything it touches wake, its shapes move to the tree of
     /// the new type, and pairs that no longer apply end with end events. A
-    /// stale id or an unknown type counts one misuse. Journaled.
+    /// joint left without a dynamic body to move carries no force and does
+    /// not break; a mouse joint moves its body B alone. A stale id or an unknown type counts one
+    /// misuse. Journaled.
     ///
     /// @param world   The world.
     /// @param bodyId  The body.

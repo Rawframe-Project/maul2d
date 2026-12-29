@@ -22,11 +22,7 @@
 
 void m2ClearColors(m2World* world)
 {
-    uint32_t* masks = world->solver.colorMasks;
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
-    {
-        masks[i] = 0;
-    }
+    memset(world->solver.colorMasks, 0, (size_t)world->bodies.maxBodyIndex * sizeof(uint32_t));
 }
 
 // The lowest color no bit of used marks: M2_GRAPH_COLORS when all are
@@ -138,7 +134,8 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
 {
     uint32_t* masks = world->solver.colorMasks;
     uint64_t* edges = world->contacts.pairScratch;
-    int32_t pairCount = world->contacts.pairCount;
+    const int32_t* pairs = world->contacts.busyPairs;
+    int32_t pairCount = world->contacts.busyCount;
     int32_t dummy = world->bodies.bodyCapacity;
     int32_t counts[2][M2_GRAPH_COLORS + 1] = {{0}, {0}}; // of one point, of two
     int32_t count = 0;
@@ -175,7 +172,7 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
         // The solved pairs gather at the front, over edges already read:
         // the pair, its color and whether it has two points.
         edges[count] =
-            (uint64_t)(uint32_t)i | (uint64_t)(uint32_t)color << 32 | (uint64_t)two << 40;
+            (uint64_t)(uint32_t)pairs[i] | (uint64_t)(uint32_t)color << 32 | (uint64_t)two << 40;
         count += 1;
     }
     masks[held] = heldMask;

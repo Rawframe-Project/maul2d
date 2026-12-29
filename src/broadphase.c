@@ -172,9 +172,46 @@ M2_NODISCARD static bool PairStays(const m2World* world, uint64_t key)
            world->shapes.shapeAlive[a] != 0 && world->shapes.shapeAlive[b] != 0;
 }
 
+// The first place of the list where it may change: a shape of the pair moved, or
+// the first pair found, with this key, goes there.
+static int32_t FirstChange(const m2World* world, uint64_t key)
+{
+    const uint64_t* keys = world->contacts.pairKeys;
+    const uint8_t* moved = world->broadphase.inMoved;
+    int32_t count = world->contacts.pairCount;
+    int32_t i = 0;
+    while (i < count && keys[i] < key && (moved[keys[i] >> 32] | moved[(uint32_t)keys[i]]) == 0)
+    {
+        M2_ASSERT(PairStays(world, keys[i])); // a shape that goes takes its pairs along
+        i += 1;
+    }
+    return i;
+}
+
+// Moved shapes mostly meet those they met before: only from the first pair on that
+// is another one than before do the contacts change their places.
+static void SetChangedContactsAside(m2World* world, int32_t first)
+{
+    const uint64_t* keys = world->contacts.pairKeys;
+    const uint64_t* old = world->contacts.oldPairScratch;
+    int32_t count = world->contacts.pairCount;
+    int32_t oldCount = world->contacts.oldPairCount;
+    int32_t both = count < oldCount ? count : oldCount;
+    while (first < both && keys[first] == old[first])
+    {
+        first += 1;
+    }
+    world->contacts.firstChanged = first;
+    if (first < count)
+    {
+        m2StashContacts(world, first);
+    }
+}
+
 void m2UpdatePairs(m2World* world)
 {
     world->contacts.pairsDropped = 0;
+    world->contacts.firstChanged = world->contacts.pairCount;
     if (world->broadphase.movedCount == 0)
     {
         return;
@@ -189,19 +226,28 @@ void m2UpdatePairs(m2World* world)
     m2CountDrops(&world->contacts.pairsDropped, dropped);
     SortKeys(world->contacts.pairScratch, world->contacts.pairMergeScratch, found);
 
-    // No pair is found twice (RecordsPair). The old list, whose keys are already in oldPairScratch
-    // (m2StashContacts), and the pairs found, both sorted, become the new
-    // list in one pass. When the table is full the smallest keys stay. A
-    // pair that goes on carries its touching flag, one that leaves while
-    // touching emits its end event.
+    // No pair is found twice (RecordsPair). Up to the first pair that moved or is
+    // new the list stays. From there the old list, set aside, and the pairs
+    // found, both sorted, become the new list in one pass. When the table is
+    // full the smallest keys stay. A pair that goes on carries its touching
+    // flag, one that leaves while touching emits its end event.
     int32_t oldCount = world->contacts.pairCount;
+    int32_t first = FirstChange(world, found > 0 ? world->contacts.pairScratch[0] : UINT64_MAX);
+    if (first == oldCount && found == 0)
+    {
+        return;
+    }
+    world->contacts.oldPairCount = oldCount;
+    memcpy(world->contacts.oldPairScratch + first, world->contacts.pairKeys + first,
+           (size_t)(oldCount - first) * sizeof(uint64_t));
     const uint64_t* old = world->contacts.oldPairScratch;
     const uint64_t* fresh = world->contacts.pairScratch;
     uint8_t* touching = world->solver.touchingScratch;
-    memcpy(touching, world->contacts.pairTouching, (size_t)oldCount * sizeof(uint8_t));
-    PairWriter writer = {world, 0};
+    memcpy(touching + first, world->contacts.pairTouching + first,
+           (size_t)(oldCount - first) * sizeof(uint8_t));
+    PairWriter writer = {world, first};
     int32_t f = 0;
-    for (int32_t i = 0; i <= oldCount; ++i)
+    for (int32_t i = first; i <= oldCount; ++i)
     {
         uint64_t key = i < oldCount ? old[i] : UINT64_MAX; // no pair's key
         for (; f < found && fresh[f] < key; ++f)
@@ -221,6 +267,7 @@ void m2UpdatePairs(m2World* world)
         }
     }
     world->contacts.pairCount = writer.count;
+    SetChangedContactsAside(world, first);
 
 #ifndef NDEBUG
     // The invariant that hid a reversed read-back for twenty slices:
@@ -258,4 +305,5 @@ void m2PrunePairsOfShape(m2World* world, int32_t shapeIndex)
         }
     }
     world->contacts.pairCount = kept;
+    world->contacts.busyCount = -1; // their places are others now
 }

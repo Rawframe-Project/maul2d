@@ -22,4 +22,12 @@ void m2LinkJoints(m2World* world);
 // Whether a joint between the two bodies forbids their collision.
 M2_NODISCARD bool m2JointsForbidPair(const m2World* world, int32_t bodyA, int32_t bodyB);
 
+// For a body that is disabled or enabled: its joints rest or go on, so they
+// carry nothing until a step solves them, and what they hold is woken.
+void m2RestartJoints(m2World* world, int32_t body);
+
+// For a body that changed its type: a joint without a dynamic end to move
+// carries nothing.
+void m2RestIdleJoints(m2World* world, int32_t body);
+
 #endif // MAUL2D_SRC_JOINT_EDGES_H

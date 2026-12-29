@@ -269,9 +269,49 @@ static void OpenEventWindow(m2World* world)
     world->events.jointBreakEventCount = 0;
 }
 
+// Of the bodies [begin, end), whether a dynamic one stirs, and whether one is
+// kinematic. A body that JUST fell asleep still owes one manifold refresh (its
+// stash can be one solve stale - the same freshness rule the frozen pairs live
+// by), so it counts as stirring.
+static uint8_t Stirring(const m2World* world, int32_t begin, int32_t end, uint8_t* kinematic)
+{
+    const uint8_t* alive = world->bodies.alive;
+    const uint8_t* types = world->bodies.types;
+    const uint8_t* disabled = world->bodies.disabled;
+    const uint8_t* asleep = world->bodies.asleep;
+    const uint8_t* streaks = world->bodies.sleepStreak;
+    uint8_t stirs = 0;
+    uint8_t moves = 0;
+    // One expression a body, so that the compiler does many at once.
+    for (int32_t i = begin; i < end; ++i)
+    {
+        uint8_t awake = (uint8_t)((asleep[i] == 0) | (streaks[i] < 2));
+        stirs |= (uint8_t)((alive[i] != 0) & (types[i] == (uint8_t)m2_dynamicBody) &
+                           (disabled[i] == 0) & awake);
+        moves |= (uint8_t)((alive[i] != 0) & (types[i] == (uint8_t)m2_kinematicBody));
+    }
+    *kinematic = moves;
+    return stirs;
+}
+
+M2_NODISCARD static bool KinematicMoves(const m2World* world, int32_t begin, int32_t end)
+{
+    for (int32_t i = begin; i < end; ++i)
+    {
+        if (world->bodies.alive[i] != 0 && world->bodies.types[i] == (uint8_t)m2_kinematicBody &&
+            (world->bodies.linearVelocities[i].x != 0.0f ||
+             world->bodies.linearVelocities[i].y != 0.0f ||
+             world->bodies.angularVelocities[i] != 0.0f))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Hibernation: when every dynamic body sleeps, no kinematic moves and
 // nothing was teleported, the pipeline provably changes no state (frozen
-// pairs copy themselves, islands rebuild to the same roots, the solver
+// pairs keep their contacts, islands rebuild to the same roots, the solver
 // has no constraints), so the step can skip it bit-identically. Only a
 // disabled body may hold a force then, and the step still clears it.
 M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
@@ -280,29 +320,18 @@ M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
     {
         return false;
     }
-    bool anyoneStirring = false;
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex && !anyoneStirring; ++i)
+    int32_t slots = world->bodies.maxBodyIndex;
+    for (int32_t begin = 0; begin < slots; begin += 64)
     {
-        if (world->bodies.alive[i] == 0)
+        int32_t end = slots - begin < 64 ? slots : begin + 64;
+        uint8_t kinematic = 0;
+        if (Stirring(world, begin, end, &kinematic) != 0 ||
+            (kinematic != 0 && KinematicMoves(world, begin, end)))
         {
-            continue;
-        }
-        if (world->bodies.types[i] == (uint8_t)m2_dynamicBody)
-        {
-            // A body that JUST fell asleep still owes one manifold
-            // refresh (its stash can be one solve stale - the same
-            // freshness rule the frozen-pair skip lives by).
-            anyoneStirring = world->bodies.disabled[i] == 0 &&
-                             (world->bodies.asleep[i] == 0 || world->bodies.sleepStreak[i] < 2);
-        }
-        else if (world->bodies.types[i] == (uint8_t)m2_kinematicBody)
-        {
-            anyoneStirring = world->bodies.linearVelocities[i].x != 0.0f ||
-                             world->bodies.linearVelocities[i].y != 0.0f ||
-                             world->bodies.angularVelocities[i] != 0.0f;
+            return false;
         }
     }
-    return !anyoneStirring;
+    return true;
 }
 
 // Brings the boxes of every moving body around it before the pairs are
@@ -337,8 +366,9 @@ M2_NODISCARD static bool IsSensorPair(const m2World* world, int32_t i)
 // EmitSensorEvents.
 static void EmitTouchEvents(m2World* world)
 {
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    for (int32_t k = 0; k < world->contacts.busyCount; ++k)
     {
+        int32_t i = world->contacts.busyPairs[k];
         uint8_t touchingNow = world->contacts.manifolds[i].pointCount > 0 ? 1 : 0;
         if (touchingNow != world->contacts.pairTouching[i] && !IsSensorPair(world, i))
         {
@@ -384,8 +414,9 @@ M2_NODISCARD static bool SensorPairOverlaps(const m2World* world, int32_t a, int
 // near at the start is reported a step later.
 static void EmitSensorEvents(m2World* world)
 {
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    for (int32_t k = 0; k < world->contacts.busyCount; ++k)
     {
+        int32_t i = world->contacts.busyPairs[k];
         if (!IsSensorPair(world, i))
         {
             continue;
@@ -431,16 +462,18 @@ static void AgeParticles(m2World* world, float dt)
 // computed from these exact transforms.
 static void AgeSleepStreaks(m2World* world)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    const uint8_t* alive = world->bodies.alive;
+    const uint8_t* types = world->bodies.types;
+    const uint8_t* asleep = world->bodies.asleep;
+    uint8_t* streaks = world->bodies.sleepStreak;
+    int32_t slots = world->bodies.maxBodyIndex;
+    // One expression a body, so that the compiler does many at once.
+    for (int32_t i = 0; i < slots; ++i)
     {
-        if (world->bodies.alive[i] == 0 || world->bodies.types[i] != (uint8_t)m2_dynamicBody)
-        {
-            continue;
-        }
-        world->bodies.sleepStreak[i] =
-            world->bodies.asleep[i] != 0
-                ? (uint8_t)(world->bodies.sleepStreak[i] < 2 ? world->bodies.sleepStreak[i] + 1 : 2)
-                : 0;
+        uint8_t next = (uint8_t)(streaks[i] < 2 ? streaks[i] + 1 : 2);
+        next = asleep[i] != 0 ? next : 0;
+        bool dynamic = (alive[i] != 0) & (types[i] == (uint8_t)m2_dynamicBody);
+        streaks[i] = dynamic ? next : streaks[i];
     }
 }
 
@@ -508,6 +541,18 @@ m2Result m2World_Step(m2World* world, float dt, int32_t substepCount)
 }
 
 // The step itself, after the arguments are checked and the step recorded.
+// Lists the pairs of the bodies that woke since so many slept, and returns how many
+// sleep now.
+static int32_t ListIfWoken(m2World* world, int32_t sleepers)
+{
+    int32_t now = m2CountSleepers(world);
+    if (now != sleepers)
+    {
+        m2ListWokenPairs(world);
+    }
+    return now;
+}
+
 static void StepWorld(m2World* world, float dt, int32_t substepCount)
 {
     OpenEventWindow(world);
@@ -530,10 +575,10 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     // the current positions (warm-start impulses carry over through them),
     // then the solver moves the world.
     CheckBoxes(world);
-    world->contacts.oldPairCount = world->contacts.pairCount;
-    m2StashContacts(world);
+    m2SettleContacts(world);
     m2UpdatePairs(world);
     uint64_t tPairs = m2TimeNowNs();
+    int32_t sleepers = m2CountSleepers(world);
     m2UpdateContacts(world);
     m2ClearMoved(world);
     uint64_t tContacts = m2TimeNowNs();
@@ -559,7 +604,11 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
         // linear drag toward the wind velocity, into the same accumulators.
         m2ApplyWind(world, dt);
     }
+    // The particles may have woken a body, and the islands wake those that touch
+    // it: each time their pairs join the list.
+    sleepers = ListIfWoken(world, sleepers);
     m2UpdateIslandsAndWake(world);
+    (void)ListIfWoken(world, sleepers);
     uint64_t tIslands = m2TimeNowNs();
     m2SolveStep(world, dt, substepCount);
     uint64_t tSolve = m2TimeNowNs();

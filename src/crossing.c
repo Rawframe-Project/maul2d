@@ -29,7 +29,7 @@ static int32_t NextMarked(const uint8_t* marks, int32_t i, int32_t count)
 M2_NODISCARD static bool OthersMove(const m2World* world, int32_t movingCount)
 {
     int32_t place = 0;
-    while (place < movingCount && world->bodies.bullets[world->solver.movingBodies[place]] != 0)
+    while (place < movingCount && m2IsBullet(world, world->solver.movingBodies[place]))
     {
         place += 1;
     }
@@ -111,8 +111,7 @@ M2_NODISCARD static bool TakesAlong(const m2World* world, int32_t body, int32_t 
 // does not depend on who is put first.
 M2_NODISCARD static bool Flies(const m2World* world, int32_t body)
 {
-    return world->bodies.bullets[body] != 0 && world->bodies.asleep[body] == 0 &&
-           !m2IsColored(world, body);
+    return m2IsBullet(world, body) && world->bodies.asleep[body] == 0 && !m2IsColored(world, body);
 }
 
 // The way that a bullet would go if nothing stopped it. The place where a sweep
@@ -369,7 +368,7 @@ M2_NODISCARD static bool SurelyFar(const m2World* world, const Area* area, int32
 // that does not fly.
 M2_NODISCARD static bool IsSought(const m2World* world, int32_t body, bool held)
 {
-    return world->bodies.bullets[body] == 0 || (held && !Flies(world, body));
+    return !m2IsBullet(world, body) || (held && !Flies(world, body));
 }
 
 // Lists the shapes that left their boxes in the step and come near the bullets'
@@ -782,7 +781,7 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
         if (apart.gap < BLOCKS_AT)
         {
             // A bullet that this one already overlaps does not hold it back.
-            bool both = world->bodies.bullets[world->shapes.shapeBody[shape]] != 0;
+            bool both = m2IsBullet(world, world->shapes.shapeBody[shape]);
             return !both || t > c->from;
         }
         // How fast the two come closer: what goes along with the body does not.
@@ -825,7 +824,7 @@ M2_NODISCARD static bool Blocks(const m2World* world, const Carry* c, const Carr
                                 int32_t shape, const Obstacle* o)
 {
     int32_t other = world->shapes.shapeBody[shape];
-    if (world->bodies.bullets[other] != 0 && m2BodiesTouch(world, other, c->m.target))
+    if (m2IsBullet(world, other) && m2BodiesTouch(world, other, c->m.target))
     {
         return false;
     }
