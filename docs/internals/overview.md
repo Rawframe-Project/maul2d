@@ -52,13 +52,24 @@ The world calls host code in three places: the task hooks during a step, the deb
 
 `m2World_Step` checks its arguments and returns a status when it refuses, records the step when a journal is running, and runs the step with the host-code count raised:
 
-1. **Collide.** Moved shapes update their broadphase trees, the trees are walked against each other for the pairs of those shapes, entering only branches with a moved one, the pair list is rebuilt in key order, and every pair's manifold is computed again from the current positions, but for three: two polygons that hardly moved against each other keep their contact ([Kept contacts](#kept-contacts)), any other pair whose shapes' tight boxes lie too far apart for a contact gets none, and a frozen pair, whose ends are static or asleep, copies its own forward. Begin and end events are emitted from the difference. A shape counts as moved once its fat box no longer holds it and the reach of a contact around it, so no contact comes without its pair, however wide the fat boxes are. That holds for contacts only: the sweeps of bullets and particles inside a step ask the trees as the step found them, and can miss a shape that has left its box since.
+1. **Collide.** Moved shapes update their broadphase trees, the trees are walked against each other for the pairs of those shapes, entering only branches with a moved one, the pair list is rebuilt in key order, and every pair's manifold is computed again from the current positions, but for three: two polygons that hardly moved against each other keep their contact ([Kept contacts](#kept-contacts)), any other pair whose shapes' tight boxes lie too far apart for a contact gets none, and a frozen pair, whose ends are static or long asleep, is left alone ([Sleepers](#sleepers)). Begin and end events are emitted from the difference. A shape counts as moved once its fat box no longer holds it and the reach of a contact around it, so no contact comes without its pair, however wide the fat boxes are. That holds for contacts only: the sweeps of bullets and particles inside a step ask the trees as the step found them, and can miss a shape that has left its box since.
 2. **Fluids and fields.** Particles solve once per step against frozen pairs and age; water volumes and wind add their forces to the same accumulators gravity uses.
 3. **Islands.** Bodies joined by touching contacts and joints are unioned into islands; an island with an awake member or a moving kinematic neighbor wakes whole.
 4. **Solve.** Contacts are planned into graph-colored blocks and solved with the joints in substeps: forces in, warm start, a biased pass that pushes overlap and joint error out, integration, continuous collision for bullets, then an unbiased relax pass. Restitution, the stored impulses for the next step's warm start, a sweep of the other fast dynamic bodies against static shapes, and the break check run once per step after the substeps.
 5. **Sleep.** Each island accounts its members' rest time; one that has rested long enough sleeps whole.
 
 When every dynamic body sleeps and nothing kinematic moves, the world hibernates: the step only counts itself and drops the forces a disabled body was given.
+
+### Sleepers
+
+While some bodies sleep and others move, a step passes by the sleepers. It makes two lists, both in ascending order, so a pass that walks one does what a walk over everything would:
+
+- **The busy pairs** (`contacts.busyPairs`) are all pairs but the frozen ones, whose ends are static or have slept for two step ends, and whose shapes did not move. A frozen contact stays where it is: contacts change their places only from the first new or lost pair on. The contacts, the events, the islands and the choice of what to solve walk the busy pairs.
+- **The moving bodies** (`solver.movingBodies`) are those the integrator moves. The sweeps, the marking of the boxes that were left and the sleep timers walk them. A sleeper's solver state is not written; debug builds fill it with what is no number.
+
+The islands of sleepers are built only in a step that may wake one: when a contact or joint links it to somebody awake, a kinematic body moves against it, or a joint of it has a break limit. When somebody woke, the pairs of those bodies join the busy ones.
+
+Both lists come from the state in every step. Only the first frozen step of a contact looks back at the last list, to mark its points as persisted; a restore, or a call that takes pairs away, makes that list unknown, and the next step looks at every pair once.
 
 ## How the parts fit
 

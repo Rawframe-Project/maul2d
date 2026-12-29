@@ -22,6 +22,15 @@ static inline float m2ResolveSleepThreshold(float threshold)
 void m2UpdateIslandsAndWake(m2World* world);
 void m2UpdateSleep(m2World* world, float dt);
 
+// How many bodies sleep. Within a step the number only falls until
+// m2UpdateSleep: while it is the same, nobody woke.
+int32_t m2CountSleepers(const m2World* world);
+
+M2_NODISCARD static inline bool m2IsAwakeDynamic(const m2World* world, int32_t body)
+{
+    return world->bodies.types[body] == (uint8_t)m2_dynamicBody && world->bodies.asleep[body] == 0;
+}
+
 // Wakes a dynamic body; static and kinematic bodies never sleep.
 static inline void m2WakeIfDynamic(m2World* world, int32_t body)
 {

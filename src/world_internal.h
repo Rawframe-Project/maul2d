@@ -315,12 +315,18 @@ typedef struct m2Contacts
     uint64_t* pairScratch;
     m2Manifold* manifolds;
     m2KeptContact* keptContacts; // what a contact goes on by over steps
-    int32_t oldPairCount;        // step-transient
-    uint64_t* oldPairScratch;    // step-transient
-    uint64_t* pairMergeScratch;  // step-transient: room to sort the found pairs
-    int32_t pairsDropped;        // candidate pairs dropped by the last update (table full)
-    // The last step's manifolds and kept contacts, which m2StashContacts
-    // swaps with the arrays above; step-transient.
+    // The pairs whose contacts a step brings up to date, in pair order: all but
+    // the frozen ones. -1 when a call moved the pairs or a restore set them.
+    // Derived, never saved.
+    int32_t* busyPairs;
+    int32_t busyCount;
+    int32_t firstChanged;       // the first pair the last search put elsewhere; step-transient
+    int32_t oldPairCount;       // step-transient
+    uint64_t* oldPairScratch;   // step-transient
+    uint64_t* pairMergeScratch; // step-transient: room to sort the found pairs
+    int32_t pairsDropped;       // candidate pairs dropped by the last update (table full)
+    // Where m2StashContacts sets manifolds and kept contacts aside;
+    // step-transient.
     m2Manifold* manifoldScratch;
     m2KeptContact* keptScratch;
     // What a contact's rows are made from, over steps: derived, never saved.
@@ -366,6 +372,7 @@ typedef struct m2SolverScratch
     // Per body slot, and the padding lanes' dummy after them.
     m2BodyState* bodyStates;
     int32_t* movingBodies;    // the bodies the integrator moves, ascending (step-transient)
+    int32_t movingCount;      // how many, once the step has solved (step-transient)
     m2BodyKick* bodyKicks;    // per moving body, by its place in movingBodies (step-transient)
     void* constraintScratch;  // a contact constraint per pair, then a joint one per joint
     void* contactBlocks;      // wide SoA blocks, then what each was made from

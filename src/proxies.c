@@ -193,11 +193,22 @@ bool m2BoxesFit(const m2World* world)
 
 void m2RefitLeavers(m2World* world)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    const uint8_t* left = world->solver.leftBoxes;
+    int32_t slots = world->bodies.maxBodyIndex;
+    for (int32_t begin = 0; begin < slots; begin += 8)
     {
-        if (world->solver.leftBoxes[i] != 0)
+        int32_t end = slots - begin < 8 ? slots : begin + 8;
+        uint64_t any = 1;
+        if (end - begin == 8)
         {
-            m2RefitBodyProxies(world, i);
+            memcpy(&any, left + begin, sizeof(any)); // most bodies are in their boxes
+        }
+        for (int32_t i = begin; i < end && any != 0; ++i)
+        {
+            if (left[i] != 0)
+            {
+                m2RefitBodyProxies(world, i);
+            }
         }
     }
 }

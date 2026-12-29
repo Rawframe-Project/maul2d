@@ -188,8 +188,8 @@ void m2KeptGroupGoesOn(m2World* world, const m2KeptGroup* group, bool done[M2_KE
         // The lanes past the group's end repeat its first pair.
         int32_t k = lane < group->count ? lane : 0;
         uint64_t key = world->contacts.pairKeys[group->pairs[k]];
-        ReadLane(world, &world->contacts.manifoldScratch[group->old[k]],
-                 &world->contacts.keptScratch[group->old[k]], (int32_t)(key >> 32),
+        ReadLane(world, &world->contacts.manifolds[group->pairs[k]],
+                 &world->contacts.keptContacts[group->pairs[k]], (int32_t)(key >> 32),
                  (int32_t)(key & 0xFFFFFFFFu), &from, lane);
     }
     float separations[2][M2_KEPT_LANES];
@@ -207,8 +207,6 @@ void m2KeptGroupGoesOn(m2World* world, const m2KeptGroup* group, bool done[M2_KE
             continue;
         }
         m2Manifold* manifold = &world->contacts.manifolds[pair];
-        *manifold = world->contacts.manifoldScratch[group->old[lane]];
-        world->contacts.keptContacts[pair] = world->contacts.keptScratch[group->old[lane]];
 #ifndef NDEBUG
         m2Manifold alone = *manifold;
         M2_ASSERT(m2ContactGoesOn(world, shapeA, shapeB, &world->contacts.keptContacts[pair],

@@ -68,44 +68,90 @@ M2_NODISCARD static bool IsDynamic(const m2World* world, int32_t i)
     return world->bodies.types[i] == (uint8_t)m2_dynamicBody;
 }
 
-// Joins the bodies of touching contacts, in pair order, and notes in
-// disturbed the bodies a moving kinematic one touches.
-static void JoinContacts(m2World* world, int32_t* parent, uint8_t* disturbed)
+// Whether a contact or a joint carries a wake between two dynamic bodies: one of
+// them sleeps and the other does not.
+M2_NODISCARD static bool Wakes(const m2World* world, int32_t bodyA, int32_t bodyB)
 {
-    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
-    {
-        if (world->contacts.pairTouching[i] == 0)
-        {
-            continue;
-        }
-        int32_t sa = (int32_t)(world->contacts.pairKeys[i] >> 32);
-        int32_t sb = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-        if (world->shapes.shapeSensor[sa] != 0 || world->shapes.shapeSensor[sb] != 0)
-        {
-            continue; // sensors never couple islands or disturb sleep
-        }
-        int32_t bodyA = world->shapes.shapeBody[sa];
-        int32_t bodyB = world->shapes.shapeBody[sb];
-        bool dynA = IsDynamic(world, bodyA);
-        bool dynB = IsDynamic(world, bodyB);
-        if (dynA && dynB)
-        {
-            Union(parent, bodyA, bodyB);
-        }
-        else if (dynA || dynB)
-        {
-            int32_t dynamic = dynA ? bodyA : bodyB;
-            int32_t other = dynA ? bodyB : bodyA;
-            if (world->bodies.types[other] == (uint8_t)m2_kinematicBody && !BodySlow(world, other))
-            {
-                disturbed[dynamic] = 1;
-            }
-        }
-    }
+    return (world->bodies.asleep[bodyA] != 0) != (world->bodies.asleep[bodyB] != 0);
 }
 
-// Joints connect islands exactly like touching contacts do.
-static void JoinJoints(m2World* world, int32_t* parent)
+// What a contact does to the islands.
+typedef struct m2Link
+{
+    int32_t a; // two dynamic bodies it joins, or -1
+    int32_t b;
+    int32_t disturbed; // a dynamic body that a moving kinematic one touches, or -1
+} m2Link;
+
+static m2Link LinkOf(const m2World* world, int32_t pair)
+{
+    m2Link link = {-1, -1, -1};
+    int32_t sa = (int32_t)(world->contacts.pairKeys[pair] >> 32);
+    int32_t sb = (int32_t)(world->contacts.pairKeys[pair] & 0xFFFFFFFFu);
+    if (world->contacts.pairTouching[pair] == 0 || world->shapes.shapeSensor[sa] != 0 ||
+        world->shapes.shapeSensor[sb] != 0)
+    {
+        return link; // sensors never couple islands or disturb sleep
+    }
+    int32_t bodyA = world->shapes.shapeBody[sa];
+    int32_t bodyB = world->shapes.shapeBody[sb];
+    bool dynA = IsDynamic(world, bodyA);
+    bool dynB = IsDynamic(world, bodyB);
+    if (dynA && dynB)
+    {
+        link.a = bodyA;
+        link.b = bodyB;
+        return link;
+    }
+    int32_t other = dynA ? bodyB : bodyA;
+    if ((dynA || dynB) && world->bodies.types[other] == (uint8_t)m2_kinematicBody &&
+        !BodySlow(world, other))
+    {
+        link.disturbed = dynA ? bodyA : bodyB;
+    }
+    return link;
+}
+
+// Joins the bodies of touching contacts, in pair order, and notes in
+// disturbed the bodies a moving kinematic one touches. Without `all` it reads the
+// busy pairs alone, and returns false when a sleeper must wake.
+M2_NODISCARD static bool JoinContacts(m2World* world, int32_t* parent, uint8_t* disturbed, bool all)
+{
+    int32_t count = all ? world->contacts.pairCount : world->contacts.busyCount;
+    for (int32_t k = 0; k < count; ++k)
+    {
+        m2Link link = LinkOf(world, all ? k : world->contacts.busyPairs[k]);
+        bool wakes = (link.a >= 0 && Wakes(world, link.a, link.b)) ||
+                     (link.disturbed >= 0 && world->bodies.asleep[link.disturbed] != 0);
+        if (!all && wakes)
+        {
+            return false;
+        }
+        if (link.a >= 0)
+        {
+            Union(parent, link.a, link.b);
+        }
+        if (link.disturbed >= 0)
+        {
+            disturbed[link.disturbed] = 1;
+        }
+    }
+    return true;
+}
+
+// A joint between sleepers that may break wakes them after the islands are
+// built.
+M2_NODISCARD static bool MayWakeLater(const m2World* world, int32_t joint)
+{
+    return (world->joints.jointBreakForce[joint] != 0.0f ||
+            world->joints.jointBreakTorque[joint] != 0.0f) &&
+           (world->bodies.asleep[world->joints.jointBodyA[joint]] != 0 ||
+            world->bodies.asleep[world->joints.jointBodyB[joint]] != 0);
+}
+
+// Joints connect islands exactly like touching contacts do. Without `all` it
+// returns false when a sleeper must wake, or may.
+M2_NODISCARD static bool JoinJoints(m2World* world, int32_t* parent, bool all)
 {
     for (int32_t j = 0; j < world->joints.maxJointIndex; ++j)
     {
@@ -117,23 +163,32 @@ static void JoinJoints(m2World* world, int32_t* parent)
         }
         int32_t bodyA = world->joints.jointBodyA[j];
         int32_t bodyB = world->joints.jointBodyB[j];
+        if (!all && MayWakeLater(world, j))
+        {
+            return false;
+        }
         if (IsDynamic(world, bodyA) && IsDynamic(world, bodyB))
         {
+            if (!all && Wakes(world, bodyA, bodyB))
+            {
+                return false;
+            }
             Union(parent, bodyA, bodyB);
         }
     }
+    return true;
 }
 
-M2_NODISCARD static bool AnyoneSleeps(const m2World* world)
+int32_t m2CountSleepers(const m2World* world)
 {
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    const uint8_t* asleep = world->bodies.asleep;
+    int32_t slots = world->bodies.maxBodyIndex;
+    int32_t count = 0;
+    for (int32_t i = 0; i < slots; ++i)
     {
-        if (world->bodies.asleep[i] != 0 && world->bodies.alive[i] != 0)
-        {
-            return true;
-        }
+        count += asleep[i];
     }
-    return false;
+    return count;
 }
 
 // Wakes the islands that have an awake or a disturbed member.
@@ -158,48 +213,66 @@ static void WakeIslands(m2World* world, const int32_t* root, uint8_t* disturbed)
     }
 }
 
+// Every body an island of its own, and none disturbed.
+static void StartIslands(m2World* world)
+{
+    int32_t* parent = world->solver.islandParent;
+    int32_t slots = world->bodies.maxBodyIndex;
+    for (int32_t i = 0; i < slots; ++i)
+    {
+        parent[i] = i;
+    }
+    memset(world->solver.islandDisturbed, 0, (size_t)world->bodies.maxBodyIndex);
+}
+
+// Min-root union: every path leads downward in index space, so going up the slots
+// each parent already names its root, and from then on islandParent holds every
+// body's root. The sleep pass does the same for the bodies it walks.
+static void NameRoots(m2World* world)
+{
+    int32_t* parent = world->solver.islandParent;
+    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    {
+        M2_ASSERT(parent[i] <= i);
+        parent[i] = parent[parent[i]];
+    }
+}
+
 // Pre-solve: builds the islands over touching contacts and joints, and
 // wakes those that have any awake member or a moving-kinematic toucher.
-// Without a sleeper and with sleep off, nothing reads them.
+// Without a sleeper and with sleep off, nothing reads them. While no sleeper
+// wakes, only the islands of the awake are built: nothing reads the others.
 void m2UpdateIslandsAndWake(m2World* world)
 {
-    bool sleepers = AnyoneSleeps(world);
+    bool sleepers = m2CountSleepers(world) != 0;
     if (!sleepers && world->sleepEnabled == 0)
     {
         return;
     }
     int32_t* parent = world->solver.islandParent;
     uint8_t* disturbed = world->solver.islandDisturbed;
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    StartIslands(world);
+    if (JoinJoints(world, parent, false) && JoinContacts(world, parent, disturbed, false))
     {
-        parent[i] = i;
-        disturbed[i] = 0;
+        return;
     }
-    JoinContacts(world, parent, disturbed);
-    JoinJoints(world, parent);
-    // Min-root union: every path leads downward in index space, so going up
-    // the slots each parent already names its root, and from here on
-    // islandParent holds every body's root.
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
-    {
-        M2_ASSERT(parent[i] <= i);
-        parent[i] = parent[parent[i]];
-    }
-    if (sleepers)
-    {
-        WakeIslands(world, parent, disturbed);
-    }
+    StartIslands(world);
+    (void)JoinContacts(world, parent, disturbed, true);
+    (void)JoinJoints(world, parent, true);
+    NameRoots(world);
+    WakeIslands(world, parent, disturbed);
 }
 
-// The bodies the sleep pass accounts: alive, dynamic and awake.
+// The bodies the sleep pass accounts, of those the step moved: dynamic and awake.
+// A disabled one needs none: it does not move, and its timer is 0.
 M2_NODISCARD static bool AwakeDynamic(const m2World* world, int32_t i)
 {
-    return world->bodies.alive[i] != 0 && IsDynamic(world, i) && world->bodies.asleep[i] == 0;
+    return IsDynamic(world, i) && world->bodies.asleep[i] == 0;
 }
 
 M2_NODISCARD static bool MayDrowse(const m2World* world, int32_t i)
 {
-    return world->bodies.sleepEnables[i] != 0 && world->bodies.disabled[i] == 0;
+    return world->bodies.sleepEnables[i] != 0;
 }
 
 // Advances each awake body's sleep timer; one fast member resets the
@@ -207,19 +280,23 @@ M2_NODISCARD static bool MayDrowse(const m2World* world, int32_t i)
 // window.
 M2_NODISCARD static bool AdvanceSleepTimers(m2World* world, float dt)
 {
-    const int32_t* root = world->solver.islandParent;
+    int32_t* root = world->solver.islandParent;
     uint8_t* islandFast = world->solver.islandDisturbed; // reuse scratch
     memset(islandFast, 0, (size_t)world->bodies.maxBodyIndex);
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t k = 0; k < world->solver.movingCount; ++k)
     {
+        int32_t i = world->solver.movingBodies[k];
+        M2_ASSERT(root[i] <= i);
+        root[i] = root[root[i]]; // an awake body's island is awake, and in this list
         if (AwakeDynamic(world, i) && !BodySlow(world, i))
         {
             islandFast[root[i]] = 1;
         }
     }
     bool ripe = false;
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t k = 0; k < world->solver.movingCount; ++k)
     {
+        int32_t i = world->solver.movingBodies[k];
         if (!AwakeDynamic(world, i))
         {
             continue;
@@ -242,15 +319,17 @@ static void SleepReadyIslands(m2World* world)
     const int32_t* root = world->solver.islandParent;
     uint8_t* objected = world->solver.islandDisturbed; // reuse scratch: a member is not ready
     memset(objected, 0, (size_t)world->bodies.maxBodyIndex);
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t k = 0; k < world->solver.movingCount; ++k)
     {
+        int32_t i = world->solver.movingBodies[k];
         if (AwakeDynamic(world, i) && world->bodies.sleepTimes[i] < M2_TIME_TO_SLEEP)
         {
             objected[root[i]] = 1;
         }
     }
-    for (int32_t i = 0; i < world->bodies.maxBodyIndex; ++i)
+    for (int32_t k = 0; k < world->solver.movingCount; ++k)
     {
+        int32_t i = world->solver.movingBodies[k];
         if (!AwakeDynamic(world, i) || objected[root[i]] != 0)
         {
             continue;

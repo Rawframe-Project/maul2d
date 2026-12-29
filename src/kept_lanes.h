@@ -15,8 +15,7 @@
 typedef struct m2KeptGroup
 {
     int32_t count;
-    int32_t pairs[M2_KEPT_LANES]; // their places in the pair list now
-    int32_t old[M2_KEPT_LANES];   // and in the last step's
+    int32_t pairs[M2_KEPT_LANES]; // their places in the pair list
 } m2KeptGroup;
 
 // Lets those contacts of a group go on that do so for sure: writes the
