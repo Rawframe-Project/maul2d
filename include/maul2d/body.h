@@ -341,7 +341,8 @@ extern "C"
     /// Takes a body out of the simulation without destroying it, or puts
     /// it back where it was. A disabled body's shapes leave the broadphase
     /// (contacts end, riders wake), its joints stay attached but inert, and
-    /// queries stop seeing it. Setting the state a body already has changes
+    /// queries stop seeing it. An inert joint carries no force and does not
+    /// break, and what it held is awake. Setting the state a body already has changes
     /// nothing and records nothing. A stale id counts one misuse.
     /// Journaled.
     ///
