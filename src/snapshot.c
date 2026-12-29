@@ -245,6 +245,7 @@ static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffe
     m2ClearJointEdges(world);
     m2StateLoad(world, &block);
     m2LinkJoints(world);
+    world->contacts.busyCount = -1;
     world->broadphase.boxesUnchecked = 1;
     world->solver.preparedBlocks = 0;
     memset(world->shapes.sweepSizes, 0, (size_t)world->shapes.maxShapeIndex * sizeof(m2SweepSize));

@@ -110,14 +110,15 @@ M2_NODISCARD static bool PairSolves(const m2World* world, int32_t shapeA, int32_
 
 void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t begin, int32_t end)
 {
-    for (int32_t i = begin; i < end; ++i)
+    for (int32_t k = begin; k < end; ++k)
     {
+        int32_t i = world->contacts.busyPairs[k];
         const m2Manifold* manifold = &world->contacts.manifolds[i];
         int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
         int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
         if (manifold->pointCount == 0 || !PairSolves(world, shapeA, shapeB))
         {
-            world->contacts.pairScratch[i] = 0;
+            world->contacts.pairScratch[k] = 0;
             continue;
         }
         m2ContactConstraint* c = constraints + i;
@@ -133,7 +134,7 @@ void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t 
         M2_ASSERT(c->invMassA + c->invMassB > 0.0f);
         c->pointCount = manifold->pointCount;
         int32_t dummy = world->bodies.bodyCapacity;
-        world->contacts.pairScratch[i] =
+        world->contacts.pairScratch[k] =
             m2ContactEdge(IsDynamic(world, c->bodyA) ? c->bodyA : dummy,
                           IsDynamic(world, c->bodyB) ? c->bodyB : dummy, c->pointCount);
     }

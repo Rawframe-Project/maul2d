@@ -103,13 +103,20 @@ static int32_t ColorPlainly(const Pair* pairs, const uint32_t* taken, int32_t* o
     return count;
 }
 
+// Where a pair of the test stands in the pair list: others, which sleep, lie
+// between them.
+static int32_t PlaceOf(int32_t pair)
+{
+    return pair + pair / 7;
+}
+
 static void TestContactsTakeTheLowestFreeColor(void)
 {
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = BODIES;
     def.shapeCapacity = 256;
     m2World* world = NewWorld(&def);
-    CHECK(world->contacts.pairCapacity >= PAIRS, "the world has room for the pairs");
+    CHECK(world->contacts.pairCapacity >= PlaceOf(PAIRS), "the world has room for the pairs");
     int32_t overflowed = 0;
     int32_t wrong = 0;
     for (int32_t round = 0; round < 200; ++round)
@@ -127,8 +134,9 @@ static void TestContactsTakeTheLowestFreeColor(void)
         {
             world->contacts.pairScratch[i] =
                 pairs[i].points == 0 ? 0 : m2ContactEdge(pairs[i].a, pairs[i].b, pairs[i].points);
+            world->contacts.busyPairs[i] = PlaceOf(i);
         }
-        world->contacts.pairCount = PAIRS;
+        world->contacts.busyCount = PAIRS;
         int32_t colorStart[M2_GRAPH_COLORS + 2];
         int32_t twoCount[M2_GRAPH_COLORS + 1];
         int32_t count = m2ColorContacts(world, colorStart, twoCount);
@@ -136,9 +144,11 @@ static void TestContactsTakeTheLowestFreeColor(void)
         int32_t order[PAIRS];
         int32_t starts[M2_GRAPH_COLORS + 2];
         int32_t expected = ColorPlainly(pairs, taken, order, starts);
-        bool same =
-            count == expected && memcmp(colorStart, starts, sizeof(starts)) == 0 &&
-            memcmp(world->solver.colorOrder, order, (size_t)expected * sizeof(int32_t)) == 0;
+        bool same = count == expected && memcmp(colorStart, starts, sizeof(starts)) == 0;
+        for (int32_t k = 0; same && k < expected; ++k)
+        {
+            same = world->solver.colorOrder[k] == PlaceOf(order[k]);
+        }
         for (int32_t c = 0; same && c < M2_GRAPH_COLORS; ++c)
         {
             int32_t twos = 0;
@@ -153,7 +163,7 @@ static void TestContactsTakeTheLowestFreeColor(void)
     }
     CHECK(wrong == 0, "every contact has the color and the place of the plain rule");
     CHECK(overflowed > 0 && overflowed < 200, "with some rounds past the last color");
-    world->contacts.pairCount = 0;
+    world->contacts.busyCount = 0;
     m2DestroyWorld(world);
 }
 

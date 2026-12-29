@@ -9,6 +9,7 @@
 
 #include "helpers.h"
 #include "test_harness.h"
+#include "world_internal.h"
 
 #include "maul2d/base.h"
 #include "maul2d/maul2d.h"
@@ -682,8 +683,302 @@ static void TestSensorKeepsNobodyAwake(void)
     m2DestroyWorld(world);
 }
 
+// Stacks that sleep, a ball that flies over them and lands on one, a lift that
+// lifts another, and calls that wake, take away and move.
+static m2World* SleepersScene(m2BodyId boxes[24])
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    AddSlab(world, -0.5);
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        boxes[i] = AddBox(world, -11.0 + 2.0 * (double)(i / 3), 0.5 + (double)(i % 3));
+    }
+    for (int32_t n = 0; n < 90; ++n)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){-14.0, 5.0};
+    bd.linearVelocity = (m2Vec2){16.0f, 2.0f};
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle ball = {{0.0f, 0.0f}, 0.3f};
+    NewCircleShape(world, NewBody(world, &bd), &sd, &ball);
+    bd.type = m2_kinematicBody;
+    bd.position = (m2Pos2){9.0, -0.4};
+    bd.linearVelocity = (m2Vec2){0.0f, 0.2f};
+    m2Polygon lift = m2MakeBox(0.4f, 0.1f);
+    NewPolygonShape(world, NewBody(world, &bd), &sd, &lift);
+    return world;
+}
+
+static void DisturbSleepers(m2World* world, const m2BodyId boxes[24], int32_t step)
+{
+    if (step == 40)
+    {
+        DestroyBody(world, boxes[4]); // from the middle of a stack
+    }
+    if (step == 100)
+    {
+        m2Body_SetTransform(world, boxes[8], (m2Pos2){-7.3, 2.6}, m2MakeRot(0.1f));
+    }
+    if (step == 130)
+    {
+        m2Body_ApplyLinearImpulse(world, boxes[15], (m2Vec2){1.5f, 0.0f});
+    }
+}
+
+// A step goes on from what the last one listed as busy; a restored world lists
+// everything anew. Both must come to the same bits, and contacts.
+static void TestRestoredSleepersGoOnAlike(void)
+{
+    enum
+    {
+        MOST = 256
+    };
+    m2BodyId boxes[2][24];
+    m2World* worlds[2];
+    for (int32_t w = 0; w < 2; ++w)
+    {
+        worlds[w] = SleepersScene(boxes[w]);
+    }
+    int64_t size = m2World_GetSnapshotSize(worlds[1]);
+    void* bytes = malloc((size_t)size);
+    int32_t differ = 0;
+    int32_t asleepMost = 0;
+    int32_t asleepLeast = 24;
+    for (int32_t n = 0; n < 240; ++n)
+    {
+        static m2ContactData data[2][MOST];
+        int32_t counts[2];
+        for (int32_t w = 0; w < 2; ++w)
+        {
+            DisturbSleepers(worlds[w], boxes[w], n);
+            Step(worlds[w], 1.0f / 60.0f, 4);
+            memset(data[w], 0, sizeof(data[w]));
+            counts[w] = m2World_GetContactData(worlds[w], data[w], MOST);
+        }
+        differ += m2World_Hash(worlds[0]) != m2World_Hash(worlds[1]) || counts[0] != counts[1] ||
+                  memcmp(data[0], data[1], sizeof(data[0])) != 0;
+        int64_t written = 0;
+        CHECK(m2World_Snapshot(worlds[1], bytes, size, &written) == m2_success, "it is saved");
+        CHECK(m2World_Restore(worlds[1], bytes, written) == m2_success, "and restored");
+        int32_t asleep = 0;
+        for (int32_t i = 0; i < 24; ++i)
+        {
+            asleep +=
+                m2Body_IsValid(worlds[0], boxes[0][i]) && !m2Body_IsAwake(worlds[0], boxes[0][i]);
+        }
+        asleepMost = asleep > asleepMost ? asleep : asleepMost;
+        asleepLeast = asleep < asleepLeast ? asleep : asleepLeast;
+    }
+    CHECK(differ == 0, "each step ends alike");
+    CHECK(asleepMost >= 18 && asleepLeast <= 15, "some sleep on while others wake");
+    free(bytes);
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+}
+
+// Points of touching contacts that are not marked as persisted.
+static int32_t FreshPoints(const m2World* world)
+{
+    int32_t fresh = 0;
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        const m2Manifold* m = &world->contacts.manifolds[i];
+        for (int32_t k = 0; k < m->pointCount; ++k)
+        {
+            fresh += (m->points[k].flags & 1) == 0 ? 1 : 0;
+        }
+    }
+    return fresh;
+}
+
+// A box that drifts to a floor and falls asleep on its way, so that from some
+// heights its contact is first found once it sleeps. Its first frozen step marks
+// the points as persisted, in a world restored just before it too.
+static void TestFirstFrozenStepMarksThePoints(void)
+{
+    int32_t foundAsleep = 0;
+    int32_t unlike = 0;
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        def.bodyCapacity = 8;
+        def.shapeCapacity = 8;
+        m2World* world = NewWorld(&def);
+        AddSlab(world, -0.5);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.linearVelocity = (m2Vec2){0.0f, -1.0f};
+        bd.sleepThreshold = 2.0f;
+        bd.position = (m2Pos2){0.0, 1.02 + 0.001 * (double)i};
+        m2BodyId box = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon unit = m2MakeBox(0.5f, 0.5f);
+        NewPolygonShape(world, box, &sd, &unit);
+        bd.sleepThreshold = 0.0f;
+        bd.position = (m2Pos2){0.0, 30.0};
+        m2Circle ball = {{0.0f, 0.0f}, 0.3f};
+        NewCircleShape(world, NewBody(world, &bd), &sd, &ball); // goes on moving
+        int64_t size = m2World_GetSnapshotSize(world);
+        void* bytes = malloc((size_t)size);
+        for (int32_t n = 0; n < 40; ++n)
+        {
+            int64_t written = 0;
+            CHECK(m2World_Snapshot(world, bytes, size, &written) == m2_success, "it is saved");
+            m2World* restored = NewWorld(&def); // one that has made no step
+            CHECK(m2World_Restore(restored, bytes, written) == m2_success, "and restored");
+            Step(world, 1.0f / 60.0f, 4);
+            Step(restored, 1.0f / 60.0f, 4);
+            unlike += m2World_Hash(world) != m2World_Hash(restored);
+            m2DestroyWorld(restored);
+            foundAsleep += !m2Body_IsAwake(world, box) && FreshPoints(world) > 0 ? 1 : 0;
+        }
+        CHECK(!m2Body_IsAwake(world, box), "the box sleeps");
+        CHECK(FreshPoints(world) == 0, "every point of a frozen contact is marked");
+        free(bytes);
+        m2DestroyWorld(world);
+    }
+    CHECK(foundAsleep > 0, "some contacts are found once the box sleeps");
+    CHECK(unlike == 0, "a restored world marks them in the same step");
+}
+
+// A ball falls on a stack that sleeps. In the step in which it wakes the stack, all
+// of its contacts are solved, as when a call woke it just before.
+static void TestStackWokenByAHitIsSolvedAtOnce(void)
+{
+    int32_t wakesAt = -1;
+    m2Pos2 places[2][4];
+    for (int32_t w = 0; w < 2; ++w)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        AddSlab(world, -0.5);
+        m2BodyId stack[4];
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            stack[i] = AddBox(world, 0.0, 0.5 + (double)i);
+        }
+        for (int32_t n = 0; n < 90; ++n)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        CHECK(!m2Body_IsAwake(world, stack[0]), "the stack sleeps");
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){0.1, 5.5};
+        bd.linearVelocity = (m2Vec2){0.0f, -6.0f};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.4f};
+        NewCircleShape(world, NewBody(world, &bd), &sd, &ball);
+        for (int32_t n = 0; n < 60 && (w == 0 ? wakesAt < 0 : n <= wakesAt); ++n)
+        {
+            for (int32_t i = 0; i < 4 && w == 1 && n == wakesAt; ++i)
+            {
+                m2Body_SetAwake(world, stack[i], true);
+            }
+            Step(world, 1.0f / 60.0f, 4);
+            wakesAt = w == 0 && m2Body_IsAwake(world, stack[0]) ? n : wakesAt;
+        }
+        for (int32_t i = 0; i < 4; ++i)
+        {
+            places[w][i] = m2Body_GetPosition(world, stack[i]);
+        }
+        m2DestroyWorld(world);
+    }
+    CHECK(wakesAt > 0, "the ball wakes the stack");
+    CHECK(memcmp(places[0], places[1], sizeof(places[0])) == 0, "both stacks end alike");
+}
+
+// A joint that breaks between steps' sleepers wakes what it held, and the step
+// counts the rest of the body it woke.
+static void TestBreakThatWakesCountsTheRest(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2BodyDef gd = m2DefaultBodyDef();
+    m2BodyId ground = NewBody(world, &gd);
+    m2BodyId box = AddBox(world, 0.0, -2.0);
+    m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+    jd.bodyIdA = ground;
+    jd.bodyIdB = box;
+    jd.localAnchorB = (m2Vec2){0.0f, 2.0f};
+    m2JointId joint = NewRevoluteJoint(world, &jd);
+    for (int32_t n = 0; n < 60; ++n)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m2Body_IsAwake(world, box), "the hanging box sleeps");
+    AddBox(world, 20.0, 0.0); // falls, so the world does not rest
+    m2Joint_SetBreakLimits(world, joint, 0.01f, 0.0f);
+    m2Body_SetAwake(world, box, false);
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(!m2Joint_IsValid(world, joint), "the joint breaks");
+    CHECK(m2Body_IsAwake(world, box), "and wakes the box");
+    CHECK(world->bodies.sleepTimes[box.index1 - 1] == 1.0f / 60.0f, "which rested in this step");
+    m2DestroyWorld(world);
+}
+
+// Drops of water fall on the first of two crates that touch and sleep. The second
+// wakes in the same step, and a world restored just before goes on alike.
+static void TestWaterWakesTheNeighborToo(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.particleCapacity = 64;
+    m2World* world = NewWorld(&def);
+    AddSlab(world, -0.5);
+    m2BodyId crates[3];
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        crates[i] = AddBox(world, 1.0 * (double)i, 0.5);
+    }
+    for (int32_t n = 0; n < 90; ++n)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+    }
+    CHECK(!m2Body_IsAwake(world, crates[0]) && !m2Body_IsAwake(world, crates[2]), "they sleep");
+    m2ParticleDef pd = m2DefaultParticleDef();
+    pd.position = (m2Pos2){-0.4, 1.6};
+    pd.velocity = (m2Vec2){0.0f, -4.0f};
+    m2ParticleId drop;
+    CHECK(m2CreateParticle(world, &pd, &drop) == m2_success, "a drop falls");
+    int64_t size = m2World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)size);
+    int32_t late = 0;
+    int32_t unlike = 0;
+    for (int32_t n = 0; n < 60; ++n)
+    {
+        int64_t written = 0;
+        CHECK(m2World_Snapshot(world, bytes, size, &written) == m2_success, "it is saved");
+        m2World* restored = NewWorld(&def);
+        CHECK(m2World_Restore(restored, bytes, written) == m2_success, "and restored");
+        Step(world, 1.0f / 60.0f, 4);
+        Step(restored, 1.0f / 60.0f, 4);
+        unlike += m2World_Hash(world) != m2World_Hash(restored);
+        m2DestroyWorld(restored);
+        late += m2Body_IsAwake(world, crates[0]) != m2Body_IsAwake(world, crates[2]);
+        if (m2Body_IsAwake(world, crates[0]))
+        {
+            break;
+        }
+    }
+    CHECK(m2Body_IsAwake(world, crates[0]), "the drop wakes the first");
+    CHECK(late == 0, "and its neighbors with it");
+    CHECK(unlike == 0, "a restored world does the same");
+    free(bytes);
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
+    TestWaterWakesTheNeighborToo();
+    TestFirstFrozenStepMarksThePoints();
+    TestStackWokenByAHitIsSolvedAtOnce();
+    TestBreakThatWakesCountsTheRest();
+    TestRestoredSleepersGoOnAlike();
     ExpectRowSleepsTogether(true);
     ExpectRowSleepsTogether(false);
     TestSleeperWakesWithSleepOff();
