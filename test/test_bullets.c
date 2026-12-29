@@ -1095,12 +1095,37 @@ static void TestComingPlateStopsTheWay(void)
         Mover comes = {
             i == 0 ? m2_kinematicBody : m2_dynamicBody, {-0.16, 0.0}, {60.0f, 0.0f}, 0.0f, false};
         AddBall(world, comes, 0.05f);
-        Mover plate = {m2_kinematicBody, {i == 0 ? 0.5 : 1.2, 0.0}, {-66.0f, 0.0f}, 0.0f, false};
+        Mover plate = {m2_kinematicBody, {i == 0 ? 0.5 : 1.4, 0.0}, {-66.0f, 0.0f}, 0.0f, false};
         AddBox(world, plate, 0.02f, 0.5f);
         Step(world, s_step, 4);
         double x = m2Body_GetPosition(world, bullet).x;
         CHECK(x == 0.0, "it stays where it was");
         m2DestroyWorld(world);
+    }
+}
+
+// A kinematic body without a velocity is a wall like any other.
+static void TestStandingPlateIsAWall(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2Pos2 end[2];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            m2World* world = Weightless();
+            Mover plate = {
+                k == 0 ? m2_staticBody : m2_kinematicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+            AddBox(world, plate, 0.02f, 0.5f);
+            Mover other = {m2_kinematicBody, {50.0, 0.0}, {1.0f, 0.0f}, 0.0f, false};
+            AddBall(world, other, 0.1f); // so that something moves
+            Mover shot = {
+                m2_dynamicBody, {-0.1 - 1.5 * i / SHOTS, 0.0}, {100.0f, 1.0f}, 0.0f, true};
+            m2BodyId bullet = AddBall(world, shot, 0.05f);
+            Step(world, s_step, 4);
+            end[k] = m2Body_GetPosition(world, bullet);
+            m2DestroyWorld(world);
+        }
+        CHECK(end[0].x == end[1].x && end[0].y == end[1].y, "both stop it at the same place");
     }
 }
 
@@ -1291,6 +1316,7 @@ int main(void)
     TestCrateHoldsItsBullet();
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
+    TestStandingPlateIsAWall();
     TestFilterJointHoldsNothing();
     TestWallStopsTheTurn();
     TestOneTargetTakesTwoBullets();
