@@ -1129,6 +1129,87 @@ static void TestStandingPlateIsAWall(void)
     }
 }
 
+// A plate from any side finds the bullet, also when only one of its ends is far.
+static void TestPlateFromAnySide(void)
+{
+    static const m2Vec2 sides[] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+    for (int32_t i = 0; i < 4 * SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, rest, 0.05f);
+        m2Vec2 d = sides[i % 4];
+        double start = 0.2 + 0.6 * (i / 4) / SHOTS; // of a way of 1 m
+        Mover plate = {m2_kinematicBody,
+                       {-start * (double)d.x, -start * (double)d.y},
+                       {60.0f * d.x, 60.0f * d.y},
+                       0.0f,
+                       false};
+        AddBox(world, plate, 0.05f, 0.05f);
+        Step(world, s_step, 4);
+        m2Pos2 p = m2Body_GetPosition(world, bullet);
+        double gone = p.x * (double)d.x + p.y * (double)d.y;
+        CHECK(fabs(gone - (1.0 - start + 0.1025)) < 0.004, "it goes along to the end");
+        m2DestroyWorld(world);
+    }
+}
+
+// To be inside a sensor is to touch nothing.
+static void TestSensorHoldsNothing(void)
+{
+    m2World* world = Weightless();
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.isSensor = true;
+    m2Polygon zone = m2MakeBox(1.0f, 1.0f);
+    NewPolygonShape(world, NewBody(world, &bd), &sd, &zone);
+    Mover rest = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+    m2BodyId bullet = AddBall(world, rest, 0.05f);
+    Mover plate = {m2_kinematicBody, {-1.5, 0.0}, {60.0f, 0.0f}, 0.0f, false};
+    AddBox(world, plate, 0.05f, 0.5f);
+    Step(world, s_step, 4);
+    Step(world, s_step, 4);
+    CHECK(m2Body_GetPosition(world, bullet).x > 0.3, "the plate takes it along");
+    m2DestroyWorld(world);
+}
+
+// A body that touches more than the solver has colors for leaves some of its
+// contacts without one. A bullet on it touches it all the same.
+static void TestCrowdedBodyHoldsItsBullets(void)
+{
+    enum
+    {
+        CROWD = 40
+    };
+    m2World* worlds[2];
+    m2BodyId bullets[2][CROWD];
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        worlds[k] = Weightless();
+        Mover table = {m2_dynamicBody, {0.0, -0.5}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(worlds[k], table, 10.0f, 0.5f);
+        for (int32_t i = 0; i < CROWD; ++i)
+        {
+            Mover rest = {m2_dynamicBody, {-9.75 + 0.5 * i, 0.05}, {0.0f, 0.0f}, 0.0f, true};
+            bullets[k][i] = AddBall(worlds[k], rest, 0.05f);
+        }
+        Mover plate = {
+            m2_kinematicBody, {-10.5, k == 0 ? 0.08 : 50.0}, {1230.0f, 0.0f}, 0.0f, false};
+        AddBox(worlds[k], plate, 0.02f, 0.04f); // passes over the table, past all of them
+        Step(worlds[k], s_step, 4);
+    }
+    int32_t overflow = m2World_GetCounters(worlds[0]).overflowCount;
+    CHECK(overflow > 0, "some contacts have no color");
+    for (int32_t i = 0; i < CROWD; ++i)
+    {
+        double x = m2Body_GetPosition(worlds[0], bullets[0][i]).x;
+        double alone = m2Body_GetPosition(worlds[1], bullets[1][i]).x;
+        CHECK(fabs(x - alone) < 0.01, "none is taken along");
+    }
+    m2DestroyWorld(worlds[0]);
+    m2DestroyWorld(worlds[1]);
+}
+
 // A joint that only filters holds nothing: its bullet goes along as a free
 // one does, to the bit.
 static void TestFilterJointHoldsNothing(void)
@@ -1317,6 +1398,9 @@ int main(void)
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
     TestStandingPlateIsAWall();
+    TestPlateFromAnySide();
+    TestSensorHoldsNothing();
+    TestCrowdedBodyHoldsItsBullets();
     TestFilterJointHoldsNothing();
     TestWallStopsTheTurn();
     TestOneTargetTakesTwoBullets();

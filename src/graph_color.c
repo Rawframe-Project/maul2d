@@ -30,7 +30,7 @@ void m2ClearColors(m2World* world)
 }
 
 // The lowest color no bit of used marks: M2_GRAPH_COLORS when all are
-// taken, since no bit above them is ever set.
+// taken, since the bit above them is never set.
 static int32_t LowestFree(uint32_t used)
 {
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -169,7 +169,7 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
             heldMask = masks[a];
         }
         int32_t color = LowestFree(heldMask | masks[b]);
-        uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : 0u;
+        uint32_t mark = color < M2_GRAPH_COLORS ? 1u << color : M2_TOUCHED_MARK;
         heldMask |= a != (uint32_t)dummy ? mark : 0u;
         masks[b] |= mark;
         uint32_t two = (uint32_t)(edge >> (2 * M2_EDGE_BODY_BITS + 1));
@@ -180,6 +180,7 @@ int32_t m2ColorContacts(m2World* world, int32_t* colorStart, int32_t* twoCount)
             (uint64_t)(uint32_t)i | (uint64_t)(uint32_t)color << 32 | (uint64_t)two << 40;
         count += 1;
     }
+    masks[held] = heldMask;
     int32_t cursors[2][M2_GRAPH_COLORS + 1];
     colorStart[0] = 0;
     for (int32_t c = 0; c <= M2_GRAPH_COLORS; ++c)

@@ -335,7 +335,6 @@ static const m2StateArray s_state[] = {
 
     // Scratch and derived arrays: allocated with the world, never walked.
     M2_STATE_ARRAY(solver.ccdPrevPositions, m2Pos2, body, 0, 0),
-    M2_STATE_ARRAY(solver.flies, uint8_t, body, 0, 0),
     M2_STATE_ARRAY(solver.heldBack, m2Vec2, body, 0, 0),
     M2_STATE_ARRAY(solver.meetings, m2BulletMeeting, body, 0, 0),
     M2_STATE_ARRAY(solver.crossers, m2Crosser, shape, 0, 0),

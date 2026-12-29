@@ -6,6 +6,7 @@
 #include "distance.h"
 #include "dynamic_tree.h"
 #include "geometry.h"
+#include "graph_color.h"
 #include "joint_edges.h"
 #include "math_functions.h"
 #include "pair_search.h"
@@ -54,28 +55,13 @@ static int32_t ListBullets(m2World* world)
     return count;
 }
 
-// Marks in solver.flies the bodies without a contact.
-static void MarkFreeBodies(m2World* world)
+// Marks the bodies that touch a particle as the coloring marks those with a
+// contact.
+static void MarkParticleBodies(m2World* world)
 {
-    uint8_t* flies = world->solver.flies;
-    memset(flies, 1, (size_t)world->bodies.maxBodyIndex);
-    const uint8_t* touching = world->contacts.pairTouching; // set anew before the solve
-    int32_t pairs = world->contacts.pairCount;
-    for (int32_t pair = NextMarked(touching, 0, pairs); pair < pairs;
-         pair = NextMarked(touching, pair + 1, pairs))
-    {
-        uint64_t key = world->contacts.pairKeys[pair];
-        int32_t a = (int32_t)(key >> 32);
-        int32_t b = (int32_t)(key & 0xFFFFFFFFu);
-        if (world->shapes.shapeSensor[a] == 0 && world->shapes.shapeSensor[b] == 0)
-        {
-            flies[world->shapes.shapeBody[a]] = 0;
-            flies[world->shapes.shapeBody[b]] = 0;
-        }
-    }
     for (int32_t i = 0; i < world->particles.particleBodyCount; ++i)
     {
-        flies[world->particles.particleBodyBody[i]] = 0;
+        world->solver.colorMasks[world->particles.particleBodyBody[i]] |= M2_TOUCHED_MARK;
     }
 }
 
@@ -86,12 +72,12 @@ int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
     {
         return 0;
     }
-    MarkFreeBodies(world);
+    MarkParticleBodies(world);
     int32_t count = 0;
     for (int32_t k = 0; k < bulletCount; ++k)
     {
         m2BulletMeeting meeting = world->solver.meetings[k];
-        if (world->solver.flies[meeting.bullet] != 0)
+        if (!m2IsColored(world, meeting.bullet))
         {
             m2MeasureShapes(world, meeting.bullet); // here, since threads only read it
             world->solver.heldBack[meeting.bullet] = (m2Vec2){0.0f, 0.0f};
