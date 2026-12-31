@@ -355,6 +355,50 @@ static void TestMover(void)
     m2DestroyWorld(world);
 }
 
+// A capsule walks slowly over the end of the platform and falls a little each
+// step, as a character does. The cast down and the plane decide alike at the
+// corner: once let go it sinks on, and is not caught and dropped in turn.
+static void TestWalkOverTheEnd(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2BodyId floor = BodyAt(world, m2_staticBody, 0.0, 0.0, (m2Vec2){0.0f, 0.0f});
+    (void)Platform(world, floor, UP);
+    m2Capsule pill = {{0.0f, -0.3f}, {0.0f, 0.3f}, 0.2f};
+    m2QueryFilter filter = m2DefaultQueryFilter();
+    m2Transform at = {{1.7, 0.605}, m2MakeRot(0.0f)};
+    int32_t caught = 0;
+    bool fell = false;
+    for (int32_t s = 0; s < 2000; ++s)
+    {
+        m2CastHit hit;
+        m2Vec2 down = {0.0f, -0.05f};
+        bool stops = m2World_CastCapsuleClosest(world, &pill, at, down, filter, &hit);
+        m2MoverPlane planes[4];
+        int32_t count = m2World_CollideMover(world, &pill, at, filter, planes, 4);
+        // Within the reach of both, the ground under it is a plane to it.
+        caught += fell && (stops || count > 0) ? 1 : 0;
+        fell = fell || (!stops && count == 0 && at.p.x > 2.0);
+        m2Vec2 wish = {0.0005f, stops ? hit.fraction * down.y : down.y};
+        m2Vec2 move = m2SolveMover(wish, planes, count).translation;
+        at.p.x += (double)move.x;
+        at.p.y += (double)move.y;
+    }
+    CHECK(fell && at.p.y < -10.0, "it goes over the end and falls");
+    CHECK(caught == 0, "and nothing catches it on the way");
+    // Against the end, at every height, the platform is not there.
+    int32_t held = 0;
+    for (int32_t n = 0; n < 60; ++n)
+    {
+        m2Transform from = {{3.0, 0.5 - 0.02 * (double)n}, m2MakeRot(0.0f)};
+        m2CastHit hit;
+        m2Vec2 in = {-6.0f, 0.0f};
+        held += m2World_CastCapsuleClosest(world, &pill, from, in, filter, &hit) ? 1 : 0;
+    }
+    CHECK(held == 0, "a walk against the end goes on");
+    m2DestroyWorld(world);
+}
+
 // How many of a ray and three shapes stop at the platform on a way.
 static int32_t Stopped(const m2World* world, m2Pos2 from, m2Vec2 way)
 {
@@ -583,6 +627,7 @@ int main(void)
     TestCarriedThrough();
     TestRamps();
     TestMover();
+    TestWalkOverTheEnd();
     TestCasts();
     TestOneWayBody();
     TestWater();
