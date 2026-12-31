@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The benchmark scenes: two pyramids, hanging chains of 30 and 2000
-// links, a joint farm and a water tank.
+// links, a joint farm, a water tank, ragdolls, ropes and a cloth.
 
 #ifndef MAUL2D_BENCH_SCENES_H
 #define MAUL2D_BENCH_SCENES_H

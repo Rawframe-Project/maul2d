@@ -34,6 +34,21 @@ static void NewPolygonShape(m2World* world, m2BodyId body, const m2ShapeDef* def
     (void)result;
 }
 
+static void NewCircleShape(m2World* world, m2BodyId body, const m2ShapeDef* def,
+                           const m2Circle* circle)
+{
+    m2ShapeId shape = m2_nullShapeId;
+    m2Result result = m2CreateCircleShape(world, body, def, circle, &shape);
+    (void)result;
+}
+
+static void NewDistanceJoint(m2World* world, const m2DistanceJointDef* def)
+{
+    m2JointId joint = m2_nullJointId;
+    m2Result result = m2CreateDistanceJoint(world, def, &joint);
+    (void)result;
+}
+
 static void NewRevoluteJoint(m2World* world, const m2RevoluteJointDef* def)
 {
     m2JointId joint = m2_nullJointId;
@@ -187,6 +202,128 @@ static m2World* SceneJointFarm(void)
     return world;
 }
 
+// One part of a doll: a box that meets the ground but none of its own doll.
+static m2BodyId AddPart(m2World* world, int32_t doll, m2Pos2 at, float halfWidth, float halfHeight)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = at;
+    bd.enableSleep = false;
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.groupIndex = -1 - doll;
+    m2Polygon box = m2MakeBox(halfWidth, halfHeight);
+    NewPolygonShape(world, body, &sd, &box);
+    return body;
+}
+
+// A joint of a doll: b hangs at a's anchor, within angle of its pose, which a soft spring
+// draws it to.
+static void AddHinge(m2World* world, m2BodyId a, m2BodyId b, m2Vec2 anchorA, m2Vec2 anchorB,
+                     float angle)
+{
+    m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+    jd.bodyIdA = a;
+    jd.bodyIdB = b;
+    jd.localAnchorA = anchorA;
+    jd.localAnchorB = anchorB;
+    jd.enableLimit = true;
+    jd.lowerAngle = -angle;
+    jd.upperAngle = angle;
+    jd.enableSpring = true;
+    jd.springHertz = 2.0f;
+    jd.springDampingRatio = 0.5f;
+    NewRevoluteJoint(world, &jd);
+}
+
+// A hundred ragdolls of ten parts that fall on the ground and on each other.
+static m2World* SceneRagdolls(void)
+{
+    m2World* world = MakeWorld(1001, 900, 0);
+    AddGround(world, 60.0f);
+    for (int32_t k = 0; k < 100; ++k)
+    {
+        double x = 3.0 * (double)(k % 25) - 36.0;
+        double y = 2.5 + 3.0 * (double)(k / 25);
+        m2BodyId torso = AddPart(world, k, (m2Pos2){x, y}, 0.2f, 0.35f);
+        m2BodyId head = AddPart(world, k, (m2Pos2){x, y + 0.55}, 0.15f, 0.15f);
+        AddHinge(world, torso, head, (m2Vec2){0.0f, 0.38f}, (m2Vec2){0.0f, -0.17f}, 0.5f);
+        for (int32_t s = -1; s <= 1; s += 2)
+        {
+            double side = (double)s;
+            float to = (float)s;
+            m2BodyId arm = AddPart(world, k, (m2Pos2){x + 0.45 * side, y + 0.25}, 0.2f, 0.06f);
+            m2BodyId hand = AddPart(world, k, (m2Pos2){x + 0.85 * side, y + 0.25}, 0.2f, 0.05f);
+            m2BodyId thigh = AddPart(world, k, (m2Pos2){x + 0.12 * side, y - 0.6}, 0.08f, 0.23f);
+            m2BodyId shin = AddPart(world, k, (m2Pos2){x + 0.12 * side, y - 1.08}, 0.07f, 0.23f);
+            m2Vec2 in = {-0.2f * to, 0.0f};
+            m2Vec2 out = {0.2f * to, 0.0f};
+            m2Vec2 above = {0.0f, 0.24f};
+            AddHinge(world, torso, arm, (m2Vec2){0.25f * to, 0.25f}, in, 1.2f);
+            AddHinge(world, arm, hand, out, in, 1.5f);
+            AddHinge(world, torso, thigh, (m2Vec2){0.12f * to, -0.36f}, above, 0.8f);
+            AddHinge(world, thigh, shin, (m2Vec2){0.0f, -0.24f}, above, 1.2f);
+        }
+    }
+    return world;
+}
+
+// Nets of balls 30 cm apart, hung from every eighth ball of the top row by rods, or by
+// springs that give up to a fifth.
+static m2World* BuildNets(int32_t nets, int32_t wide, int32_t high, bool springs)
+{
+    int32_t each = wide * high;
+    m2World* world = MakeWorld(nets * each, nets * 2 * each, 0);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.groupIndex = -1;
+    m2Circle ball = {{0.0f, 0.0f}, 0.1f};
+    m2BodyId bodies[1000];
+    for (int32_t i = 0; i < nets * each; ++i)
+    {
+        int32_t x = i % wide;
+        int32_t y = i % each / wide;
+        // A rope of one ball a row starts level, and swings down.
+        double level = wide == 1 ? 0.3 * (double)y : 0.0;
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = y == 0 && x % 8 == 0 ? m2_staticBody : m2_dynamicBody;
+        bd.position = (m2Pos2){4.0 * (double)(i / each) + 0.3 * (double)x + level,
+                               wide == 1 ? 40.0 : 40.0 - 0.3 * (double)y};
+        bd.enableSleep = false;
+        bodies[i] = NewBody(world, &bd);
+        NewCircleShape(world, bodies[i], &sd, &ball);
+        m2DistanceJointDef jd = m2DefaultDistanceJointDef();
+        jd.bodyIdB = bodies[i];
+        jd.length = 0.3f;
+        jd.enableSpring = springs;
+        jd.springHertz = 8.0f;
+        jd.springDampingRatio = 0.3f;
+        jd.maxLength = springs ? 0.36f : 0.0f;
+        if (x > 0)
+        {
+            jd.bodyIdA = bodies[i - 1];
+            NewDistanceJoint(world, &jd);
+        }
+        if (y > 0)
+        {
+            jd.bodyIdA = bodies[i - wide];
+            NewDistanceJoint(world, &jd);
+        }
+    }
+    return world;
+}
+
+// Ten ropes of a hundred rods.
+static m2World* SceneRopes(void)
+{
+    return BuildNets(10, 1, 100, false);
+}
+
+// A cloth of a thousand balls on springs.
+static m2World* SceneCloth(void)
+{
+    return BuildNets(1, 40, 25, true);
+}
+
 // A block of water particles poured into a box.
 static m2World* SceneWater(void)
 {
@@ -212,6 +349,8 @@ static const BenchScene kScenes[] = {
     {"pyramid15", ScenePyramid15, 600, 1.0f},  {"pyramid30", ScenePyramid30, 600, 1.0f},
     {"chain30", SceneChain30, 1200, 50.0f},    {"chain2000", SceneChain2000, 120, 50.0f},
     {"jointfarm", SceneJointFarm, 300, 20.0f}, {"water", SceneWater, 300, 50.0f},
+    {"ragdolls", SceneRagdolls, 60, 50.0f},    {"ropes", SceneRopes, 60, 50.0f},
+    {"cloth", SceneCloth, 60, 50.0f},
 };
 
 float BenchMaxBodySpeed(m2World* world)

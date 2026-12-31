@@ -108,6 +108,16 @@ typedef struct m2Shapes
     int32_t shapeRetiredCount;
 } m2Shapes;
 
+// The first bits of jointFlags, which mirror public switches. The others are set by
+// prepare for one step only and mean different things to different kinds (joint.h).
+#define M2_JOINT_MOTOR  1u  // motor enabled
+#define M2_JOINT_LIMIT  2u  // limit (or wheel travel stops) enabled
+#define M2_JOINT_SPRING 4u  // wheel suspension or revolute angular spring enabled
+#define M2_JOINT_ROPE   16u // distance: spring enabled
+
+// A distance joint's maximum length when it has none.
+#define M2_OPEN_LENGTH 3.4e38f
+
 // Joints: the same id discipline; impulses are warm-start snapshot
 // state. The per-body adjacency lists every live joint once under each
 // of its bodies as edge 2 * joint + side (side 0 = body A), each list in
@@ -397,7 +407,7 @@ typedef struct m2SolverScratch
     void* contactBlocks;      // wide SoA blocks, then what each was made from
     int32_t preparedBlocks;   // how many of them the last step left (0: none to reuse)
     float preparedStep;       // the substep they were made for
-    void* jointBlocks;        // wide SoA blocks of plain joints (step-transient)
+    void* jointBlocks;        // wide SoA blocks, then the rows of each (step-transient)
     int32_t* islandParent;    // union-find scratch (step-transient)
     uint8_t* islandDisturbed; // island flags scratch (step-transient)
     uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
@@ -409,6 +419,7 @@ typedef struct m2SolverScratch
     uint32_t* colorMasks;     // per body and the padding: colors used (step-transient)
     int32_t* colorOrder;      // constraints sorted by color (step-transient)
     uint8_t* jointColors;     // per joint slot: its color and marks (step-transient)
+    bool jointsOneByOne;      // no joint goes into a block's lanes: for the tests alone
     int32_t lastConstraintCount;
     int32_t lastGraphColors;
     int32_t lastOverflow;

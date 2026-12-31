@@ -9,16 +9,11 @@
 
 #include "world_internal.h"
 
-// Joint flags. The first three mirror public switches and live in
-// world->joints.jointFlags; the rest are set by prepare for this step only and
-// mean different things to different kinds.
-#define M2_JOINT_MOTOR  1u // motor enabled
-#define M2_JOINT_LIMIT  2u // limit (or wheel travel stops) enabled
-#define M2_JOINT_SPRING 4u // wheel suspension or revolute angular spring enabled
-
+// Joint flags that prepare sets for this step only, beside the switches in
+// world_internal.h; they mean different things to different kinds.
 #define M2_JOINT_HARD_RANGE  8u  // distance: a finite length range is active
-#define M2_JOINT_ROPE        16u // distance: spring enabled (stored with the joint)
 #define M2_JOINT_FREE_LENGTH 32u // distance: zero-stiffness spring, skip the rest row
+
 // Slot lookups: the live slot of a joint id, or -1. The typed lookup
 // also demands a joint type and refuses (world may be NULL) on a miss.
 int32_t m2JointSlotChecked(const m2World* world, m2JointId jointId);
@@ -71,9 +66,6 @@ typedef enum m2JointTuning
 // a stale id or another kind.
 int32_t m2JointTuningSlot(const m2World* world, m2JointId jointId, m2JointTuning tuning,
                           bool* secondOut);
-
-// A distance joint's maximum length when it has none.
-#define M2_OPEN_LENGTH 3.4e38f
 
 // Creation: a free slot (or -1), then the fields every joint starts
 // with, linked into both bodies' lists, both bodies awake.

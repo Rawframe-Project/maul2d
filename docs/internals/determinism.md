@@ -58,7 +58,7 @@ Two lines pin formats rather than results:
 
 They sit on their own lines because the snapshot and the tape record public structs as bytes. A change to those structs, or to which calls a tape records, moves a format line while every result line stays the same.
 
-The six `BENCH_*` lines pin the benchmark scenes in [`bench/scenes.c`](../../bench/scenes.c), which the benchmark and the golden test share.
+The nine `BENCH_*` lines pin the benchmark scenes in [`bench/scenes.c`](../../bench/scenes.c), which the benchmark and the golden test share.
 
 ## Checking and regenerating
 

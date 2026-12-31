@@ -72,6 +72,15 @@
 #ifndef M2_GOLDEN_BENCH_WATER
 #define M2_GOLDEN_BENCH_WATER 0
 #endif
+#ifndef M2_GOLDEN_BENCH_RAGDOLLS
+#define M2_GOLDEN_BENCH_RAGDOLLS 0
+#endif
+#ifndef M2_GOLDEN_BENCH_ROPES
+#define M2_GOLDEN_BENCH_ROPES 0
+#endif
+#ifndef M2_GOLDEN_BENCH_CLOTH
+#define M2_GOLDEN_BENCH_CLOTH 0
+#endif
 #ifndef M2_GOLDEN_LINES
 #define M2_GOLDEN_LINES 0
 #endif
@@ -650,6 +659,7 @@ static void SceneBench(void)
     static const uint64_t expected[] = {
         M2_GOLDEN_BENCH_PYRAMID15, M2_GOLDEN_BENCH_PYRAMID30, M2_GOLDEN_BENCH_CHAIN30,
         M2_GOLDEN_BENCH_CHAIN2000, M2_GOLDEN_BENCH_JOINTFARM, M2_GOLDEN_BENCH_WATER,
+        M2_GOLDEN_BENCH_RAGDOLLS,  M2_GOLDEN_BENCH_ROPES,     M2_GOLDEN_BENCH_CLOTH,
     };
     int32_t count = 0;
     const BenchScene* scenes = BenchScenes(&count);
