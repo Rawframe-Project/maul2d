@@ -445,7 +445,7 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         m2SelectJoints(w->world, begin, end);
         break;
     case STAGE_SELECT_CONTACTS:
-        m2SelectContacts(w->world, w->plan.constraints, begin, end);
+        m2SelectContacts(w->world, begin, end);
         break;
     case STAGE_PREPARE_JOINTS:
         PrepareJoints(w, begin, end);
