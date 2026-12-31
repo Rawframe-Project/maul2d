@@ -7,7 +7,7 @@ body_read: body fpenv object_ids shape world_internal
 body_rows: simd world_internal
 broadphase: contact island pair_search proxies sort world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: contact distance fpenv joint_edges kept_contact math_functions one_way pair_search rotation solver_base sweep world_internal
+ccd: contact distance fpenv graph_color joint_edges kept_contact math_functions one_way pair_search rotation solver_base sweep world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv island kept_contact kept_lanes math_functions object_ids one_way parallel solver_base world_internal
 contact_constraint: solver_base

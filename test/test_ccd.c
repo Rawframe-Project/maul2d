@@ -1177,6 +1177,9 @@ static void TestShotsStopAtAnyAngle(void)
         {true, false, 0.01f, 200.0f, 0.01f, 20.0f, 0.0f},
         {true, false, 0.01f, 200.0f, 0.01f, 0.0f, 5.0f},
         {true, false, 0.05f, 400.0f, 0.02f, 0.0f, 20.0f},
+        {true, true, 0.05f, 50.0f, 0.005f, 20.0f, 0.0f},
+        {true, true, 0.05f, 100.0f, 0.01f, 0.0f, 5.0f},
+        {true, true, 0.05f, 400.0f, 0.05f, 0.0f, 20.0f},
         {false, false, 0.01f, 50.0f, 0.005f, 0.0f, 0.0f},
         {false, false, 0.01f, 200.0f, 0.01f, 0.0f, 0.0f},
         {false, false, 0.05f, 200.0f, 0.01f, 0.0f, 0.0f},
@@ -1293,6 +1296,59 @@ static void TestFastWheelKeepsItsWay(void)
     }
 }
 
+// Shots at a chain floor, with the bullet flag and as plain fast bodies, at many speeds
+// and angles. The floor is one-sided, so what ends a step just behind it is let go. It has
+// no thickness that could hold a shot otherwise.
+static void TestShotsStopAtAChainFloor(void)
+{
+    static const float speeds[] = {20.0f, 50.0f, 100.0f, 400.0f};
+    static const float angles[] = {90.0f, 45.0f, 10.0f};
+    int32_t under[2] = {0, 0};
+    for (int32_t i = 0; i < 72 * 8; ++i)
+    {
+        float speed = speeds[i % 4];
+        float angle = 0.017453293f * angles[i / 4 % 3];
+        int32_t kind = i / 12 % 3;
+        bool bullet = i / 36 % 2 == 0;
+        m2WorldDef def = m2DefaultWorldDef();
+        def.bodyCapacity = 2;
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        m2Vec2 points[42];
+        for (int32_t k = 0; k < 42; ++k)
+        {
+            points[k] = (m2Vec2){130.0f - 4.0f * (float)k, 0.0f};
+        }
+        m2ChainDef cd = m2DefaultChainDef();
+        cd.points = points;
+        cd.count = 42;
+        NewChain(world, NewBody(world, &bd), &cd);
+        bd.type = m2_dynamicBody;
+        bd.enableBullet = bullet;
+        float part = (float)(i / 72) / 8.0f;
+        bd.position = (m2Pos2){0.0, 0.1 + (double)(speed * sinf(angle) * s_step * part)};
+        bd.rotation = m2MakeRot(0.37f * (float)(i / 72 + 1));
+        bd.linearVelocity = (m2Vec2){speed * cosf(angle), -speed * sinf(angle)};
+        m2BodyId body = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.05f};
+        m2Polygon box = m2MakeBox(0.05f, 0.05f);
+        m2Capsule pill = {{-0.05f, 0.0f}, {0.05f, 0.0f}, 0.03f};
+        (void)(kind == 0   ? NewCircleShape(world, body, &sd, &ball)
+               : kind == 1 ? NewPolygonShape(world, body, &sd, &box)
+                           : NewCapsuleShape(world, body, &sd, &pill));
+        for (int32_t k = 0; k < 12; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        under[bullet ? 0 : 1] += m2Body_GetPosition(world, body).y < 0.0 ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    printf("under the chain floor: %d bullets, %d plain bodies\n", under[0], under[1]);
+    CHECK(under[0] == 0, "no bullet falls through a chain floor");
+    CHECK(under[1] == 0, "nor a fast body");
+}
+
 int main(void)
 {
     TestRoundPostsStop();
@@ -1308,6 +1364,7 @@ int main(void)
     TestFastBodySlidesAlongFloor();
     TestFastTumblingCapsuleKeepsSliding();
     TestSlidesOverChainSeams();
+    TestShotsStopAtAChainFloor();
     TestFastBallGrazesWallTop();
     TestSpinningPlankStopsAtWall();
     TestBulletMeetsChainFromEitherSide();

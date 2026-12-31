@@ -114,3 +114,25 @@ m2SweepSize m2BodySize(const m2World* world, int32_t body)
     all.reach += m2AbsF(lc.x) + m2AbsF(lc.y);
     return all;
 }
+
+bool m2PassesChain(const m2World* world, int32_t body, const m2ShapeGeometry* g, m2Transform before,
+                   m2Pos2 from, m2Transform after, m2Pos2 to)
+{
+    if (g->type != m2_chainSegmentShape)
+    {
+        return true;
+    }
+    float behind = m2ChainSide(g, after, to);
+    if (behind >= 0.0f || m2ChainSide(g, before, from) < 0.0f)
+    {
+        return false;
+    }
+    return behind < -M2_TOI_TARGET || 0.5f * m2BodySize(world, body).thinnest > M2_TOI_TARGET;
+}
+
+bool m2LocksLetGo(const m2World* world, int32_t bullet, double moveX, double moveY, float turn)
+{
+    uint8_t locks = world->bodies.motionLocks[bullet];
+    return ((locks & M2_LOCK_LINEAR_X) == 0 || (moveX == 0.0 && turn == 0.0f)) &&
+           ((locks & M2_LOCK_LINEAR_Y) == 0 || (moveY == 0.0 && turn == 0.0f));
+}

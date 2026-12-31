@@ -514,17 +514,6 @@ typedef struct Meeting
     m2BodySweep targetWay;
 } Meeting;
 
-// Whether a chain segment that goes from one pose to another can stop a
-// center that goes from one place to another: it is one-sided, so only when
-// the center comes from its solid side to more than the target behind it.
-// Any other shape can.
-M2_NODISCARD static bool PassesChain(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from,
-                                     m2Transform after, m2Pos2 to)
-{
-    return g->type != m2_chainSegmentShape ||
-           (m2ChainSide(g, before, from) >= 0.0f && m2ChainSide(g, after, to) < -M2_TOI_TARGET);
-}
-
 // Whether a body that a bullet comes near could stop it with a shape: the two
 // could pair, and no joint keeps the bodies apart. Whether bullets may is for the
 // caller to say.
@@ -572,8 +561,8 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
     }
     const m2BodySweep* way = &m->bulletWay;
     m2Pos2 end = {way->center0.x + way->moveX, way->center0.y + way->moveY};
-    if (!PassesChain(ga, m2SweepPose(&m->targetWay, 0.0f), way->center0,
-                     world->bodies.transforms[m->target], end))
+    if (!m2PassesChain(world, m->bullet, ga, m2SweepPose(&m->targetWay, 0.0f), way->center0,
+                       world->bodies.transforms[m->target], end))
     {
         return 1.0f;
     }
@@ -826,8 +815,8 @@ M2_NODISCARD static bool Blocks(const m2World* world, const Carry* c, const Carr
     {
         return false;
     }
-    if (!PassesChain(&world->shapes.shapeGeometry[shape], ObstaclePose(o, c->from), c->center,
-                     o->xf, w->last))
+    if (!m2PassesChain(world, c->m.bullet, &world->shapes.shapeGeometry[shape],
+                       ObstaclePose(o, c->from), c->center, o->xf, w->last))
     {
         return false;
     }
@@ -893,16 +882,6 @@ M2_NODISCARD static bool MoverBlocks(const m2World* world, const Carry* c, const
         }
     }
     return false;
-}
-
-// Whether the way with the body leaves alone the axes that the bullet is locked
-// against.
-M2_NODISCARD static bool LocksLetGo(const m2World* world, const Carry* c)
-{
-    uint8_t locks = world->bodies.motionLocks[c->m.bullet];
-    const m2BodySweep* way = &c->m.targetWay;
-    return ((locks & M2_LOCK_LINEAR_X) == 0 || (way->moveX == 0.0 && way->turn == 0.0f)) &&
-           ((locks & M2_LOCK_LINEAR_Y) == 0 || (way->moveY == 0.0 && way->turn == 0.0f));
 }
 
 // Whether the bullet gets to the end of the step with the body, with nothing in
@@ -975,7 +954,9 @@ void m2SettleMeetings(m2World* world, int32_t bulletCount)
         Carry c = StartCarry(world, meeting);
         // With something in the way they do not meet, and the bullet stays
         // where the substeps left it.
-        if (LocksLetGo(world, &c) && ComesClear(world, &c) && GoesClear(world, &c, movers))
+        if (m2LocksLetGo(world, c.m.bullet, c.m.targetWay.moveX, c.m.targetWay.moveY,
+                         c.m.targetWay.turn) &&
+            ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
             world->bodies.transforms[meeting.bullet] = CarriedPose(&c, 1.0f);
             m2MarkLeavers(world, meeting.bullet, meeting.bullet + 1);
