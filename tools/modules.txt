@@ -63,7 +63,7 @@ particle_pairs: particle world_internal
 particle_solver: body dynamic_tree particle query world_internal
 platform_time: world_internal
 proxies: dynamic_tree geometry world_internal
-query: distance fpenv world_internal
+query: distance fpenv tree_sweep world_internal
 query_proxy: math_functions query
 ray_cast: query
 rotation: core
@@ -82,6 +82,7 @@ sort:
 state_block: dynamic_tree state_checks world_internal world_state
 state_checks: core dynamic_tree geometry
 sweep: distance geometry math_functions rotation solver_base world_internal
+tree_sweep: core dynamic_tree
 world: allocator broadphase buoyancy contact cpu fpenv island journal parallel particle proxies snapshot solver state_block world_internal world_state
 world_hash: dynamic_tree world_internal
 world_internal: allocator core dynamic_tree geometry
