@@ -65,6 +65,7 @@ plank.oneWay = (m2Vec2){0.0f, 1.0f};
 - A contact begins only for what was no deeper inside than `oneWayMargin` (0.05 m) a step ago. So a platform that comes down over a body lets it through, and one that rises keeps what stands on it, at any speed.
 - To let one character drop through, take the platform's bit out of that character's filter until it is below: put back halfway, a fast character counts as one that just landed. `m2Shape_SetOneWay` with `{0, -1}` drops everything that stands on it.
 - The mover and water know no speed. Raise the margin to what a rising platform moves in one step, and leave the plane out for a character that moves up through it.
+- A character's own fall counts the same way: from 4 m/s on, at 60 steps a second, it can step over the default margin and fall through. Sweep it down with `m2World_CastCapsuleClosest` before it moves, as the testbed's platformer does, or raise the margin to its fastest fall in one step.
 - Each shape of a body is decided for itself. A character of two balls can hang by the upper one while the lower one is still under the platform; one capsule cannot.
 - "A step ago" counts the length of the step that begins, so keep the step fixed: after one twice as long, something fast can fall through.
 - A sensor cannot be one-way, and a chain already is.

@@ -7,9 +7,8 @@
 // Deterministic by construction: a bullet writes only its own pose, every
 // shape in its sweep is advanced against, and the earliest impact over
 // them does not depend on the order the trees yield them, so bullets
-// sweep in any order, on any thread. Iteration counts are capped, and
-// hitting the cap is documented behavior (slight overlap next substep,
-// which the speculative solver then resolves).
+// sweep in any order, on any thread. Iteration counts are capped; a sweep
+// that reaches the cap stops where it is, short of the shape.
 // A bullet that flies free meets the free bodies that move once a step, in
 // crossing.c. Bullets do not sweep against other bullets.
 // A bullet against a shape whose contact holds it slides along it; see

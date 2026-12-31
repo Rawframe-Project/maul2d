@@ -165,7 +165,10 @@ extern "C"
         ///   deeper in than the margin is let go.
         /// - m2World_CollideMover gives a plane by the same rule and the
         ///   margin. It knows no last step, so the margin has to cover what
-        ///   the platform moves in one. A mover that rises through the top
+        ///   the platform and the mover come together in one: a character
+        ///   that falls faster than 4 m/s steps over the default margin at
+        ///   60 steps a second. Sweep it down first, with
+        ///   m2World_CastCapsuleClosest. A mover that rises through the top
         ///   gets a plane for the last of its way, up to the margin; the
         ///   plane names its shape, so a game can leave it out for a
         ///   character that moves along the direction.
@@ -179,8 +182,9 @@ extern "C"
         /// more, 0.05 by default: for a contact to begin, by where the two
         /// were a step ago; and as they are now for a mover's plane, for
         /// water, for a shape cast that begins on it and for a bullet that
-        /// begins inside. Where a fast platform rises into water or a
-        /// mover, it has to cover what the platform moves in a step.
+        /// begins inside. For water it has to cover what the platform moves
+        /// in a step; for a mover also the mover's own fall, unless a cast
+        /// comes first.
         float oneWayMargin;
     } m2ShapeDef;
 

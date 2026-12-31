@@ -681,6 +681,26 @@ static void CharacterReset(double x, double y)
     s_charGrounded = false;
 }
 
+// How far of a way down the character falls before something stops it: the planes reach
+// only 2 cm above a shelf and its margin into it, less than one step of a fall. The cast's
+// capsule is thinner, so that a wall beside the character does not stop it.
+static float FallUntilHit(const m2World* world, m2Pos2 from, float down)
+{
+    const float thinner = 0.05f;
+    m2Capsule core = s_charShape;
+    core.radius -= thinner;
+    m2Transform pose = {from, {1.0f, 0.0f}};
+    m2CastHit hit;
+    float reach = down + thinner;
+    if (!m2World_CastCapsuleClosest(world, &core, pose, (m2Vec2){0.0f, -reach},
+                                    m2DefaultQueryFilter(), &hit))
+    {
+        return down;
+    }
+    float open = hit.fraction * reach - thinner;
+    return open < 0.0f ? 0.0f : (open < down ? open : down);
+}
+
 static void CharacterUpdate(m2World* world, float dt)
 {
     // Input: run and jump.
@@ -726,7 +746,8 @@ static void CharacterUpdate(m2World* world, float dt)
     m2Vec2 delta = {(s_charVel.x + carry.x) * dt, (s_charVel.y + carry.y) * dt};
     m2MoverMove solved = m2SolveMover(delta, found, n);
     s_charPos.x += (double)solved.translation.x;
-    s_charPos.y += (double)solved.translation.y;
+    float rise = solved.translation.y;
+    s_charPos.y += (double)(rise < 0.0f ? -FallUntilHit(world, s_charPos, -rise) : rise);
     s_charVel = m2ClipMoverVelocity(s_charVel, found, n, solved.pressed);
 
     s_charGrounded = false;
