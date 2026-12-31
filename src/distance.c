@@ -72,33 +72,38 @@ static Vertex MakeVertex(const m2DistanceProxy* pa, const m2DistanceProxy* pb, i
 }
 
 // Reduces the segment p, q to its feature closest to the origin: an end
-// or the segment itself with weights. Returns the squared distance.
-static float ReduceSegment(Vertex p, Vertex q, Simplex* out)
+// or the segment itself with weights. Returns the squared distance. In double,
+// as everything here that multiplies two lengths: on a shape of 100 m a short
+// distance is lost in the rounding of a float product.
+static double ReduceSegment(Vertex p, Vertex q, Simplex* out)
 {
-    m2Vec2 e = Sub(q.w, p.w);
-    float ee = Dot(e, e);
-    float t = ee > 0.0f ? -Dot(p.w, e) / ee : 0.0f;
-    if (t <= 0.0f)
+    double ex = (double)q.w.x - (double)p.w.x;
+    double ey = (double)q.w.y - (double)p.w.y;
+    double px = (double)p.w.x;
+    double py = (double)p.w.y;
+    double ee = ex * ex + ey * ey;
+    double t = ee > 0.0 ? -(px * ex + py * ey) / ee : 0.0;
+    if (t <= 0.0)
     {
         p.weight = 1.0f;
         out->v[0] = p;
         out->count = 1;
-        return Dot(p.w, p.w);
+        return px * px + py * py;
     }
-    if (t >= 1.0f)
+    if (t >= 1.0)
     {
         q.weight = 1.0f;
         out->v[0] = q;
         out->count = 1;
-        return Dot(q.w, q.w);
+        return (double)q.w.x * (double)q.w.x + (double)q.w.y * (double)q.w.y;
     }
-    p.weight = 1.0f - t;
-    q.weight = t;
+    p.weight = (float)(1.0 - t);
+    q.weight = (float)t;
     out->v[0] = p;
     out->v[1] = q;
     out->count = 2;
-    m2Vec2 c = {p.w.x + t * e.x, p.w.y + t * e.y};
-    return Dot(c, c);
+    double cross = px * ey - py * ex;
+    return cross * cross / ee;
 }
 
 // A triangle holding the origin stays whole with its barycentric
@@ -109,23 +114,24 @@ static void ReduceTriangle(Simplex* s)
     m2Vec2 a = s->v[0].w;
     m2Vec2 b = s->v[1].w;
     m2Vec2 c = s->v[2].w;
-    float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    float wa = b.x * c.y - b.y * c.x;
-    float wb = c.x * a.y - c.y * a.x;
-    float wc = a.x * b.y - a.y * b.x;
-    bool inside = area > 0.0f ? (wa >= 0.0f && wb >= 0.0f && wc >= 0.0f)
-                              : (wa <= 0.0f && wb <= 0.0f && wc <= 0.0f);
-    if (inside && area != 0.0f)
+    double area = ((double)b.x - (double)a.x) * ((double)c.y - (double)a.y) -
+                  ((double)b.y - (double)a.y) * ((double)c.x - (double)a.x);
+    double wa = (double)b.x * (double)c.y - (double)b.y * (double)c.x;
+    double wb = (double)c.x * (double)a.y - (double)c.y * (double)a.x;
+    double wc = (double)a.x * (double)b.y - (double)a.y * (double)b.x;
+    bool inside =
+        area > 0.0 ? (wa >= 0.0 && wb >= 0.0 && wc >= 0.0) : (wa <= 0.0 && wb <= 0.0 && wc <= 0.0);
+    if (inside && area != 0.0)
     {
-        s->v[0].weight = wa / area;
-        s->v[1].weight = wb / area;
-        s->v[2].weight = wc / area;
+        s->v[0].weight = (float)(wa / area);
+        s->v[1].weight = (float)(wb / area);
+        s->v[2].weight = (float)(wc / area);
         return;
     }
     Simplex best;
-    float bestDist = ReduceSegment(s->v[0], s->v[1], &best);
+    double bestDist = ReduceSegment(s->v[0], s->v[1], &best);
     Simplex edge;
-    float dist = ReduceSegment(s->v[1], s->v[2], &edge);
+    double dist = ReduceSegment(s->v[1], s->v[2], &edge);
     if (dist < bestDist)
     {
         best = edge;
@@ -149,6 +155,23 @@ static m2Vec2 Blend(const Simplex* s, bool pointsOfA)
         p.y += s->v[i].weight * q.y;
     }
     return p;
+}
+
+// The simplex's closest point to the origin. On a segment it lies square to the
+// segment: blended from the ends, it would carry their rounding along the segment,
+// which on a long one outweighs a short distance.
+static m2Vec2 Nearest(const Simplex* s)
+{
+    if (s->count == 1)
+    {
+        return s->v[0].w;
+    }
+    double px = (double)s->v[0].w.x;
+    double py = (double)s->v[0].w.y;
+    double ex = (double)s->v[1].w.x - px;
+    double ey = (double)s->v[1].w.y - py;
+    double scale = (px * ey - py * ex) / (ex * ex + ey * ey);
+    return (m2Vec2){(float)(scale * ey), (float)(-scale * ex)};
 }
 
 M2_NODISCARD static bool Repeats(const Simplex* s, int32_t ia, int32_t ib)
@@ -190,12 +213,7 @@ m2DistanceResult m2ShapeDistance(const m2DistanceProxy* proxyA, const m2Distance
             enclosed = true; // the origin is enclosed: the cores overlap
             break;
         }
-        m2Vec2 v = {0.0f, 0.0f}; // the closest point of the difference to the origin
-        for (int32_t i = 0; i < s.count; ++i)
-        {
-            v.x += s.v[i].weight * s.v[i].w.x;
-            v.y += s.v[i].weight * s.v[i].w.y;
-        }
+        m2Vec2 v = Nearest(&s); // the closest point of the difference to the origin
         // The origin on the simplex, up to rounding against the simplex's
         // own size: the cores touch, and the blended witnesses would only
         // carry noise.
@@ -224,7 +242,7 @@ m2DistanceResult m2ShapeDistance(const m2DistanceProxy* proxyA, const m2Distance
     m2DistanceResult result;
     result.pointA = Blend(&s, true);
     result.pointB = enclosed ? result.pointA : Blend(&s, false);
-    m2Vec2 gap = Sub(result.pointB, result.pointA);
+    m2Vec2 gap = enclosed ? (m2Vec2){0.0f, 0.0f} : Nearest(&s);
     result.distance = sqrtf(Dot(gap, gap));
     result.normal = result.distance > 0.0f
                         ? (m2Vec2){gap.x / result.distance, gap.y / result.distance}

@@ -1646,8 +1646,51 @@ static void TestQueriesSeeAMovingShape(void)
     m2DestroyWorld(world);
 }
 
+// Thin floors of up to 400 m: a ball that all but touches one overlaps it, and a cast
+// onto it finds its face and the face's normal.
+static void TestLongFloors(void)
+{
+    static const float halves[] = {5.0f, 20.0f, 50.0f, 100.0f, 200.0f};
+    m2QueryFilter all = m2DefaultQueryFilter();
+    for (int32_t i = 0; i < 5; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.rotation = m2MakeRot(0.4f * (float)i);
+        m2BodyId floor = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon slab = m2MakeBox(halves[i], 0.01f);
+        NewPolygonShape(world, floor, &sd, &slab);
+        m2Circle ball = {{0.0f, 0.0f}, 0.1f};
+        m2Vec2 up = m2Body_GetWorldVector(world, floor, (m2Vec2){0.0f, 1.0f});
+        int32_t missed = 0;
+        int32_t wrong = 0;
+        for (int32_t k = 0; k < 400; ++k)
+        {
+            float x = halves[i] * 0.95f * ((float)k / 200.0f - 1.0f);
+            float gap = 0.004f * (float)(k % 20) / 20.0f;
+            m2Transform at = {m2Body_GetWorldPoint(world, floor, (m2Vec2){x, 0.11f + gap}),
+                              {1.0f, 0.0f}};
+            missed += m2World_OverlapCircle(world, &ball, at, all, NULL, 0) == 1 ? 0 : 1;
+            at.p = m2Body_GetWorldPoint(world, floor, (m2Vec2){x, 1.11f});
+            m2CastHit hit;
+            bool lands = m2World_CastCircleClosest(world, &ball, at,
+                                                   (m2Vec2){-2.0f * up.x, -2.0f * up.y}, all, &hit);
+            wrong += lands && fabsf(hit.fraction - 0.5f) < 0.003f &&
+                             fabsf(hit.normal.x - up.x) + fabsf(hit.normal.y - up.y) < 0.001f
+                         ? 0
+                         : 1;
+        }
+        CHECK(missed == 0, "a ball at the floor overlaps it");
+        CHECK(wrong == 0, "a cast lands on its face");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
+    TestLongFloors();
     TestRayFromTheSurfaceHitsAtZero();
     TestFarAndLongRaysAtRoundShapes();
     TestCastHitOut();
