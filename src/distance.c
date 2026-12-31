@@ -272,6 +272,7 @@ m2CastResult m2ShapeCastProxy(const m2DistanceProxy* proxyA, const m2DistancePro
     float target = proxyA->radius + proxyB->radius + 0.5f * slop;
     float tolerance = 0.25f * slop;
     m2DistanceProxy moved = *proxyB;
+    m2Vec2 normal = {0.0f, 0.0f}; // over the last gap seen
     float fraction = 0.0f;
     for (int32_t iter = 0; iter < 24; ++iter)
     {
@@ -279,19 +280,14 @@ m2CastResult m2ShapeCastProxy(const m2DistanceProxy* proxyA, const m2DistancePro
         if (d.distance < target + tolerance)
         {
             out.hit = true;
-            if (iter > 0 && d.distance > 0.0f)
-            {
-                // The normal points from A toward B: it faces the incoming
-                // shape, like a ray's surface normal faces the ray origin.
-                out.fraction = fraction;
-                out.normal = d.normal;
-                out.pointA = (m2Vec2){d.pointA.x + proxyA->radius * d.normal.x,
-                                      d.pointA.y + proxyA->radius * d.normal.y};
-            }
-            else
-            {
-                out.pointA = d.pointA;
-            }
+            // The normal points from A toward B: it faces the incoming shape,
+            // like a ray's surface normal faces the ray origin. A landing that
+            // reads as a touch, which on a shape of kilometers it does, keeps
+            // the normal it came by; only a start without a gap has none.
+            out.normal = iter > 0 && d.distance > 0.0f ? d.normal : normal;
+            out.fraction = fraction;
+            out.pointA = (m2Vec2){d.pointA.x + proxyA->radius * out.normal.x,
+                                  d.pointA.y + proxyA->radius * out.normal.y};
             return out;
         }
         float approach = -Dot(translation, d.normal);
@@ -299,6 +295,7 @@ m2CastResult m2ShapeCastProxy(const m2DistanceProxy* proxyA, const m2DistancePro
         {
             return out; // separating or sliding past: no hit
         }
+        normal = d.normal;
         fraction += (d.distance - target) / approach;
         // A hit at maxFraction itself counts, as a ray's does: a closest
         // cast passes its best fraction so far, and a shape that ties it

@@ -1810,12 +1810,87 @@ static void TestFarShapeCasts(void)
         double toX = hit.point.x - (double)way.c * distance;
         double toY = hit.point.y - (double)way.s * distance;
         double along = (double)way.c * toX + (double)way.s * toY;
-        bool right = found && hit.shapeId.index1 == shapes[nearer].index1 && hit.fraction > 0.0f &&
-                     fabs(along + 0.5) < 0.01 && count == 2 && all[0].fraction > 0.0f &&
-                     all[1].fraction > 0.0f;
+        bool right = found && hit.shapeId.index1 == shapes[nearer].index1 &&
+                     fabs(along + 0.5) < 0.01 && count == 2;
+        // The fraction is of the whole way, to what a float can say of it.
+        right = right && fabs((double)hit.fraction * (double)length - (distance - 1.0)) < 0.2;
+        for (int32_t i = 0; right && i < 2; ++i)
+        {
+            double gap = all[i].shapeId.index1 == shapes[nearer].index1 ? 1.0 : -2.0;
+            right = fabs((double)all[i].fraction * (double)length - (distance - gap)) < 0.2;
+        }
         wrong += right ? 0 : 1;
     }
     CHECK(wrong == 0, "far casts find the nearer box where it stands");
+    m2DestroyWorld(world);
+}
+
+static m2Polygon BoxAt(float halfWidth, float halfHeight, m2Vec2 center)
+{
+    m2Polygon box = m2MakeBox(halfWidth, halfHeight);
+    for (int32_t i = 0; i < box.count; ++i)
+    {
+        box.vertices[i].x += center.x;
+        box.vertices[i].y += center.y;
+    }
+    return box;
+}
+
+// A shape far from the origin of its own body, as in a level that is one static body, and
+// one that is kilometers long are met where they stand.
+static void TestCastsAtShapesFarFromTheirBody(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2BodyId level = NewBody(world, &bd);
+    m2Polygon crate = BoxAt(0.5f, 0.5f, (m2Vec2){90000.0f, 0.0f});
+    (void)NewPolygonShape(world, level, &sd, &crate);
+    // Floors of 8 km and of 80 km, 200 m apart.
+    static const float halves[] = {4000.0f, 40000.0f};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2Polygon floor = BoxAt(halves[i], 0.5f, (m2Vec2){0.0f, -200.0f * (float)i - 100.0f});
+        (void)NewPolygonShape(world, level, &sd, &floor);
+    }
+    int32_t wrong = 0;
+    for (int32_t n = 0; n < 200; ++n)
+    {
+        double off = 0.0037 * (double)n;
+        m2QueryFilter filter = m2DefaultQueryFilter();
+        m2CastHit hit;
+        // Along x at the crate, 9 m on; its near face stands at 89,999.5.
+        m2Transform from = {{89994.0 - off, 0.0}, m2MakeRot(0.0f)};
+        bool found =
+            m2World_CastPolygonClosest(world, &box, from, (m2Vec2){9.0f, 0.0f}, filter, &hit);
+        bool right = found && hit.normal.x < -0.99f && fabs(hit.point.x - 89999.5) < 0.01 &&
+                     fabs((double)hit.fraction * 9.0 - (5.0 + off)) < 0.02;
+        // The same crate from the origin of the body, 90 km on.
+        from.p.x = -off;
+        found =
+            m2World_CastPolygonClosest(world, &box, from, (m2Vec2){95000.0f, 0.0f}, filter, &hit);
+        right = right && found && hit.normal.x < -0.99f && fabs(hit.point.x - 89999.5) < 0.01 &&
+                fabs((double)hit.fraction * 95000.0 - (89999.0 + off)) < 0.02;
+        // Down at each floor, from one end to the other; their tops stand at -99.5 and
+        // -299.5.
+        for (int32_t i = 0; i < 2; ++i)
+        {
+            double top = -200.0 * (double)i - 99.5;
+            from.p.x = (double)halves[i] * (0.975 - 0.00975 * (double)n);
+            from.p.y = top + 4.5 + off;
+            found =
+                m2World_CastPolygonClosest(world, &box, from, (m2Vec2){0.0f, -9.0f}, filter, &hit);
+            // The point is as exact as the length of the floor allows.
+            double most = 0.01 + 2.0e-6 * (double)halves[i];
+            right = right && found && hit.normal.y > 0.99f && fabs(hit.point.y - top) < most &&
+                    fabs(hit.point.x - from.p.x) < 0.6 &&
+                    fabs((double)hit.fraction * 9.0 - (4.0 + off)) < 0.02;
+        }
+        wrong += right ? 0 : 1;
+    }
+    CHECK(wrong == 0, "a cast meets what lies far from its body where it stands");
     m2DestroyWorld(world);
 }
 
@@ -1824,6 +1899,7 @@ int main(void)
     TestLongFloors();
     TestClosestIsTheFirstOfAll();
     TestFarShapeCasts();
+    TestCastsAtShapesFarFromTheirBody();
     TestRayFromTheSurfaceHitsAtZero();
     TestFarAndLongRaysAtRoundShapes();
     TestCastHitOut();

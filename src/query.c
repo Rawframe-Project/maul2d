@@ -341,17 +341,14 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
     m2Aabb swept = SweptBox(&q);
     double room = SweepRoom(&q);
 
-    double bestFraction = 1.0;
+    m2ShapeHit best = {.hit = false, .fraction = 1.0};
     int32_t bestShape = -1;
-    m2Vec2 bestNormalLocal = {0.0f, 0.0f};
-    m2Vec2 bestPointLocal = {0.0f, 0.0f};
-    bool bestOverlap = false;
 
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
         m2TreeSweep sweep;
         m2TreeBeginSweep(&sweep, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                         q.pose.p, q.translation, room, (float)bestFraction);
+                         q.pose.p, q.translation, room, (float)best.fraction);
         int32_t leaf;
         while (m2TreeNextSweep(&sweep, &leaf))
         {
@@ -365,21 +362,13 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
             {
                 continue;
             }
-            double fraction;
-            m2CastResult hit = m2CastAtShape(world, shapeIndex, &q, bestFraction, &fraction);
-            if (!hit.hit)
-            {
-                continue;
-            }
-            if (bestShape < 0 || fraction < bestFraction ||
-                (fraction == bestFraction && shapeIndex < bestShape))
+            m2ShapeHit hit = m2CastAtShape(world, shapeIndex, &q, best.fraction);
+            if (hit.hit && (bestShape < 0 || hit.fraction < best.fraction ||
+                            (hit.fraction == best.fraction && shapeIndex < bestShape)))
             {
                 bestShape = shapeIndex;
-                bestFraction = fraction;
-                m2TreeShortenSweep(&sweep, (float)fraction);
-                bestNormalLocal = hit.normal;
-                bestPointLocal = hit.pointA;
-                bestOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
+                best = hit;
+                m2TreeShortenSweep(&sweep, (float)hit.fraction);
             }
         }
     }
@@ -387,22 +376,12 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
     {
         return result;
     }
-    int32_t body = world->shapes.shapeBody[bestShape];
-    m2Transform xf = world->bodies.transforms[body];
     result.shapeId.index1 = bestShape + 1;
     result.shapeId.generation = world->shapes.shapeGenerations[bestShape];
-    result.fraction = bestOverlap ? 0.0f : (float)bestFraction;
+    result.fraction = best.overlaps ? 0.0f : (float)best.fraction;
     result.hit = true;
-    if (bestOverlap)
-    {
-        result.point = pose.p; // the ray convention: origin on overlap
-        return result;
-    }
-    result.normal = (m2Vec2){xf.q.c * bestNormalLocal.x - xf.q.s * bestNormalLocal.y,
-                             xf.q.s * bestNormalLocal.x + xf.q.c * bestNormalLocal.y};
-    result.point =
-        (m2Pos2){xf.p.x + (double)(xf.q.c * bestPointLocal.x - xf.q.s * bestPointLocal.y),
-                 xf.p.y + (double)(xf.q.s * bestPointLocal.x + xf.q.c * bestPointLocal.y)};
+    result.point = best.point;
+    result.normal = best.normal;
     return result;
 }
 
@@ -767,39 +746,25 @@ int32_t m2World_CastRayAll(const m2World* world, m2Pos2 origin, m2Vec2 translati
 // One candidate of CastProxyAll: false when the shape is dead, filtered
 // out, behind a chain's ghost side or missed, else the hit in world space.
 M2_NODISCARD static bool ProxyHitOnShape(const m2World* world, int32_t shapeIndex,
-                                         const m2ProxyQuery* q, m2Transform pose,
-                                         m2QueryFilter filter, m2CastHit* out)
+                                         const m2ProxyQuery* q, m2QueryFilter filter,
+                                         m2CastHit* out)
 {
     if (world->shapes.shapeAlive[shapeIndex] == 0 || !m2QueryShouldSee(world, shapeIndex, filter))
     {
         return false;
     }
-    double fraction;
-    m2CastResult hit = m2CastAtShape(world, shapeIndex, q, 1.0, &fraction);
+    m2ShapeHit hit = m2CastAtShape(world, shapeIndex, q, 1.0);
     if (!hit.hit)
     {
         return false;
     }
-    int32_t body = world->shapes.shapeBody[shapeIndex];
-    m2Transform xf = world->bodies.transforms[body];
-    bool initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
     out->shapeId.index1 = shapeIndex + 1;
     out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
     out->materialId = world->shapes.shapeMaterialId[shapeIndex];
     out->isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
-    out->fraction = initialOverlap ? 0.0f : (float)fraction;
-    if (initialOverlap)
-    {
-        out->normal = (m2Vec2){0.0f, 0.0f};
-        out->point = pose.p;
-    }
-    else
-    {
-        out->normal = (m2Vec2){xf.q.c * hit.normal.x - xf.q.s * hit.normal.y,
-                               xf.q.s * hit.normal.x + xf.q.c * hit.normal.y};
-        out->point = (m2Pos2){xf.p.x + (double)(xf.q.c * hit.pointA.x - xf.q.s * hit.pointA.y),
-                              xf.p.y + (double)(xf.q.s * hit.pointA.x + xf.q.c * hit.pointA.y)};
-    }
+    out->fraction = hit.overlaps ? 0.0f : (float)hit.fraction;
+    out->normal = hit.normal;
+    out->point = hit.point;
     return true;
 }
 
@@ -835,7 +800,7 @@ static int32_t CastProxyAll(const m2World* world, const m2DistanceProxy* castLoc
             }
             int32_t shapeIndex = sweep.nodes[leaf].userData;
             m2CastHit out;
-            if (!ProxyHitOnShape(world, shapeIndex, &q, pose, filter, &out))
+            if (!ProxyHitOnShape(world, shapeIndex, &q, filter, &out))
             {
                 continue;
             }
