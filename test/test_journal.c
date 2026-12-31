@@ -947,6 +947,8 @@ static void FilledShapeDef(m2ShapeDef* to, const m2ShapeDef* from, uint8_t fill)
     to->internalValue = from->internalValue;
     to->rollingResistance = from->rollingResistance;
     to->materialId = from->materialId;
+    to->oneWay = from->oneWay;
+    to->oneWayMargin = from->oneWayMargin;
 }
 
 static void FilledChainDef(m2ChainDef* to, const m2ChainDef* from, uint8_t fill)

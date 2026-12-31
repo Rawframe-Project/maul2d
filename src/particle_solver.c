@@ -41,6 +41,7 @@
 
 #include "body.h"
 #include "dynamic_tree.h"
+#include "one_way.h"
 #include "particle.h"
 #include "query.h"
 #include "world_internal.h"
@@ -463,7 +464,8 @@ static int32_t FirstCrossing(const m2World* world, const m2NearShapes* near, m2P
         int32_t shape = shapes[h];
         struct m2CastHitInternal hit = m2RayCastShapeIndex(world, shape, from, move, 1.0f);
         bool inside = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
-        if (hit.hit && !inside &&
+        m2Rot q = world->bodies.transforms[world->shapes.shapeBody[shape]].q;
+        if (hit.hit && !inside && m2OneWayFaces(world, shape, q, hit.normal) &&
             (hit.fraction < *fraction || (hit.fraction == *fraction && shape < best)))
         {
             *fraction = hit.fraction;

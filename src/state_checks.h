@@ -38,6 +38,7 @@ typedef enum m2Check
     m2_check_finite64,    // every double of every element finite
     m2_check_local,       // every float of every element within M2_LOCAL_LIMIT
     m2_check_transform,   // a finite double position and a unit float rotation
+    m2_check_oneWay,      // no or a unit direction, and a margin above zero
     // The ranges of base.h: every float of every element passes the
     // validator the defs, the setters and replay use for its quantity.
     m2_check_speed,          // m2ValidSpeed: velocities per axis, spins, speeds

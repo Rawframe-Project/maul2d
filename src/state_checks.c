@@ -336,6 +336,22 @@ M2_NODISCARD static bool CheckTransforms(const uint8_t* data, size_t count)
     return true;
 }
 
+M2_NODISCARD static bool CheckOneWays(const uint8_t* data, size_t count)
+{
+    for (size_t i = 0; i < count; ++i)
+    {
+        float way[3]; // the direction and the margin
+        memcpy(way, data + i * sizeof(way), sizeof(way));
+        bool solid = way[0] == 0.0f && way[1] == 0.0f;
+        if (!(solid || m2HeldRot((m2Rot){way[0], way[1]})) ||
+            m2CheckLocalLength(way[2]) != m2_success)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool m2StateCheckElements(const uint8_t* data, size_t count, size_t elementSize, m2Check check,
                           m2StateBounds bounds)
 {
@@ -378,6 +394,8 @@ bool m2StateCheckElements(const uint8_t* data, size_t count, size_t elementSize,
         return CheckLocal(data, count * elementSize);
     case m2_check_transform:
         return CheckTransforms(data, count);
+    case m2_check_oneWay:
+        return CheckOneWays(data, count);
     default:
         return CheckRange(data, count * elementSize, check);
     }

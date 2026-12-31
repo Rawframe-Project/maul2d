@@ -375,6 +375,13 @@ M2_NODISCARD static bool KeptContactValid(const m2KeptContact* kept, const m2Man
     return true;
 }
 
+M2_NODISCARD static bool ReadIsOneWay(m2StateColumn oneWays, int32_t shape)
+{
+    m2OneWay way;
+    ReadCell(oneWays, shape, &way, sizeof(way));
+    return way.direction.x != 0.0f || way.direction.y != 0.0f;
+}
+
 // Each pair's touching flag is its manifold's: the step sets every flag
 // from the point count, and nothing between steps changes one without
 // the other. A frozen pair holds the manifold its shapes give at their
@@ -392,6 +399,7 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
     m2StateColumn touching = M2_IN(contacts.pairTouching);
     m2StateColumn manifolds = M2_IN(contacts.manifolds);
     m2StateColumn keptContacts = M2_IN(contacts.keptContacts);
+    m2StateColumn oneWays = M2_IN(shapes.shapeOneWay);
     const uint8_t* marks = world->restoreMarks;
     int32_t count = InlineI32(world, in, &world->contacts.pairCount);
     for (int32_t i = 0; i < count; ++i)
@@ -430,6 +438,11 @@ M2_NODISCARD static bool CheckFrozenManifolds(const m2World* world, const m2Stat
             return false;
         }
         if ((marks[a] & marks[b] & SHAPE_FROZEN) == 0)
+        {
+            continue;
+        }
+        // A one-way shape need not hold what touches it.
+        if (stored.pointCount == 0 && (ReadIsOneWay(oneWays, a) || ReadIsOneWay(oneWays, b)))
         {
             continue;
         }

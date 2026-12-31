@@ -91,6 +91,7 @@ enum
     m2_opWaterUserData = 65,
     m2_opShapeMaterialId = 66,
     m2_opApplyForceKeepAsleep = 67,
+    m2_opShapeOneWay = 68,
     m2_opCount
 };
 
@@ -263,6 +264,13 @@ typedef struct m2OpShapeMaterialId
     M2_ALIGN8 uint64_t materialId;
 } m2OpShapeMaterialId;
 
+typedef struct m2OpShapeOneWay
+{
+    m2ShapeId shape;
+    m2Vec2 direction;
+    float margin;
+} m2OpShapeOneWay;
+
 typedef struct m2OpChainHeader
 {
     m2BodyId body;
@@ -433,6 +441,7 @@ typedef union m2OpPayload
     m2OpSetGeometry setGeometry;
     m2OpShapeUserData shapeUserData;
     m2OpShapeMaterialId shapeMaterialId;
+    m2OpShapeOneWay shapeOneWay;
     m2OpChainHeader chainHeader;
     m2OpChainFloat chainFloat;
     m2OpCreateDistanceJoint createDistanceJoint;

@@ -120,6 +120,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/math_functions.c
     src/mover.c
     src/object_ids.c
+    src/one_way.c
     src/parallel.c
     src/particle.c
     src/particle_contacts.c

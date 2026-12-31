@@ -7,16 +7,16 @@ body_read: body fpenv object_ids shape world_internal
 body_rows: simd world_internal
 broadphase: contact island pair_search proxies sort world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: contact distance fpenv joint_edges kept_contact math_functions pair_search rotation solver_base sweep world_internal
+ccd: contact distance fpenv joint_edges kept_contact math_functions one_way pair_search rotation solver_base sweep world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
-contact: fpenv island kept_contact kept_lanes math_functions object_ids parallel world_internal
+contact: fpenv island kept_contact kept_lanes math_functions object_ids one_way parallel solver_base world_internal
 contact_constraint: solver_base
 contact_kernel: body_rows contact_constraint simd world_internal
 contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base world_internal
 contact_solver: contact_constraint contact_kernel contact_prepare graph_color joint_solver solver_base world_internal
 core:
 cpu:
-crossing: distance dynamic_tree geometry graph_color joint_edges math_functions pair_search proxies rotation solver_base sweep world_internal
+crossing: distance dynamic_tree geometry graph_color joint_edges math_functions one_way pair_search proxies rotation solver_base sweep world_internal
 decompose: core fpenv geometry
 destruction: body distance fpenv geometry journal object_ids world_internal
 distance: world_internal
@@ -53,21 +53,22 @@ kept_lanes: kept_contact simd solver_base world_internal
 manifold: core geometry
 mass: geometry world_internal
 math_functions: core fpenv rotation
-mover: core fpenv query
+mover: core fpenv one_way query
 object_ids: world_internal
+one_way: distance solver_base sweep world_internal
 pair_search: dynamic_tree joint_edges parallel proxies world_internal
 parallel: fpenv world_internal
 particle: fpenv geometry journal world_internal
-particle_contacts: body distance dynamic_tree island parallel particle world_internal
+particle_contacts: body distance dynamic_tree island one_way parallel particle world_internal
 particle_pairs: particle world_internal
-particle_solver: body dynamic_tree particle query world_internal
+particle_solver: body dynamic_tree one_way particle query world_internal
 platform_time: world_internal
 proxies: dynamic_tree geometry world_internal
-query: distance fpenv tree_sweep world_internal
-query_proxy: math_functions query
+query: distance fpenv one_way tree_sweep world_internal
+query_proxy: math_functions one_way query
 ray_cast: query
 rotation: core
-shape: broadphase distance fpenv island journal mass object_ids proxies world_internal
+shape: broadphase distance fpenv island journal mass object_ids one_way proxies world_internal
 shape_read: fpenv object_ids shape world_internal
 simd:
 simd_f64: simd

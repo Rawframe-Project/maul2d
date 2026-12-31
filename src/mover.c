@@ -16,6 +16,7 @@
 
 #include "core.h"
 #include "fpenv.h"
+#include "one_way.h"
 #include "query.h"
 
 #include "maul2d/base.h"
@@ -84,6 +85,23 @@ static void SortPlanes(m2MoverPlane* heap, int32_t size)
     }
 }
 
+// The way a shape pushes the mover, in the shape's frame. Deep overlap loses the
+// normal; it is then a one-way shape's direction, or toward the mover's own origin.
+// Zero when even that is degenerate (dead-centered).
+static m2Vec2 WayOut(const m2World* world, int32_t shape, m2Vec2 normal, m2Vec2 startLocal)
+{
+    if (normal.x != 0.0f || normal.y != 0.0f)
+    {
+        return normal;
+    }
+    if (m2IsOneWay(world, shape))
+    {
+        return world->shapes.shapeOneWay[shape].direction;
+    }
+    float len = sqrtf(startLocal.x * startLocal.x + startLocal.y * startLocal.y);
+    return len > 0.0f ? (m2Vec2){startLocal.x / len, startLocal.y / len} : (m2Vec2){0.0f, 0.0f};
+}
+
 // Planes for a posed capsule: one distance query per nearby shape. A
 // collar of four linear slops lets a controller see a wall before it
 // reaches it.
@@ -134,22 +152,14 @@ static M2_NOINLINE int32_t WorldCollideMoverWorker(const m2World* world, const m
             }
             m2DistanceResult d = m2ShapeDistance(&target, &cast);
             float separation = d.distance - target.radius - cast.radius;
-            if (separation > collar)
+            if (separation > collar || !m2OneWayHolds(world, shapeIndex, &target, &cast, d))
             {
                 continue;
             }
-            // Deep overlap loses the normal; fall back to pushing the
-            // mover toward its own pose origin side, or skip if even
-            // that is degenerate (dead-centered).
-            m2Vec2 normalLocal = d.normal;
-            if (d.distance <= 0.0f && normalLocal.x == 0.0f && normalLocal.y == 0.0f)
+            m2Vec2 normalLocal = WayOut(world, shapeIndex, d.normal, startLocal);
+            if (normalLocal.x == 0.0f && normalLocal.y == 0.0f)
             {
-                float len = sqrtf(startLocal.x * startLocal.x + startLocal.y * startLocal.y);
-                if (!(len > 0.0f))
-                {
-                    continue;
-                }
-                normalLocal = (m2Vec2){startLocal.x / len, startLocal.y / len};
+                continue;
             }
             int32_t body = world->shapes.shapeBody[shapeIndex];
             m2Transform xf = world->bodies.transforms[body];

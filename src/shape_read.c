@@ -201,3 +201,22 @@ uint64_t m2Shape_GetMaterialId(const m2World* world, m2ShapeId shapeId)
     }
     return world->shapes.shapeMaterialId[index];
 }
+
+m2Vec2 m2Shape_GetOneWay(const m2World* world, m2ShapeId shapeId, float* marginOut)
+{
+    int32_t index = world != NULL ? m2ShapeSlot(world, shapeId) : -1;
+    m2OneWay way = {{0.0f, 0.0f}, 0.0f};
+    if (index >= 0)
+    {
+        way = world->shapes.shapeOneWay[index];
+    }
+    else
+    {
+        m2Refuse(world, m2_errorInvalid);
+    }
+    if (marginOut != NULL)
+    {
+        *marginOut = way.margin;
+    }
+    return way.direction;
+}

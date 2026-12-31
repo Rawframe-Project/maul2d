@@ -21,6 +21,7 @@
 #include "distance.h"
 #include "dynamic_tree.h"
 #include "island.h"
+#include "one_way.h"
 #include "parallel.h"
 #include "particle.h"
 #include "world_internal.h"
@@ -103,7 +104,7 @@ M2_NODISCARD static bool TouchShape(const m2World* world, m2Pos2 p, int32_t shap
     m2DistanceResult d = m2ShapeDistance(&surface, &point);
     float separation = d.distance - surface.radius;
     M2_ASSERT(!isFar || separation >= h);
-    if (separation >= h)
+    if (separation >= h || !m2OneWayHolds(world, shape, &surface, &point, d))
     {
         return false;
     }
@@ -111,6 +112,10 @@ M2_NODISCARD static bool TouchShape(const m2World* world, m2Pos2 p, int32_t shap
     if (d.normal.x != 0.0f || d.normal.y != 0.0f)
     {
         n = Rotate(xf.q, d.normal);
+    }
+    else if (m2IsOneWay(world, shape))
+    {
+        n = Rotate(xf.q, world->shapes.shapeOneWay[shape].direction);
     }
     else
     {

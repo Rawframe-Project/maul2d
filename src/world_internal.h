@@ -77,6 +77,14 @@ typedef struct m2Bodies
 } m2Bodies;
 
 // Shapes: the same id discipline as bodies.
+// What a one-way shape holds from (one_way.h): a direction of unit length in the
+// body's frame, zero for a solid shape, and how deep it may be entered.
+typedef struct m2OneWay
+{
+    m2Vec2 direction;
+    float margin;
+} m2OneWay;
+
 typedef struct m2Shapes
 {
     int32_t shapeCapacity;
@@ -99,6 +107,8 @@ typedef struct m2Shapes
     float* shapeTangentSpeed;      // conveyor surface speed (snapshot state)
     float* shapeRollingResistance; // (snapshot state)
     uint64_t* shapeMaterialId;     // the game's surface type, never read (snapshot state)
+    m2OneWay* shapeOneWay;         // (snapshot state)
+    bool mayBeOneWay;              // false while no shape ever was one-way: not state, only speed
     int32_t* shapeChain;           // owning chain slot, -1 = free-standing (snapshot state)
     uint32_t* shapeGenerations;
     int32_t* shapeFreeQueue;

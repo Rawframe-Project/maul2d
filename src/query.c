@@ -14,6 +14,7 @@
 
 #include "distance.h"
 #include "fpenv.h"
+#include "one_way.h"
 #include "tree_sweep.h"
 #include "world_internal.h"
 
@@ -81,9 +82,10 @@ static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray
         }
         m2LocalHit hit =
             RayCastShape(world, shapeIndex, ray->origin, ray->translation, ray->fraction);
-        if (!hit.hit)
+        m2Rot turn = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].q;
+        if (!hit.hit || !m2OneWayFaces(world, shapeIndex, turn, hit.normal))
         {
-            continue;
+            continue; // a ray that begins inside has no normal, so no one-way shape holds it
         }
         // Canonical winner: strictly closer, or same fraction and a
         // lower shape index.
@@ -363,8 +365,10 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
                 continue;
             }
             m2ShapeHit hit = m2CastAtShape(world, shapeIndex, &q, best.fraction);
-            if (hit.hit && (bestShape < 0 || hit.fraction < best.fraction ||
-                            (hit.fraction == best.fraction && shapeIndex < bestShape)))
+            if (hit.hit &&
+                (bestShape < 0 || hit.fraction < best.fraction ||
+                 (hit.fraction == best.fraction && shapeIndex < bestShape)) &&
+                m2OneWayStopsCast(world, shapeIndex, &q, &hit))
             {
                 bestShape = shapeIndex;
                 best = hit;
