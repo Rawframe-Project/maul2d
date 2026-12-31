@@ -5,4 +5,3 @@
 # under its limit must go.
 
 decompose.c Decompose 208 one algorithm: clip ears, merge pieces and validate them on one ring
-query.c CastProxyClosest 95 one tree walk: cull, cast and keep the closest hit
