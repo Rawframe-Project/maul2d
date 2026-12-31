@@ -1688,9 +1688,87 @@ static void TestLongFloors(void)
     }
 }
 
+// The closest hit of a cast is the first in the list of all its hits, whichever shape
+// the walk through the trees comes to first: long and short casts at every angle, from
+// outside a pile and from within, near the origin and far from it.
+static void TestClosestIsTheFirstOfAll(void)
+{
+    for (int32_t w = 0; w < 2; ++w)
+    {
+        double ox = w == 0 ? 0.0 : 1.0e6;
+        m2WorldDef def = m2DefaultWorldDef();
+        def.bodyCapacity = 512;
+        def.shapeCapacity = 512;
+        m2World* world = NewWorld(&def);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        for (int32_t i = 0; i < 400; ++i)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = i % 5 == 0 ? m2_staticBody : i % 7 == 0 ? m2_kinematicBody : m2_dynamicBody;
+            bd.position = (m2Pos2){ox + 0.9 * (double)(i % 20), 0.9 * (double)(i / 20)};
+            bd.rotation = m2MakeRot(0.7f * (float)i);
+            m2BodyId body = NewBody(world, &bd);
+            if (i % 2 == 0)
+            {
+                m2Circle circle = {{0.0f, 0.0f}, 0.3f};
+                NewCircleShape(world, body, &sd, &circle);
+            }
+            else
+            {
+                m2Polygon box = m2MakeBox(0.35f, 0.2f);
+                NewPolygonShape(world, body, &sd, &box);
+            }
+        }
+        Step(world, 1.0f / 60.0f, 4);
+        m2QueryFilter filter = m2DefaultQueryFilter();
+        m2Circle ball = {{0.0f, 0.0f}, 0.2f};
+        m2Polygon box = m2MakeBox(0.3f, 0.1f);
+        int32_t hits = 0;
+        int32_t differ = 0;
+        for (int32_t i = 0; i < 3000; ++i)
+        {
+            float angle = 0.37f * (float)i;
+            float length = i % 3 == 0 ? 0.5f : 30.0f;
+            m2Rot way = m2MakeRot(angle);
+            m2Vec2 move = {length * way.c, length * way.s};
+            m2Pos2 from = {ox + 9.0 + (double)(i % 11 - 5) * 1.7, 9.0 + (double)(i % 13 - 6) * 1.7};
+            m2Transform at = {from, way};
+            m2CastHit all[1];
+            m2CastHit closest;
+            bool found;
+            int32_t count;
+            if (i % 4 == 0)
+            {
+                found = m2World_CastCircleClosest(world, &ball, at, move, filter, &closest);
+                count = m2World_CastCircleAll(world, &ball, at, move, filter, all, 1);
+            }
+            else if (i % 4 == 1)
+            {
+                found = m2World_CastPolygonClosest(world, &box, at, move, filter, &closest);
+                count = m2World_CastPolygonAll(world, &box, at, move, filter, all, 1);
+            }
+            else
+            {
+                found = m2World_CastRayClosest(world, from, move, filter, &closest);
+                count = m2World_CastRayAll(world, from, move, filter, all, 1);
+            }
+            hits += found ? 1 : 0;
+            differ += found != (count > 0) ||
+                              (found && (closest.shapeId.index1 != all[0].shapeId.index1 ||
+                                         closest.fraction != all[0].fraction))
+                          ? 1
+                          : 0;
+        }
+        CHECK(hits > 1500, "most casts hit something");
+        CHECK(differ == 0, "the closest hit is the first of all");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     TestLongFloors();
+    TestClosestIsTheFirstOfAll();
     TestRayFromTheSurfaceHitsAtZero();
     TestFarAndLongRaysAtRoundShapes();
     TestCastHitOut();
