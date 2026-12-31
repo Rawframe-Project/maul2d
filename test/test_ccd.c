@@ -17,6 +17,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum
+{
+    ROUNDS = 12 // shots of one kind from different heights
+};
+
+static const float s_step = 1.0f / 60.0f;
+
 static void AddWall(m2World* world, double x, float halfThickness, float halfHeight)
 {
     m2BodyDef wd = m2DefaultBodyDef();
@@ -1097,8 +1104,198 @@ static void TestTurnsAboutAFarCenter(void)
     }
 }
 
+typedef struct FlatShot
+{
+    bool bullet;
+    bool box; // else a ball
+    float size;
+    float speed;
+    float half; // of the wall's thickness
+    float wallX;
+    float wallY; // toward the shot
+} FlatShot;
+
+// Whether the wall still has the body on its side after the shot has come down on it.
+static bool FlatShotStops(const FlatShot* shot, float degrees, int32_t round)
+{
+    float angle = degrees * 0.017453293f;
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 2;
+    m2World* world = NewWorld(&def);
+    bool still = shot->wallX == 0.0f && shot->wallY == 0.0f;
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = still ? m2_staticBody : m2_kinematicBody;
+    bd.position = (m2Pos2){0.0, -(double)shot->half};
+    bd.linearVelocity = (m2Vec2){shot->wallX, shot->wallY};
+    m2BodyId wall = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon slab = m2MakeBox(30.0f, shot->half);
+    NewPolygonShape(world, wall, &sd, &slab);
+    float down = shot->speed * sinf(angle);
+    float height = 1.5f * shot->size + 0.03f +
+                   (0.1f + (down + shot->wallY) * s_step) * (float)(round + 1) / (float)ROUNDS;
+    float along = shot->speed * cosf(angle);
+    float time = height / (down + shot->wallY);
+    bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.enableBullet = shot->bullet;
+    bd.position = (m2Pos2){-(double)(along * time), (double)height};
+    bd.rotation = m2MakeRot(shot->box ? 0.7f * (float)round : 0.0f);
+    bd.linearVelocity = (m2Vec2){along, -down};
+    m2BodyId body = NewBody(world, &bd);
+    if (shot->box)
+    {
+        m2Polygon box = m2MakeBox(shot->size, shot->size);
+        NewPolygonShape(world, body, &sd, &box);
+    }
+    else
+    {
+        m2Circle ball = {{0.0f, 0.0f}, shot->size};
+        NewCircleShape(world, body, &sd, &ball);
+    }
+    int32_t steps = (int32_t)(time / s_step) + 4;
+    for (int32_t k = 0; k < steps; ++k)
+    {
+        Step(world, s_step, 4);
+    }
+    bool stops = m2Body_GetLocalPoint(world, wall, m2Body_GetPosition(world, body)).y > 0.0f;
+    m2DestroyWorld(world);
+    return stops;
+}
+
+// Shots at a long wall from nearly along it to square on. At a flat angle a shot
+// comes near the wall slowly, and far along it.
+static void TestShotsStopAtAnyAngle(void)
+{
+    static const FlatShot shots[] = {
+        {true, false, 0.01f, 100.0f, 0.01f, 0.0f, 0.0f},
+        {true, false, 0.01f, 200.0f, 0.01f, 0.0f, 0.0f},
+        {true, false, 0.05f, 400.0f, 0.005f, 0.0f, 0.0f},
+        {true, true, 0.05f, 400.0f, 0.02f, 0.0f, 0.0f},
+        {true, false, 0.01f, 200.0f, 0.01f, 20.0f, 0.0f},
+        {true, false, 0.01f, 200.0f, 0.01f, 0.0f, 5.0f},
+        {true, false, 0.05f, 400.0f, 0.02f, 0.0f, 20.0f},
+        {false, false, 0.01f, 50.0f, 0.005f, 0.0f, 0.0f},
+        {false, false, 0.01f, 200.0f, 0.01f, 0.0f, 0.0f},
+        {false, false, 0.05f, 200.0f, 0.01f, 0.0f, 0.0f},
+        {false, true, 0.05f, 100.0f, 0.02f, 0.0f, 0.0f},
+        {false, true, 0.05f, 400.0f, 0.02f, 0.0f, 0.0f},
+    };
+    static const float angles[] = {1.0f, 2.0f, 4.0f, 6.0f, 8.0f, 12.0f, 20.0f, 45.0f, 90.0f};
+    for (int32_t i = 0; i < (int32_t)(sizeof(shots) / sizeof(shots[0])); ++i)
+    {
+        for (int32_t k = 0; k < (int32_t)(sizeof(angles) / sizeof(angles[0])); ++k)
+        {
+            int32_t passed = 0;
+            for (int32_t round = 0; round < ROUNDS; ++round)
+            {
+                passed += FlatShotStops(&shots[i], angles[k], round) ? 0 : 1;
+            }
+            if (passed > 0)
+            {
+                printf("shot %d at %g degrees: %d of %d passed\n", i, (double)angles[k], passed,
+                       ROUNDS);
+            }
+            CHECK(passed == 0, "no shot passes the wall");
+        }
+    }
+}
+
+// Balls and boxes that go through the edge of a round post, from grazing it to square
+// on. Each comes out on the side it went in from, so only the way between tells.
+static void TestRoundPostsStop(void)
+{
+    static const float posts[] = {0.05f, 0.25f, 1.0f, 2.0f};
+    static const float sizes[] = {0.05f, 0.5f};
+    static const float speeds[] = {60.0f, 200.0f};
+    static const float angles[] = {10.0f, 15.0f, 20.0f, 30.0f, 60.0f};
+    for (int32_t i = 0; i < 4 * 2 * 2 * 5 * 2; ++i)
+    {
+        float post = posts[i % 4];
+        float size = sizes[i / 4 % 2];
+        float speed = speeds[i / 8 % 2];
+        float angle = angles[i / 16 % 5] * 0.017453293f;
+        bool box = i / 80 != 0;
+        if ((post + size) * (1.0f - cosf(angle)) < 0.01f)
+        {
+            continue; // so shallow that a contact may let it by
+        }
+        int32_t untouched = 0;
+        for (int32_t round = 0; round < ROUNDS; ++round)
+        {
+            m2WorldDef def = m2DefaultWorldDef();
+            def.gravity = (m2Vec2){0.0f, 0.0f};
+            m2World* world = NewWorld(&def);
+            m2BodyDef bd = m2DefaultBodyDef();
+            m2ShapeDef sd = m2DefaultShapeDef();
+            m2Circle circle = {{0.0f, 0.0f}, post};
+            NewCircleShape(world, NewBody(world, &bd), &sd, &circle);
+            float from = post + size + 0.1f + speed * s_step * (float)round / (float)ROUNDS;
+            bd.type = m2_dynamicBody;
+            bd.position = (m2Pos2){-(double)from, (double)((post + size) * cosf(angle))};
+            bd.rotation = m2MakeRot(0.7f * (float)round);
+            bd.linearVelocity = (m2Vec2){speed, 0.0f};
+            m2BodyId body = NewBody(world, &bd);
+            m2Circle ball = {{0.0f, 0.0f}, size};
+            m2Polygon square = m2MakeBox(size, size);
+            if (box)
+            {
+                NewPolygonShape(world, body, &sd, &square);
+            }
+            else
+            {
+                NewCircleShape(world, body, &sd, &ball);
+            }
+            int32_t steps = (int32_t)(2.0f * from / (speed * s_step)) + 3;
+            for (int32_t k = 0; k < steps; ++k)
+            {
+                Step(world, s_step, 4);
+            }
+            m2Vec2 v = m2Body_GetLinearVelocity(world, body);
+            untouched += v.x == speed && v.y == 0.0f ? 1 : 0;
+            m2DestroyWorld(world);
+        }
+        CHECK(untouched == 0, "no body goes through the post's edge");
+    }
+}
+
+// A wheel that is not quite round hops over its floor and nears it in most steps. The
+// sweep does not hold it up.
+static void TestFastWheelKeepsItsWay(void)
+{
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        float radius = i == 0 ? 0.5f : 1.0f;
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.position = (m2Pos2){0.0, -0.5};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon floor = m2MakeBox(100.0f, 0.5f);
+        NewPolygonShape(world, NewBody(world, &bd), &sd, &floor);
+        bd.type = m2_dynamicBody;
+        bd.position = (m2Pos2){-40.0, (double)radius};
+        bd.linearVelocity = (m2Vec2){40.0f, 0.0f};
+        bd.angularVelocity = -40.0f / radius;
+        m2BodyId wheel = NewBody(world, &bd);
+        m2Capsule rim = {{0.0f, 0.0f}, {0.02f * radius, 0.0f}, radius};
+        NewCapsuleShape(world, wheel, &sd, &rim);
+        for (int32_t k = 0; k < 120; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        CHECK(fabs(m2Body_GetPosition(world, wheel).x - 40.0) < 0.4, "it goes its whole way");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
+    TestRoundPostsStop();
+    TestFastWheelKeepsItsWay();
+    TestShotsStopAtAnyAngle();
     TestThinnessFollowsTheShape();
     TestTurnsAboutAFarCenter();
     TestCompoundBulletStopsBesideTheWallItRestsOn();

@@ -165,7 +165,8 @@ m2Polygon m2MakeSegmentProxy(m2Vec2 p1, m2Vec2 p2, float radius);
 
 // Signed-ish distance from a point (in the shape's body frame) to the
 // shape surface: positive outside, <= 0 inside. Conservative-advancement
-// kernel for bullet CCD.
-float m2PointShapeDistance(const m2ShapeGeometry* geometry, m2Vec2 point);
+// kernel for bullet CCD. *away is the unit way from the nearest surface to a
+// point outside; it says nothing for one inside.
+float m2PointShapeDistance(const m2ShapeGeometry* geometry, m2Vec2 point, m2Vec2* away);
 
 #endif // MAUL2D_SRC_GEOMETRY_H

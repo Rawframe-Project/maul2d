@@ -103,14 +103,6 @@ static inline m2DistanceProxy m2ProxyInFrame(m2Transform xfA, const m2DistancePr
     return moved;
 }
 
-// The gap between two proxies at their poses.
-static inline float m2GapAtPoses(const m2DistanceProxy* a, m2Transform xfA,
-                                 const m2DistanceProxy* b, m2Transform xfB)
-{
-    m2DistanceProxy moved = m2ProxyInFrame(xfA, b, xfB);
-    return m2ShapeDistance(a, &moved).distance - a->radius - b->radius;
-}
-
 // The gap with the way from the first to the second across it, in the world;
 // (0, 0) when their cores overlap.
 typedef struct m2Apart
@@ -121,6 +113,15 @@ typedef struct m2Apart
 
 m2Apart m2ApartAtPoses(const m2DistanceProxy* a, m2Transform xfA, const m2DistanceProxy* b,
                        m2Transform xfB);
+
+// The place up to which two shapes that near each other by `closing` along
+// their gap in a whole way are surely apart: a line between them, square to
+// the gap, keeps them so until then. Past every way when they do not near.
+static inline float m2NextPlace(float t, float gap, float closing)
+{
+    return closing > 0.0f ? t + (gap - 0.5f * M2_TOI_TARGET) / closing : 2.0f;
+}
+
 // The place of two shapes' pair whose contact has points this step, or -1.
 int32_t m2TouchingPair(const m2World* world, int32_t a, int32_t b);
 
