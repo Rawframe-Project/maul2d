@@ -437,8 +437,17 @@ M2_NODISCARD static inline bool TooFarApart(m2World* world, int32_t i)
 #ifndef NDEBUG
     M2_ASSERT(TestFindsNothing(world, shapeA, shapeB));
 #endif
-    memset(&world->contacts.manifolds[i], 0, sizeof(m2Manifold));
-    memset(&world->contacts.keptContacts[i], 0, sizeof(m2KeptContact));
+    // An empty contact is zeros already, its normal too: m2ComputeManifold makes it so.
+    // Only one that ends is written.
+    static const m2Manifold none = {0};
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): bit-exact compare
+    M2_ASSERT(world->contacts.manifolds[i].pointCount != 0 ||
+              memcmp(&world->contacts.manifolds[i], &none, sizeof(none)) == 0);
+    if (world->contacts.manifolds[i].pointCount != 0)
+    {
+        memset(&world->contacts.manifolds[i], 0, sizeof(m2Manifold));
+        memset(&world->contacts.keptContacts[i], 0, sizeof(m2KeptContact));
+    }
     return true;
 }
 
@@ -480,9 +489,17 @@ static void UpdateContact(m2World* world, int32_t i)
     *kept = m2KeepContact(world, shapeA, shapeB, manifold);
 }
 
+// Notes whether pair i, at a place in the list, began or ended its touch. A solid
+// pair's flag says whether its contact had a point after the last step.
+static void NoteTouch(m2World* world, int32_t place, int32_t i)
+{
+    uint8_t touches = world->contacts.manifolds[i].pointCount > 0 ? 1 : 0;
+    world->contacts.touchChanges[place] = touches ^ world->contacts.pairTouching[i];
+}
+
 // Lets the group's contacts go on, those that do not one by one, and
-// empties it.
-static void FinishKept(m2World* world, m2KeptGroup* group)
+// empties it. A contact that goes on keeps its points, so its touch does not change.
+static void FinishKept(m2World* world, m2KeptGroup* group, const int32_t* places)
 {
     bool done[M2_KEPT_LANES] = {false};
     if (group->count > 0)
@@ -494,6 +511,7 @@ static void FinishKept(m2World* world, m2KeptGroup* group)
         if (!done[k])
         {
             UpdateContact(world, group->pairs[k]);
+            NoteTouch(world, places[k], group->pairs[k]);
         }
     }
     group->count = 0;
@@ -506,16 +524,19 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
     m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
     m2KeptGroup group;
     group.count = 0;
+    int32_t places[M2_KEPT_LANES] = {0};
+    memset(world->contacts.touchChanges + begin, 0, (size_t)(end - begin));
     for (int32_t k = begin; k < end; ++k)
     {
         int32_t i = world->contacts.busyPairs[k];
         if (m2IsKept(&world->contacts.keptContacts[i]))
         {
             group.pairs[group.count] = i;
+            places[group.count] = k;
             group.count += 1;
             if (group.count == M2_KEPT_LANES)
             {
-                FinishKept(world, &group);
+                FinishKept(world, &group, places);
             }
             continue;
         }
@@ -523,8 +544,9 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
         {
             UpdateContact(world, i);
         }
+        NoteTouch(world, k, i);
     }
-    FinishKept(world, &group);
+    FinishKept(world, &group, places);
 }
 
 // Brings the contacts of the pairs [begin, end) past the first changed one to

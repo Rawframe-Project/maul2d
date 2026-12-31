@@ -410,20 +410,29 @@ static void LimitSpeed(m2Particles* p, const Fluid* f)
     }
 }
 
-// The first body surface a particle's move for this step would cross:
-// the fraction of the move and the surface normal; -1 if none. A
-// particle already inside a body is left to the pressure.
-static int32_t FirstCrossing(const m2World* world, m2Pos2 from, m2Vec2 move, float* fraction,
-                             m2Vec2* normal)
+// The box a particle's move for this step sweeps.
+static m2Aabb MoveBox(m2Pos2 from, m2Vec2 move)
 {
-    m2Aabb box = {{from.x + (move.x < 0.0f ? (double)move.x : 0.0),
-                   from.y + (move.y < 0.0f ? (double)move.y : 0.0)},
-                  {from.x + (move.x > 0.0f ? (double)move.x : 0.0),
-                   from.y + (move.y > 0.0f ? (double)move.y : 0.0)}};
-    // The lowest M2_CROSSING_CANDIDATES non-sensor slots in the sweep.
-    int32_t shapes[M2_CROSSING_CANDIDATES];
+    return (m2Aabb){{from.x + (move.x < 0.0f ? (double)move.x : 0.0),
+                     from.y + (move.y < 0.0f ? (double)move.y : 0.0)},
+                    {from.x + (move.x > 0.0f ? (double)move.x : 0.0),
+                     from.y + (move.y > 0.0f ? (double)move.y : 0.0)}};
+}
+
+// The lowest M2_CROSSING_CANDIDATES non-sensor slots in the box, from the shapes near
+// the particle's group, or from the trees when those are too many. Returns the count.
+static int32_t LowestShapes(const m2World* world, const m2NearShapes* near, m2Aabb box,
+                            int32_t* shapes)
+{
     int32_t count = 0;
-    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
+    for (int32_t n = 0; n < near->count; ++n)
+    {
+        if (m2Aabb_Overlaps(near->boxes[n], box))
+        {
+            m2TreeKeepLowest(shapes, &count, M2_CROSSING_CANDIDATES, near->shapes[n]);
+        }
+    }
+    for (int32_t t = 0; near->count < 0 && t < M2_TREE_COUNT; ++t)
     {
         m2TreeCursor cursor;
         m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t], box);
@@ -436,6 +445,17 @@ static int32_t FirstCrossing(const m2World* world, m2Pos2 from, m2Vec2 move, flo
             }
         }
     }
+    return count;
+}
+
+// The first body surface a particle's move for this step would cross:
+// the fraction of the move and the surface normal; -1 if none. A
+// particle already inside a body is left to the pressure.
+static int32_t FirstCrossing(const m2World* world, const m2NearShapes* near, m2Pos2 from,
+                             m2Vec2 move, float* fraction, m2Vec2* normal)
+{
+    int32_t shapes[M2_CROSSING_CANDIDATES];
+    int32_t count = LowestShapes(world, near, MoveBox(from, move), shapes);
     int32_t best = -1;
     *fraction = 1.0f;
     for (int32_t h = 0; h < count; ++h)
@@ -454,22 +474,58 @@ static int32_t FirstCrossing(const m2World* world, m2Pos2 from, m2Vec2 move, flo
     return best;
 }
 
+static m2Vec2 MoveOf(const m2Particles* p, int32_t i, float dt)
+{
+    return (m2Vec2){p->particleVelocities[i].x * dt, p->particleVelocities[i].y * dt};
+}
+
+// The shapes near the moves of the particles [begin, end).
+static void FindNearMoves(const m2World* world, int32_t begin, int32_t end, float dt,
+                          m2NearShapes* out)
+{
+    const m2Particles* p = &world->particles;
+    m2Aabb all = {{0.0, 0.0}, {0.0, 0.0}};
+    bool any = false;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        if (p->particleAlive[i] != 0)
+        {
+            m2Aabb box = MoveBox(p->particlePositions[i], MoveOf(p, i, dt));
+            all = any ? m2Aabb_Union(all, box) : box;
+            any = true;
+        }
+    }
+    out->count = 0;
+    if (any)
+    {
+        m2FindNearShapes(world, all, out);
+    }
+}
+
 // A particle that would cross into a body stops just outside it. The
 // body feels the particle through the contacts, not here.
 static void KeepOutOfBodies(m2World* world, const Fluid* f)
 {
     m2Particles* p = &world->particles;
+    m2NearShapes near;
+    near.count = 0;
     for (int32_t i = 0; i < p->maxParticleIndex; ++i)
     {
-        if (p->particleAlive[i] == 0)
+        if (i % M2_NEAR_GROUP == 0)
+        {
+            int32_t rest = p->maxParticleIndex - i;
+            FindNearMoves(world, i, i + (rest < M2_NEAR_GROUP ? rest : M2_NEAR_GROUP), f->dt,
+                          &near);
+        }
+        if (p->particleAlive[i] == 0 || near.count == 0)
         {
             continue;
         }
         m2Pos2 from = p->particlePositions[i];
-        m2Vec2 move = {p->particleVelocities[i].x * f->dt, p->particleVelocities[i].y * f->dt};
+        m2Vec2 move = MoveOf(p, i, f->dt);
         float fraction;
         m2Vec2 n = {0.0f, 0.0f};
-        if (FirstCrossing(world, from, move, &fraction, &n) >= 0)
+        if (FirstCrossing(world, &near, from, move, &fraction, &n) >= 0)
         {
             double x = from.x + (double)(fraction * move.x) + (double)(M2_FLUID_SURFACE_GAP * n.x);
             double y = from.y + (double)(fraction * move.y) + (double)(M2_FLUID_SURFACE_GAP * n.y);

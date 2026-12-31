@@ -63,20 +63,27 @@ static uint64_t Neighbor(uint64_t key, int32_t dColumn, int32_t dRow)
     return ((uint64_t)row << 32) | (uint64_t)column;
 }
 
-// Stable least-significant-digit radix sort on the 64-bit key, a byte
-// per pass. Entries go in by ascending particle index, and stability
-// keeps that order inside a cell. Eight passes end where they started.
-static void SortByCell(Entry* entries, Entry* scratch, int32_t count)
+// Stable least-significant-digit radix sort by key, a byte per pass. Entries go in by
+// ascending particle index, and stability keeps that order inside a cell. The bytes are
+// those of the key past `least`, whose halves no key's are below, and `used` holds every
+// bit that any of them sets: a byte without one orders nothing and gets no pass. Returns
+// the array that holds the sorted entries, `entries` or `scratch`.
+static Entry* SortByCell(Entry* entries, Entry* scratch, int32_t count, uint64_t least,
+                         uint64_t used)
 {
     Entry* from = entries;
     Entry* to = scratch;
     for (int32_t shift = 0; shift < 64; shift += 8)
     {
+        if (((used >> shift) & 0xFFu) == 0)
+        {
+            continue;
+        }
         int32_t offsets[256];
         memset(offsets, 0, sizeof(offsets));
         for (int32_t i = 0; i < count; ++i)
         {
-            offsets[(from[i].key >> shift) & 0xFFu] += 1;
+            offsets[((from[i].key - least) >> shift) & 0xFFu] += 1;
         }
         int32_t sum = 0;
         for (int32_t d = 0; d < 256; ++d)
@@ -87,12 +94,44 @@ static void SortByCell(Entry* entries, Entry* scratch, int32_t count)
         }
         for (int32_t i = 0; i < count; ++i)
         {
-            to[offsets[(from[i].key >> shift) & 0xFFu]++] = from[i];
+            to[offsets[((from[i].key - least) >> shift) & 0xFFu]++] = from[i];
         }
         Entry* swap = from;
         from = to;
         to = swap;
     }
+    return from;
+}
+
+// Lists the live particles by cell, sorted. Returns the list, which lies in one of the
+// two arrays.
+static Entry* ListByCell(const m2Particles* p, Entry* entries, Entry* scratch, int32_t* countOut)
+{
+    double inverseCell = 1.0 / (2.0 * (double)p->particleRadius);
+    int32_t count = 0;
+    uint32_t leastRow = UINT32_MAX;
+    uint32_t leastColumn = UINT32_MAX;
+    for (int32_t i = 0; i < p->maxParticleIndex; ++i)
+    {
+        if (p->particleAlive[i] != 0)
+        {
+            uint64_t key = CellKey(p->particlePositions[i], inverseCell);
+            uint32_t row = (uint32_t)(key >> 32);
+            uint32_t column = (uint32_t)key;
+            leastRow = row < leastRow ? row : leastRow;
+            leastColumn = column < leastColumn ? column : leastColumn;
+            entries[count] = (Entry){key, i, 0};
+            count += 1;
+        }
+    }
+    uint64_t least = ((uint64_t)leastRow << 32) | (uint64_t)leastColumn;
+    uint64_t used = 0;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        used |= entries[i].key - least;
+    }
+    *countOut = count;
+    return SortByCell(entries, scratch, count, least, used);
 }
 
 // Cuts the sorted entries into one run per occupied cell. Returns the
@@ -233,20 +272,13 @@ void m2UpdateParticlePairs(m2World* world)
     }
     float diameter = 2.0f * p->particleRadius;
     m2Vec2 down = Down(world->gravity);
-    double inverseCell = 1.0 / (2.0 * (double)p->particleRadius);
-    Entry* sorted = (Entry*)p->particleProxies;
-    Entry* runs = (Entry*)p->particleProxiesTmp;
+    Entry* entries = (Entry*)p->particleProxies;
+    Entry* scratch = (Entry*)p->particleProxiesTmp;
     int32_t count = 0;
-    for (int32_t i = 0; i < p->maxParticleIndex; ++i)
-    {
-        if (p->particleAlive[i] != 0)
-        {
-            sorted[count] = (Entry){CellKey(p->particlePositions[i], inverseCell), i, 0};
-            count += 1;
-        }
-    }
-    SortByCell(sorted, runs, count);
+    const Entry* sorted = ListByCell(p, entries, scratch, &count);
+    Entry* runs = sorted == entries ? scratch : entries;
     int32_t runCount = CutRuns(sorted, count, runs);
+    int32_t above = 0; // the first run at or past the cell above to the west
     for (int32_t r = 0; r < runCount; ++r)
     {
         const Entry* run = &runs[r];
@@ -255,9 +287,23 @@ void m2UpdateParticlePairs(m2World* world)
         {
             PairRuns(world, sorted, run, &runs[r + 1], diameter, down);
         }
+        uint64_t first = Neighbor(run->key, -1, 1);
         uint64_t last = Neighbor(run->key, 1, 1);
-        for (int32_t s = FindRun(runs, r + 1, runCount, Neighbor(run->key, -1, 1));
-             s < runCount && runs[s].key <= last; ++s)
+        int32_t from;
+        if (first > run->key && (uint32_t)run->key != 0)
+        {
+            // These rise with the runs, so the search goes on where it stood.
+            while (above < runCount && runs[above].key < first)
+            {
+                above += 1;
+            }
+            from = above;
+        }
+        else
+        {
+            from = FindRun(runs, 0, runCount, first); // at the seam
+        }
+        for (int32_t s = from > r ? from : r + 1; s < runCount && runs[s].key <= last; ++s)
         {
             PairRuns(world, sorted, run, &runs[s], diameter, down);
         }

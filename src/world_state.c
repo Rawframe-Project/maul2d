@@ -377,6 +377,7 @@ static const m2StateArray s_state[] = {
     M2_STATE_ARRAY(events.sensorEndEvents, m2SensorEndEvent, pair, 0, 0),
     M2_STATE_ARRAY(events.jointBreakEvents, m2JointBreakEvent, joint, 0, 0),
     M2_STATE_ARRAY(contacts.pairScratch, uint64_t, pair, 0, 0),
+    M2_STATE_ARRAY(contacts.touchChanges, uint8_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.busyPairs, int32_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.oldPairScratch, uint64_t, pair, 0, 0),
     M2_STATE_ARRAY(contacts.pairMergeScratch, uint64_t, pair, 0, 0),

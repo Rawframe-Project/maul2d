@@ -8,8 +8,8 @@
 // that normal. Sensors never touch particles, and a one-way chain link
 // ignores particles on its ghost side.
 //
-// Each particle tests every non-sensor shape whose box overlaps its own,
-// as the broadphase trees yield them, and keeps the touching shapes with
+// Each particle tests every non-sensor shape whose box in the trees overlaps
+// its own, in any order, and keeps the touching shapes with
 // the lowest slots; every touch past them counts as a drop. What it keeps
 // depends only on which shapes touch, not on the order the trees yield
 // them, so the contacts are canonical: by particle, then by shape. Large
@@ -48,6 +48,28 @@ typedef struct Touch
     float mass;
 } Touch;
 
+// Whether a point surely lies further than h from a polygon: past one of its sides by
+// more than h, with room for the rounding of the distance, which grows with the size.
+// Many of the shapes near a particle are, and this costs far less than the distance.
+M2_NODISCARD static bool SurelyFar(const m2ShapeGeometry* g, m2Vec2 local, float h)
+{
+    if (g->type != m2_polygonShape)
+    {
+        return false;
+    }
+    const m2Polygon* p = &g->polygon;
+    float size = m2AbsF(local.x) + m2AbsF(local.y);
+    float gap = 0.0f;
+    for (int32_t i = 0; i < p->count; ++i)
+    {
+        m2Vec2 v = p->vertices[i];
+        m2Vec2 n = p->normals[i];
+        gap = m2MaxF(gap, (local.x - v.x) * n.x + (local.y - v.y) * n.y);
+        size = m2MaxF(size, m2AbsF(v.x) + m2AbsF(v.y));
+    }
+    return gap > p->radius + 1.01f * h + 1.0e-5f * size;
+}
+
 // The contact between particle p and shape, if any.
 M2_NODISCARD static bool TouchShape(const m2World* world, m2Pos2 p, int32_t shape, float h,
                                     float particleInvMass, Touch* out)
@@ -66,6 +88,13 @@ M2_NODISCARD static bool TouchShape(const m2World* world, m2Pos2 p, int32_t shap
             return false; // the ghost side
         }
     }
+    bool isFar = SurelyFar(g, local, h);
+#ifdef NDEBUG
+    if (isFar)
+    {
+        return false;
+    }
+#endif
     m2DistanceProxy surface = m2GeometryProxy(g);
     m2DistanceProxy point;
     memset(&point, 0, sizeof(point));
@@ -73,6 +102,7 @@ M2_NODISCARD static bool TouchShape(const m2World* world, m2Pos2 p, int32_t shap
     point.count = 1;
     m2DistanceResult d = m2ShapeDistance(&surface, &point);
     float separation = d.distance - surface.radius;
+    M2_ASSERT(!isFar || separation >= h);
     if (separation >= h)
     {
         return false;
@@ -131,10 +161,67 @@ static void KeepTouch(Kept* kept, int32_t shape, Touch touch)
     kept->count = n + 1;
 }
 
+static m2Aabb BoxAround(m2Pos2 at, double h)
+{
+    return (m2Aabb){{at.x - h, at.y - h}, {at.x + h, at.y + h}};
+}
+
+void m2FindNearShapes(const m2World* world, m2Aabb box, m2NearShapes* out)
+{
+    int32_t seen = 0;
+    out->count = 0;
+    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
+    {
+        m2TreeCursor cursor;
+        const m2TreeNode* nodes = world->broadphase.treeNodes[t];
+        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], nodes, box);
+        int32_t shape;
+        while (m2TreeNextQuery(&cursor, &shape))
+        {
+            // Sensors count as well: a group spread over a level of them gives up too.
+            seen += 1;
+            if (seen > M2_NEAR_CAPACITY)
+            {
+                out->count = -1;
+                return;
+            }
+            if (world->shapes.shapeSensor[shape] != 0)
+            {
+                continue;
+            }
+            out->shapes[out->count] = shape;
+            out->boxes[out->count] = nodes[world->broadphase.proxyIds[shape]].aabb;
+            out->count += 1;
+        }
+    }
+}
+
+// The shapes near the particles [begin, end), found by the box around all of theirs.
+static void FindNear(const m2World* world, int32_t begin, int32_t end, double h, m2NearShapes* out)
+{
+    const m2Particles* p = &world->particles;
+    m2Aabb all = {{0.0, 0.0}, {0.0, 0.0}};
+    bool any = false;
+    for (int32_t i = begin; i < end; ++i)
+    {
+        if (p->particleAlive[i] != 0)
+        {
+            m2Aabb box = BoxAround(p->particlePositions[i], h);
+            all = any ? m2Aabb_Union(all, box) : box;
+            any = true;
+        }
+    }
+    out->count = 0;
+    if (any)
+    {
+        m2FindNearShapes(world, all, out);
+    }
+}
+
 // Every non-sensor shape in the box that touches the particle at.
 static void TouchShapes(const m2World* world, m2Pos2 at, float h, float particleInvMass, Kept* kept)
 {
-    m2Aabb box = {{at.x - (double)h, at.y - (double)h}, {at.x + (double)h, at.y + (double)h}};
+    m2Aabb box = BoxAround(at, (double)h);
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
         m2TreeCursor cursor;
@@ -152,6 +239,22 @@ static void TouchShapes(const m2World* world, m2Pos2 at, float h, float particle
     }
 }
 
+// The same from the shapes near its group.
+static void TouchNear(const m2World* world, const m2NearShapes* near, m2Pos2 at, float h,
+                      float particleInvMass, Kept* kept)
+{
+    m2Aabb box = BoxAround(at, (double)h);
+    for (int32_t n = 0; n < near->count; ++n)
+    {
+        Touch touch;
+        if (m2Aabb_Overlaps(near->boxes[n], box) &&
+            TouchShape(world, at, near->shapes[n], h, particleInvMass, &touch))
+        {
+            KeepTouch(kept, near->shapes[n], touch);
+        }
+    }
+}
+
 static void StageRange(int32_t begin, int32_t end, void* context)
 {
     m2World* world = (m2World*)context;
@@ -159,27 +262,45 @@ static void StageRange(int32_t begin, int32_t end, void* context)
     float h = 2.0f * p->particleRadius;
     float stride = 0.75f * h;
     float particleInvMass = 1.0f / (p->particleDensity * stride * stride);
+    m2NearShapes near;
+    near.count = 0;
     for (int32_t i = begin; i < end; ++i)
     {
-        p->particleBodyStageDrops[i] = 0;
-        for (int32_t k = 0; k < M2_CONTACTS_PER_PARTICLE; ++k)
+        if ((i - begin) % M2_NEAR_GROUP == 0)
         {
-            p->particleBodyStageBody[i * M2_CONTACTS_PER_PARTICLE + k] = -1;
+            int32_t last = end - i < M2_NEAR_GROUP ? end : i + M2_NEAR_GROUP;
+            FindNear(world, i, last, (double)h, &near);
         }
-        if (p->particleAlive[i] == 0)
+        int32_t* bodies = p->particleBodyStageBody + (size_t)i * M2_CONTACTS_PER_PARTICLE;
+        bodies[0] = -1;
+        p->particleBodyStageDrops[i] = 0;
+        if (p->particleAlive[i] == 0 || near.count == 0)
         {
             continue;
         }
-        Kept kept = {0};
-        TouchShapes(world, p->particlePositions[i], h, particleInvMass, &kept);
+        Kept kept;
+        kept.count = 0;
+        kept.drops = 0;
+        if (near.count > 0)
+        {
+            TouchNear(world, &near, p->particlePositions[i], h, particleInvMass, &kept);
+        }
+        else
+        {
+            TouchShapes(world, p->particlePositions[i], h, particleInvMass, &kept);
+        }
         p->particleBodyStageDrops[i] = kept.drops;
         for (int32_t k = 0; k < kept.count; ++k)
         {
             int32_t slot = i * M2_CONTACTS_PER_PARTICLE + k;
-            p->particleBodyStageBody[slot] = world->shapes.shapeBody[kept.shapes[k]];
+            bodies[k] = world->shapes.shapeBody[kept.shapes[k]];
             p->particleBodyStageWeight[slot] = kept.touches[k].weight;
             p->particleBodyStageNormal[slot] = kept.touches[k].normal;
             p->particleBodyStageMass[slot] = kept.touches[k].mass;
+        }
+        if (kept.count < M2_CONTACTS_PER_PARTICLE)
+        {
+            bodies[kept.count] = -1; // the end of its list
         }
     }
 }

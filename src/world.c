@@ -366,23 +366,31 @@ M2_NODISCARD static bool IsSensorPair(const m2World* world, int32_t i)
 // EmitSensorEvents.
 static void EmitTouchEvents(m2World* world)
 {
-    for (int32_t k = 0; k < world->contacts.busyCount; ++k)
+    const uint8_t* changes = world->contacts.touchChanges;
+    int32_t count = world->contacts.busyCount;
+    for (int32_t k = 0; k < count; ++k)
     {
-        int32_t i = world->contacts.busyPairs[k];
-        uint8_t touchingNow = world->contacts.manifolds[i].pointCount > 0 ? 1 : 0;
-        if (touchingNow != world->contacts.pairTouching[i] && !IsSensorPair(world, i))
+        const uint8_t* next = memchr(changes + k, 1, (size_t)(count - k));
+        if (next == NULL)
         {
-            int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
-            int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-            if (touchingNow != 0)
-            {
-                m2EmitBegin(world, a, b, i);
-            }
-            else
-            {
-                m2EmitEnd(world, a, b);
-            }
-            world->contacts.pairTouching[i] = touchingNow;
+            return;
+        }
+        k = (int32_t)(next - changes);
+        int32_t i = world->contacts.busyPairs[k];
+        if (IsSensorPair(world, i))
+        {
+            continue;
+        }
+        int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
+        int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+        world->contacts.pairTouching[i] ^= 1;
+        if (world->contacts.pairTouching[i] != 0)
+        {
+            m2EmitBegin(world, a, b, i);
+        }
+        else
+        {
+            m2EmitEnd(world, a, b);
         }
     }
 }
@@ -414,6 +422,10 @@ M2_NODISCARD static bool SensorPairOverlaps(const m2World* world, int32_t a, int
 // near at the start is reported a step later.
 static void EmitSensorEvents(m2World* world)
 {
+    if (memchr(world->shapes.shapeSensor, 1, (size_t)world->shapes.maxShapeIndex) == NULL)
+    {
+        return;
+    }
     for (int32_t k = 0; k < world->contacts.busyCount; ++k)
     {
         int32_t i = world->contacts.busyPairs[k];

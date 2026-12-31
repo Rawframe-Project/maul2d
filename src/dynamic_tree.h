@@ -100,6 +100,16 @@ M2_NODISCARD static inline bool m2Aabb_Overlaps(m2Aabb a, m2Aabb b)
            b.lowerBound.x <= a.upperBound.x && b.lowerBound.y <= a.upperBound.y;
 }
 
+M2_NODISCARD static inline m2Aabb m2Aabb_Union(m2Aabb a, m2Aabb b)
+{
+    m2Aabb c;
+    c.lowerBound.x = a.lowerBound.x < b.lowerBound.x ? a.lowerBound.x : b.lowerBound.x;
+    c.lowerBound.y = a.lowerBound.y < b.lowerBound.y ? a.lowerBound.y : b.lowerBound.y;
+    c.upperBound.x = a.upperBound.x > b.upperBound.x ? a.upperBound.x : b.upperBound.x;
+    c.upperBound.y = a.upperBound.y > b.upperBound.y ? a.upperBound.y : b.upperBound.y;
+    return c;
+}
+
 M2_NODISCARD static inline bool m2Aabb_Contains(m2Aabb outer, m2Aabb inner)
 {
     return outer.lowerBound.x <= inner.lowerBound.x && outer.lowerBound.y <= inner.lowerBound.y &&

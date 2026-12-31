@@ -28,16 +28,6 @@
 
 #include "maul2d/base.h"
 
-static m2Aabb Union(m2Aabb a, m2Aabb b)
-{
-    m2Aabb c;
-    c.lowerBound.x = a.lowerBound.x < b.lowerBound.x ? a.lowerBound.x : b.lowerBound.x;
-    c.lowerBound.y = a.lowerBound.y < b.lowerBound.y ? a.lowerBound.y : b.lowerBound.y;
-    c.upperBound.x = a.upperBound.x > b.upperBound.x ? a.upperBound.x : b.upperBound.x;
-    c.upperBound.y = a.upperBound.y > b.upperBound.y ? a.upperBound.y : b.upperBound.y;
-    return c;
-}
-
 // Half the perimeter: in 2D the surface area heuristic weighs a box by
 // its perimeter, and the factor two never changes a comparison.
 static double HalfPerimeter(m2Aabb box)
@@ -107,7 +97,7 @@ static void Refit(m2TreeNode* nodes, int32_t node)
 {
     int32_t a = nodes[node].child1;
     int32_t b = nodes[node].child2;
-    nodes[node].aabb = Union(nodes[a].aabb, nodes[b].aabb);
+    nodes[node].aabb = m2Aabb_Union(nodes[a].aabb, nodes[b].aabb);
     nodes[node].height = 1 + MaxHeight(nodes, a, b);
 }
 
@@ -198,19 +188,20 @@ static int32_t PickSibling(const m2DynamicTree* tree, const m2TreeNode* nodes, m
     double boxArea = HalfPerimeter(box);
     int32_t node = tree->root;
     int32_t best = node;
-    double bestCost = HalfPerimeter(Union(nodes[node].aabb, box));
+    double bestCost = HalfPerimeter(m2Aabb_Union(nodes[node].aabb, box));
     double inherited = 0.0;
     while (nodes[node].height > 0)
     {
-        inherited += HalfPerimeter(Union(nodes[node].aabb, box)) - HalfPerimeter(nodes[node].aabb);
+        inherited +=
+            HalfPerimeter(m2Aabb_Union(nodes[node].aabb, box)) - HalfPerimeter(nodes[node].aabb);
         if (inherited + boxArea >= bestCost)
         {
             break;
         }
         int32_t a = nodes[node].child1;
         int32_t b = nodes[node].child2;
-        double areaA = HalfPerimeter(Union(nodes[a].aabb, box));
-        double areaB = HalfPerimeter(Union(nodes[b].aabb, box));
+        double areaA = HalfPerimeter(m2Aabb_Union(nodes[a].aabb, box));
+        double areaB = HalfPerimeter(m2Aabb_Union(nodes[b].aabb, box));
         double growA = areaA - HalfPerimeter(nodes[a].aabb);
         double growB = areaB - HalfPerimeter(nodes[b].aabb);
         bool takeB = growB < growA || (growB == growA && areaB < areaA);
@@ -307,7 +298,7 @@ static void RefitUpward(m2TreeNode* nodes, int32_t node)
 {
     while (node != M2_NULL_NODE)
     {
-        m2Aabb box = Union(nodes[nodes[node].child1].aabb, nodes[nodes[node].child2].aabb);
+        m2Aabb box = m2Aabb_Union(nodes[nodes[node].child1].aabb, nodes[nodes[node].child2].aabb);
         bool same = SameBox(box, nodes[node].aabb);
         nodes[node].aabb = box;
         if (same)

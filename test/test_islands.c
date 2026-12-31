@@ -780,6 +780,50 @@ static void TestRestoredSleepersGoOnAlike(void)
     m2DestroyWorld(worlds[1]);
 }
 
+// A square whose lowest corner lies just past the end of a box and just above it: their
+// faces are near enough for a contact, but no point of it is. Raised a little and put to
+// sleep, the pair leaves nothing behind, and the world takes its own snapshot back.
+static void TestContactWithoutPointsLeavesNothing(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position = (m2Pos2){0.0, -0.5};
+    m2Polygon box = m2MakeBox(1.0f, 0.5f);
+    NewPolygonShape(world, NewBody(world, &bd), &sd, &box);
+    // The corner is at (1.007, 0.0195), and an edge goes up and left from it at 40 degrees.
+    const double c = 0.76604444;
+    const double s = 0.64278761;
+    bd.type = m2_dynamicBody;
+    bd.rotation = (m2Rot){(float)c, (float)-s};
+    bd.position = (m2Pos2){1.007 + 0.5 * (s - c), 0.0195 + 0.5 * (s + c)};
+    m2BodyId square = NewBody(world, &bd);
+    m2Polygon sides = m2MakeBox(0.5f, 0.5f);
+    NewPolygonShape(world, square, &sd, &sides);
+    Step(world, 1.0f / 60.0f, 4);
+    static const m2Manifold none = {0};
+    CHECK(world->contacts.pairCount == 1 &&
+              memcmp(&world->contacts.manifolds[0], &none, sizeof(none)) == 0,
+          "a near pair without a point has an empty contact");
+    bd.position.y += 0.0015;
+    m2Body_SetTransform(world, square, bd.position, bd.rotation);
+    Step(world, 1.0f / 60.0f, 4);
+    m2Body_SetAwake(world, square, false);
+    Step(world, 1.0f / 60.0f, 4);
+    CHECK(world->contacts.pairCount == 1 && !m2Body_IsAwake(world, square), "it sleeps there");
+    int64_t size = m2World_GetSnapshotSize(world);
+    void* bytes = malloc((size_t)size);
+    int64_t written = 0;
+    uint64_t hash = m2World_Hash(world);
+    CHECK(m2World_Snapshot(world, bytes, size, &written) == m2_success, "it is saved");
+    CHECK(m2World_Restore(world, bytes, written) == m2_success, "and restored");
+    CHECK(m2World_Hash(world) == hash, "as it was");
+    free(bytes);
+    m2DestroyWorld(world);
+}
+
 // Points of touching contacts that are not marked as persisted.
 static int32_t FreshPoints(const m2World* world)
 {
@@ -979,6 +1023,7 @@ int main(void)
     TestStackWokenByAHitIsSolvedAtOnce();
     TestBreakThatWakesCountsTheRest();
     TestRestoredSleepersGoOnAlike();
+    TestContactWithoutPointsLeavesNothing();
     ExpectRowSleepsTogether(true);
     ExpectRowSleepsTogether(false);
     TestSleeperWakesWithSleepOff();
