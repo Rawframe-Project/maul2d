@@ -362,6 +362,58 @@ static void TestBasin(void)
     m2DestroyWorld(world);
 }
 
+// Water let go in exact columns over a floor falls apart and spreads, one column as
+// well as ten, whichever way gravity pulls: down, up, to a side or between.
+static void TestColumnsFallApart(void)
+{
+    enum
+    {
+        ROWS = 20
+    };
+    static const m2Rot turns[] = {{1.0f, 0.0f},
+                                  {0.0f, 1.0f},
+                                  {0.0f, -1.0f},
+                                  {-1.0f, 0.0f},
+                                  {0.707106781f, 0.707106781f},
+                                  {-0.707106781f, 0.707106781f},
+                                  {0.8f, 0.6f}};
+    for (int32_t k = 0; k < 14; ++k)
+    {
+        m2Rot q = turns[k / 2];
+        int32_t columns = k % 2 == 0 ? 1 : 10;
+        m2WorldDef def = m2DefaultWorldDef();
+        def.particleCapacity = 10 * ROWS;
+        def.gravity = (m2Vec2){10.0f * q.s, -10.0f * q.c};
+        m2World* world = NewWorld(&def);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.rotation = q;
+        bd.position = (m2Pos2){0.5 * (double)q.s, -0.5 * (double)q.c};
+        m2Polygon floorBox = m2MakeBox(100.0f, 0.5f);
+        NewPolygonShape(world, NewBody(world, &bd), &sd, &floorBox);
+        m2ParticleId drops[10 * ROWS];
+        for (int32_t i = 0; i < columns * ROWS; ++i)
+        {
+            double x = 0.2 * ((double)(i % columns) - 0.5 * (double)(columns - 1));
+            double y = 1.0 + 0.2 * (double)(i / columns);
+            m2Pos2 at = {(double)q.c * x - (double)q.s * y, (double)q.s * x + (double)q.c * y};
+            drops[i] = EmitParticle(world, at, (m2Vec2){0.0f, 0.0f}, 0);
+        }
+        for (int32_t step = 0; step < 300; ++step)
+        {
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        double height = 0.0;
+        for (int32_t i = 0; i < columns * ROWS; ++i)
+        {
+            m2Pos2 p = m2Particle_GetPosition(world, drops[i]);
+            height += ((double)q.c * p.y - (double)q.s * p.x) / (double)(columns * ROWS);
+        }
+        CHECK(height < 0.1, "it lies flat");
+        m2DestroyWorld(world);
+    }
+}
+
 // One-way platforms are one-way for water; sensors are invisible.
 static void TestWaterChainAndSensor(void)
 {
@@ -1398,6 +1450,7 @@ int main(void)
     TestPairOverflow();
     TestRelaxation();
     TestBasin();
+    TestColumnsFallApart();
     TestWaterChainAndSensor();
     TestBuoyancy();
     TestSurfaceTension();
