@@ -40,7 +40,7 @@ static const m2JointKind* const s_kinds[] = {
 
 m2Softness m2StiffJointSoftness(float h)
 {
-    return m2MakeSoft(M2_JOINT_HERTZ, M2_JOINT_DAMPING_RATIO, h);
+    return m2MakeStiff(M2_JOINT_HERTZ, M2_JOINT_DAMPING_RATIO, h, M2_JOINT_RATE_SHARE);
 }
 
 M2_NODISCARD static bool Awake(const m2World* world, int32_t body)

@@ -89,7 +89,7 @@ m2Pos2 resting = m2Body_GetPosition(world, ball);
 m2DestroyWorld(world);
 ```
 
-Step at a fixed timestep, always: determinism starts with feeding the same `dt` every step, and 1/60 with 4 substeps is the tuned default. A step takes 1 to `M2_MAX_SUBSTEPS` (64) substeps and a `dt` from `M2_MIN_STEP` to `M2_STEP_LIMIT` (1e-6 to 10 s); anything else is refused with a status, changes nothing and counts one misuse ([Limits](limits.md)). Check every step's status: a refused step does not advance the frame.
+Step at a fixed timestep, always: determinism starts with feeding the same `dt` every step, and 1/60 with 4 substeps is the tuned default. Fewer than its 240 substeps a second, as a server at 30 Hz may take, leave contacts and joints softer: at 120 a stack sinks in by nearly twice as much, and joints under load open further. At 60 a second piles still come to rest, but long chains and nets of joints do not. A step takes 1 to `M2_MAX_SUBSTEPS` (64) substeps and a `dt` from `M2_MIN_STEP` to `M2_STEP_LIMIT` (1e-6 to 10 s); anything else is refused with a status, changes nothing and counts one misuse ([Limits](limits.md)). Check every step's status: a refused step does not advance the frame.
 
 ## The model
 

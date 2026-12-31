@@ -38,7 +38,7 @@ Still falling, with sleep off: 100 boxes of 1 m, 30 of 5 cm and 30 of 2 cm; ten 
 - Boxes that cannot turn (`m2Body_SetMotionLocks` with `angularZ`): all three kinds of column above then stand.
 - One body with a shape for each box, for a column that need not come apart.
 
-More substeps do not help, since the contacts stay as soft, and neither do weld joints between the boxes.
+More substeps than the default's 240 a second do not help, since the contacts stay as soft, and neither do weld joints between the boxes.
 
 ## Dominance
 
