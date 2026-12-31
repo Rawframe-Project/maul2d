@@ -513,14 +513,6 @@ typedef struct Meeting
     m2BodySweep targetWay;
 } Meeting;
 
-// The place up to which two shapes that near each other by `closing` along
-// their gap in a whole way are surely apart: a line between them, square to
-// the gap, keeps them so until then. Past every way when they do not near.
-static float NextPlace(float t, float gap, float closing)
-{
-    return closing > 0.0f ? t + (gap - 0.5f * M2_TOI_TARGET) / closing : 2.0f;
-}
-
 // Whether a chain segment that goes from one pose to another can stop a
 // center that goes from one place to another: it is one-sided, so only when
 // the center comes from its solid side to more than the target behind it.
@@ -593,7 +585,7 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
         {
             return t;
         }
-        t = NextPlace(t, apart.gap, turns - dx * apart.normal.x - dy * apart.normal.y);
+        t = m2NextPlace(t, apart.gap, turns - dx * apart.normal.x - dy * apart.normal.y);
         if (t > latest || t >= 1.0f)
         {
             return 1.0f;

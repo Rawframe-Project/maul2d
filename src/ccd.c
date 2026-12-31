@@ -100,16 +100,18 @@ static float BulletThinnest(const m2World* world, int32_t body)
     return thinnest;
 }
 
-// Distance from the bullet's bounding circle (center at world point wp)
-// to a target shape, in the target body's frame (single f64 crossing).
-static float DistanceToShape(const m2World* world, int32_t shape, m2Pos2 wp, float bulletRadius)
+// The gap from a target shape to the bullet's bounding circle (center at
+// world point wp), found in the target body's frame (single f64 crossing).
+static m2Apart CircleApart(const m2World* world, int32_t shape, m2Pos2 wp, float radius)
 {
     int32_t body = world->shapes.shapeBody[shape];
     m2Transform xf = world->bodies.transforms[body];
     float dx = (float)(wp.x - xf.p.x);
     float dy = (float)(wp.y - xf.p.y);
     m2Vec2 local = {xf.q.c * dx + xf.q.s * dy, -xf.q.s * dx + xf.q.c * dy};
-    return m2PointShapeDistance(&world->shapes.shapeGeometry[shape], local) - bulletRadius;
+    m2Vec2 away = {0.0f, 0.0f};
+    float distance = m2PointShapeDistance(&world->shapes.shapeGeometry[shape], local, &away);
+    return (m2Apart){distance - radius, m2RotateVec2(xf.q, away)};
 }
 
 // Whether the collision filters let one of the bullet's shapes hit a shape.
@@ -189,79 +191,85 @@ typedef struct BulletMove
     m2Rot q;
     double mx;
     double my;
-    float moveLen;
     float radius; // the bounding circle's
 } BulletMove;
+
+// Whether there is a way out of the shape: not once the cores overlap.
+M2_NODISCARD static bool IsOutside(m2Apart apart)
+{
+    return apart.normal.x != 0.0f || apart.normal.y != 0.0f;
+}
+
+// Whether a move that comes within the target of a shape at t goes on so flat that
+// what is left of it does not close the gap. It then goes on, since a stop would
+// cost it the rest.
+M2_NODISCARD static bool Grazes(float t, m2Apart apart, float closing)
+{
+    return t > 0.0f && IsOutside(apart) && (1.0f - t) * closing <= apart.gap;
+}
+
+// How fast the bullet nears a shape along the gap between them.
+static float Closing(const BulletMove* m, m2Vec2 normal)
+{
+    return -((float)m->mx * normal.x + (float)m->my * normal.y);
+}
 
 // Conservative advancement of a bullet's bounding circle against one
 // shape: the time of impact if it comes before minT, else minT. A shape's
 // own steps never depend on the others, so the earliest impact over a
-// sweep's shapes is the same in whatever order the trees yield them.
+// sweep's shapes is the same in whatever order the trees yield them. When
+// the looks run out, the bullet stops at the last place that is surely free.
 static float EarliestImpact(const m2World* world, const BulletMove* m, int32_t shape, float minT)
 {
     float t = 0.0f;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS; ++iter)
     {
         m2Pos2 wp = {m->p0.x + (double)t * m->mx, m->p0.y + (double)t * m->my};
-        float distance = DistanceToShape(world, shape, wp, m->radius);
-        if (distance < M2_TOI_TARGET)
+        m2Apart apart = CircleApart(world, shape, wp, m->radius);
+        float closing = Closing(m, apart.normal);
+        if (apart.gap < M2_TOI_TARGET)
         {
-            return t < minT ? t : minT;
+            return Grazes(t, apart, closing) ? minT : m2MinF(t, minT);
         }
-        float advance = (distance - 0.5f * M2_TOI_TARGET) / m->moveLen;
-        t += advance;
+        t = m2NextPlace(t, apart.gap, closing);
         if (t >= minT || t >= 1.0f)
         {
             return minT; // no earlier impact on this shape
         }
     }
-    return minT;
+    return m2MinF(t, minT);
 }
 
-// The gap between one of the bullet's shapes, at fraction t of the move,
-// and a shape, in that shape's body frame (single f64 crossing).
-static float ShapeGap(const m2World* world, const BulletMove* m, int32_t bulletShape, int32_t shape,
-                      float t)
+// The gap between a shape and one of the bullet's, at fraction t of the move.
+static m2Apart ShapeApart(const m2World* world, const BulletMove* m, int32_t bulletShape,
+                          int32_t shape, float t)
 {
-    m2Transform xf = world->bodies.transforms[world->shapes.shapeBody[shape]];
-    float dx = (float)(m->p0.x + (double)t * m->mx - xf.p.x);
-    float dy = (float)(m->p0.y + (double)t * m->my - xf.p.y);
-    m2Vec2 offset = {xf.q.c * dx + xf.q.s * dy, -xf.q.s * dx + xf.q.c * dy};
-    m2Rot q = {xf.q.c * m->q.c + xf.q.s * m->q.s, xf.q.c * m->q.s - xf.q.s * m->q.c};
     m2DistanceProxy a = m2GeometryProxy(&world->shapes.shapeGeometry[shape]);
     m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[bulletShape]);
-    for (int32_t i = 0; i < b.count; ++i)
-    {
-        m2Vec2 p = b.points[i];
-        b.points[i] = (m2Vec2){q.c * p.x - q.s * p.y + offset.x, q.s * p.x + q.c * p.y + offset.y};
-    }
-    return m2ShapeDistance(&a, &b).distance - a.radius - b.radius;
+    m2Transform at = {{m->p0.x + (double)t * m->mx, m->p0.y + (double)t * m->my}, m->q};
+    return m2ApartAtPoses(&a, world->bodies.transforms[world->shapes.shapeBody[shape]], &b, at);
 }
 
-// Conservative advancement of one of the bullet's shapes, as itself,
-// against a shape it is gap away from where the move begins.
+// The same for one of the bullet's shapes, as itself.
 static float ShapeImpact(const m2World* world, const BulletMove* m, int32_t bulletShape,
-                         int32_t shape, float gap, float minT)
+                         int32_t shape, float minT)
 {
     float t = 0.0f;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS; ++iter)
     {
-        if (gap < M2_TOI_TARGET)
+        m2Apart apart = ShapeApart(world, m, bulletShape, shape, t);
+        float closing = Closing(m, apart.normal);
+        if (apart.gap < M2_TOI_TARGET)
         {
-            return t < minT ? t : minT;
+            return Grazes(t, apart, closing) ? minT : m2MinF(t, minT);
         }
-        if (m->moveLen <= 0.0f)
-        {
-            return minT; // the two keep their distance
-        }
-        t += (gap - 0.5f * M2_TOI_TARGET) / m->moveLen;
+        t = m2NextPlace(t, apart.gap, closing);
         if (t >= minT || t >= 1.0f)
         {
             return minT;
         }
-        gap = ShapeGap(world, m, bulletShape, shape, t);
     }
-    return minT;
+    return m2MinF(t, minT);
 }
 
 // Whether one of the bullet's shapes has a contact with a shape this step.
@@ -322,13 +330,11 @@ M2_NODISCARD static bool ComesTo(const m2World* world, const BulletMove* m, int3
     seen.p0 = (m2Pos2){center.x + (double)from.x, center.y + (double)from.y};
     seen.mx = m->p0.x + m->mx - seen.p0.x;
     seen.my = m->p0.y + m->my - seen.p0.y;
-    seen.moveLen = sqrtf((float)(seen.mx * seen.mx + seen.my * seen.my));
     for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
          bs = world->shapes.shapeNext[bs])
     {
         if (world->shapes.shapeSensor[bs] == 0 && FiltersPass(world, bs, shape) &&
-            ShapeImpact(world, &seen, bs, shape, ShapeGap(world, &seen, bs, shape, 0.0f), 1.0f) <
-                1.0f)
+            ShapeImpact(world, &seen, bs, shape, 1.0f) < 1.0f)
         {
             return true;
         }
@@ -352,7 +358,7 @@ static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, 
     {
         return minT;
     }
-    if (DistanceToShape(world, shape, m->p0, m->radius) >= M2_TOI_TARGET)
+    if (CircleApart(world, shape, m->p0, m->radius).gap >= M2_TOI_TARGET)
     {
         return HeldInFront(world, m, shape) ? minT : EarliestImpact(world, m, shape, minT);
     }
@@ -372,12 +378,7 @@ static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, 
             }
             continue;
         }
-        float gap = ShapeGap(world, m, bs, shape, 0.0f);
-        if (gap < M2_TOI_TARGET)
-        {
-            return 0.0f;
-        }
-        minT = ShapeImpact(world, m, bs, shape, gap, minT);
+        minT = ShapeImpact(world, m, bs, shape, minT);
     }
     return minT;
 }
@@ -392,10 +393,10 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
     m.q = world->bodies.transforms[body].q;
     m.mx = p1.x - p0.x;
     m.my = p1.y - p0.y;
-    m.moveLen = sqrtf((float)(m.mx * m.mx + m.my * m.my));
+    float moveLen = sqrtf((float)(m.mx * m.mx + m.my * m.my));
     m.radius = BulletBoundingRadius(world, body);
     float bulletRadius = m.radius;
-    if (bulletRadius == 0.0f || m.moveLen < 0.5f * BulletThinnest(world, body))
+    if (bulletRadius == 0.0f || moveLen < 0.5f * BulletThinnest(world, body))
     {
         return; // slow enough for the speculative pipeline
     }
@@ -473,7 +474,7 @@ typedef struct FastSweep
     int32_t body;
     m2BodySweep way;
     float extent; // the farthest surface point from the center, for the query
-    float speed;  // an upper bound on any core point's move, per unit fraction
+    float turns;  // an upper bound on what the turn adds to a core point's move
 } FastSweep;
 
 // Chain segments are not on the list: a chain belongs to static bodies
@@ -534,7 +535,8 @@ M2_NODISCARD static bool MeasureFast(const m2World* world, int32_t body, FastSwe
     m2Vec2 move = world->solver.bodyStates[body].dp;
     m2Rot dq = world->solver.bodyStates[body].dq;
     float turn = m2Atan2Work(dq.s, dq.c);
-    float speed = sqrtf(move.x * move.x + move.y * move.y) + m2AbsF(turn) * reach;
+    float turns = m2AbsF(turn) * reach;
+    float speed = sqrtf(move.x * move.x + move.y * move.y) + turns;
     if (!any || speed <= M2_FAST_FRACTION * thinnest)
     {
         return false;
@@ -542,31 +544,57 @@ M2_NODISCARD static bool MeasureFast(const m2World* world, int32_t body, FastSwe
     s->body = body;
     s->way = m2SweepWithTurn(world, body, turn);
     s->extent = extent;
-    s->speed = speed;
+    s->turns = turns;
     return true;
 }
 
-// Conservative advancement of proxy b on the sweep against a static proxy
-// it is gap away from where the step began: the fraction at which they
-// come within the target, if before minT, else minT.
-static float Advance(const FastSweep* s, const m2DistanceProxy* a, m2Transform xfA,
-                     const m2DistanceProxy* b, float gap, float minT)
+// Whether the rest of the step, from t on, takes proxy b nowhere deeper than the
+// target past the line that parts it from a static proxy: it only grazes the shape,
+// as a fast wheel does with the floor it rolls on, and a stop would cost it the
+// rest. The center goes straight, and a turn takes no point farther past the line
+// than the point is from the center.
+M2_NODISCARD static bool GrazesTurning(const FastSweep* s, const m2DistanceProxy* b, float t,
+                                       m2Apart apart)
 {
+    m2Vec2 in = {-apart.normal.x, -apart.normal.y};
+    m2Rot q = m2SweepPose(&s->way, t).q;
+    float ahead = -1.0e30f;
+    for (int32_t i = 0; i < b->count; ++i)
+    {
+        m2Vec2 arm = {b->points[i].x - s->way.localCenter.x, b->points[i].y - s->way.localCenter.y};
+        m2Vec2 r = m2RotateVec2(q, arm);
+        ahead = m2MaxF(ahead, r.x * in.x + r.y * in.y);
+    }
+    float left = 1.0f - t;
+    float swing = m2MinF(left * s->turns, m2CoreReach(b, s->way.localCenter) - ahead);
+    float sink = left * ((float)s->way.moveX * in.x + (float)s->way.moveY * in.y);
+    return t > 0.0f && IsOutside(apart) &&
+           m2MaxF(sink, 0.0f) + m2MaxF(swing, 0.0f) <= apart.gap + M2_TOI_TARGET;
+}
+
+// Conservative advancement of proxy b on the sweep against a static proxy:
+// the fraction at which they come within the target, if before minT, else
+// minT. When the looks run out, it is the last that is surely free.
+static float Advance(const FastSweep* s, const m2DistanceProxy* a, m2Transform xfA,
+                     const m2DistanceProxy* b, float minT)
+{
+    float x = (float)s->way.moveX;
+    float y = (float)s->way.moveY;
     float t = 0.0f;
     for (int32_t iter = 0; iter < M2_TOI_ITERATIONS; ++iter)
     {
-        if (gap < M2_TOI_TARGET)
+        m2Apart apart = m2ApartAtPoses(a, xfA, b, m2SweepPose(&s->way, t));
+        if (apart.gap < M2_TOI_TARGET)
         {
-            return t < minT ? t : minT;
+            return GrazesTurning(s, b, t, apart) ? minT : m2MinF(t, minT);
         }
-        t += (gap - 0.5f * M2_TOI_TARGET) / s->speed;
+        t = m2NextPlace(t, apart.gap, s->turns - x * apart.normal.x - y * apart.normal.y);
         if (t >= minT || t >= 1.0f)
         {
             return minT;
         }
-        gap = m2GapAtPoses(a, xfA, b, m2SweepPose(&s->way, t));
     }
-    return minT;
+    return m2MinF(t, minT);
 }
 
 // How much deeper than it began the step leaves one of the fast body's
@@ -650,17 +678,13 @@ static float FastImpact(const m2World* world, const FastSweep* s, int32_t shape,
     m2Transform xfA = world->bodies.transforms[world->shapes.shapeBody[target]];
     m2DistanceProxy a = m2GeometryProxy(&world->shapes.shapeGeometry[target]);
     m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[shape]);
-    float gap = m2GapAtPoses(&a, xfA, &b, m2SweepPose(&s->way, 0.0f));
-    if (gap >= M2_TOI_TARGET)
-    {
-        return Advance(s, &a, xfA, &b, gap, minT);
-    }
+    float t = Advance(s, &a, xfA, &b, minT);
     float into = 0.0f;
-    if (FastContactInto(world, s, shape, target, &into) && into <= M2_TOI_TARGET)
+    if (t <= 0.0f && FastContactInto(world, s, shape, target, &into) && into <= M2_TOI_TARGET)
     {
-        return minT;
+        return minT; // touched from the start, it slides along
     }
-    return 0.0f;
+    return t;
 }
 
 // Whether a static shape may stop one of the fast body's shapes: they
