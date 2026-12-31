@@ -7,8 +7,10 @@
 //
 // Follows Box2D v3's solver.h.
 // Theirs: the three factors of a soft row in m2MakeSoft, the stiffness of
-// contacts and joints, the push, restitution and highest speeds.
-// Ours: the derivation, and soft rows without stiffness or damping.
+// contacts and joints, that the substeps' rate bounds it, the push,
+// restitution and highest speeds.
+// Ours: the derivation, which part of the rate bounds it, and soft rows
+// without stiffness or damping.
 // Their license is in LICENSES/MIT-box2d.txt.
 
 #ifndef MAUL2D_SRC_SOLVER_BASE_H
@@ -21,11 +23,13 @@
 #define M2_CONTACT_HERTZ          30.0f
 #define M2_CONTACT_DAMPING_RATIO  10.0f
 #define M2_CONTACT_PUSH_MAX_SPEED 3.0f
+#define M2_CONTACT_RATE_SHARE     0.1875f // the most it is stiff, of the substeps' rate
 
 // Joint rows without a user softness: stiff, and damped well past
 // critical so they settle without ringing.
 #define M2_JOINT_HERTZ         60.0f
 #define M2_JOINT_DAMPING_RATIO 2.0f
+#define M2_JOINT_RATE_SHARE    0.25f // the most they are stiff, of the substeps' rate
 
 // A safety bound on linear speed, not a gameplay knob: a degenerate or
 // over-constrained setup is held here instead of pumping speed without
@@ -67,6 +71,18 @@ static inline m2Softness m2MakeSoft(float hertz, float zeta, float h)
     float a = h * omega * spread;
     float leak = 1.0f / (1.0f + a);
     return (m2Softness){spread > 0.0f ? omega / spread : 1.0f / h, a * leak, leak};
+}
+
+// The softness of a contact or a joint that has none of its own: hertz, or less when the
+// substeps are long. A row that pulls back faster than a part of the substeps' rate
+// overshoots, and in a chain or a pile each hands that on to the next. At a quarter of the
+// rate a column of four boxes shakes for good, and at an eighth higher ones buckle that
+// could stand. The hair more keeps the rounding of h out of the tuned 240 substeps a
+// second and above.
+static inline m2Softness m2MakeStiff(float hertz, float zeta, float h, float share)
+{
+    float most = 1.0001f * share / h;
+    return m2MakeSoft(hertz < most ? hertz : most, zeta, h);
 }
 
 static inline m2Vec2 m2RotateVec2(m2Rot q, m2Vec2 v)

@@ -977,8 +977,199 @@ static void TestBodyLanesMatchTheScalarPath(void)
     m2DestroyWorld(worlds[1]);
 }
 
+// Fewer substeps a second than the 240 of the defaults, as a server takes them.
+static const struct
+{
+    float hertz;
+    int32_t substeps;
+} s_coarse[] = {{30.0f, 4}, {60.0f, 2}};
+
+static void PinBoxes(m2World* world, m2BodyId a, m2BodyId b, m2Vec2 anchorA, m2Vec2 anchorB)
+{
+    m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
+    jd.bodyIdA = a;
+    jd.bodyIdB = b;
+    jd.localAnchorA = anchorA;
+    jd.localAnchorB = anchorB;
+    NewRevoluteJoint(world, &jd);
+}
+
+static m2BodyId AddPlank(m2World* world, double x, double y, float halfWidth, float halfHeight)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){x, y};
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.groupIndex = -1;
+    m2Polygon box = m2MakeBox(halfWidth, halfHeight);
+    NewPolygonShape(world, body, &sd, &box);
+    return body;
+}
+
+// The fastest of some bodies.
+static float Fastest(const m2World* world, const m2BodyId* bodies, int32_t count)
+{
+    float fastest = 0.0f;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        m2Vec2 v = m2Body_GetLinearVelocity(world, bodies[i]);
+        fastest = fmaxf(fastest, sqrtf(v.x * v.x + v.y * v.y));
+    }
+    return fastest;
+}
+
+// A bridge and a net hang still at fewer substeps. Joints as stiff as at 240 a second
+// would throw them about for as long as the world runs.
+static void TestJointsHoldAtFewSubsteps(void)
+{
+    enum
+    {
+        PLANKS = 30,
+        SIDE = 10
+    };
+    for (int32_t k = 0; k < 2; ++k)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.enableSleep = false;
+        m2World* world = NewWorld(&def);
+        m2BodyDef gd = m2DefaultBodyDef();
+        m2BodyId ground = NewBody(world, &gd);
+        m2BodyId planks[PLANKS];
+        for (int32_t i = 0; i < PLANKS; ++i)
+        {
+            planks[i] = AddPlank(world, -14.5 + (double)i, 10.0, 0.5f, 0.1f);
+            PinBoxes(world, i == 0 ? ground : planks[i - 1], planks[i],
+                     i == 0 ? (m2Vec2){-15.0f, 10.0f} : (m2Vec2){0.5f, 0.0f},
+                     (m2Vec2){-0.5f, 0.0f});
+        }
+        PinBoxes(world, planks[PLANKS - 1], ground, (m2Vec2){0.5f, 0.0f}, (m2Vec2){15.0f, 10.0f});
+        m2BodyId net[SIDE * SIDE];
+        for (int32_t i = 0; i < SIDE * SIDE; ++i)
+        {
+            int32_t x = i % SIDE;
+            int32_t y = i / SIDE;
+            net[i] = AddPlank(world, 30.0 + 0.5 * x, 60.0 - 0.5 * y, 0.1f, 0.1f);
+            if (x > 0)
+            {
+                PinBoxes(world, net[i - 1], net[i], (m2Vec2){0.25f, 0.0f}, (m2Vec2){-0.25f, 0.0f});
+            }
+            if (y > 0)
+            {
+                PinBoxes(world, net[i - SIDE], net[i], (m2Vec2){0.0f, -0.25f},
+                         (m2Vec2){0.0f, 0.25f});
+            }
+            else if (x % (SIDE - 1) == 0)
+            {
+                PinBoxes(world, ground, net[i], (m2Vec2){30.0f + 0.5f * (float)x, 60.25f},
+                         (m2Vec2){0.0f, 0.25f});
+            }
+        }
+        int32_t steps = 20 * (int32_t)s_coarse[k].hertz;
+        for (int32_t s = 0; s < steps; ++s)
+        {
+            Step(world, 1.0f / s_coarse[k].hertz, s_coarse[k].substeps);
+        }
+        CHECK(Fastest(world, planks, PLANKS) < 2.0f, "the bridge only sways");
+        CHECK(Fastest(world, net, SIDE * SIDE) < 0.2f, "the net hangs still");
+        m2Pos2 first = m2Body_GetPosition(world, net[0]);
+        m2Pos2 last = m2Body_GetPosition(world, net[SIDE * SIDE - 1]);
+        CHECK(fabs(first.x - last.x) < 6.0 && fabs(first.y - last.y) < 6.0, "in one piece");
+        m2DestroyWorld(world);
+    }
+}
+
+// Columns of loose boxes come to rest at fewer substeps. Where contacts are stiffer than
+// they can carry, it is the low ones that shake, and never fall.
+static void TestLowColumnsRestAtFewSubsteps(void)
+{
+    enum
+    {
+        HIGHEST = 8
+    };
+    for (int32_t i = 0; i < 2 * 2 * (HIGHEST - 1); ++i)
+    {
+        int32_t k = i % 2;
+        float half = i / 2 % 2 == 0 ? 0.5f : 0.1f;
+        int32_t high = 2 + i / 4;
+        m2WorldDef def = m2DefaultWorldDef();
+        def.enableSleep = false;
+        m2World* world = NewWorld(&def);
+        m2BodyDef gd = m2DefaultBodyDef();
+        gd.position = (m2Pos2){0.0, -1.0};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon slab = m2MakeBox(50.0f, 1.0f);
+        NewPolygonShape(world, NewBody(world, &gd), &sd, &slab);
+        m2BodyId boxes[HIGHEST];
+        m2Polygon box = m2MakeBox(half, half);
+        for (int32_t b = 0; b < high; ++b)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.type = m2_dynamicBody;
+            bd.position = (m2Pos2){0.0, (double)half * (double)(2 * b + 1)};
+            boxes[b] = NewBody(world, &bd);
+            NewPolygonShape(world, boxes[b], &sd, &box);
+        }
+        for (int32_t s = 0; s < 20 * (int32_t)s_coarse[k].hertz; ++s)
+        {
+            Step(world, 1.0f / s_coarse[k].hertz, s_coarse[k].substeps);
+        }
+        CHECK(Fastest(world, boxes, high) < 0.002f, "the column lies still");
+        double top = m2Body_GetPosition(world, boxes[high - 1]).y;
+        CHECK(top > (double)half * (2.0 * high - 2.0), "and stands");
+        m2DestroyWorld(world);
+    }
+}
+
+// A pyramid comes to rest at fewer substeps, down to one of a 60th of a second.
+static void TestPyramidStandsAtFewSubsteps(void)
+{
+    enum
+    {
+        ROWS = 12
+    };
+    for (int32_t k = 0; k < 3; ++k)
+    {
+        float hertz = k < 2 ? s_coarse[k].hertz : 60.0f;
+        int32_t substeps = k < 2 ? s_coarse[k].substeps : 1;
+        m2WorldDef def = m2DefaultWorldDef();
+        def.enableSleep = false;
+        m2World* world = NewWorld(&def);
+        m2BodyDef gd = m2DefaultBodyDef();
+        gd.position = (m2Pos2){0.0, -1.0};
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon slab = m2MakeBox(50.0f, 1.0f);
+        NewPolygonShape(world, NewBody(world, &gd), &sd, &slab);
+        m2BodyId boxes[ROWS * (ROWS + 1) / 2];
+        int32_t count = 0;
+        m2Polygon box = m2MakeBox(0.5f, 0.5f);
+        for (int32_t i = 0; i < ROWS; ++i)
+        {
+            for (int32_t j = i; j < ROWS; ++j)
+            {
+                m2BodyDef bd = m2DefaultBodyDef();
+                bd.type = m2_dynamicBody;
+                bd.position = (m2Pos2){1.02 * ((double)j - 0.5 * (double)i), 0.5 + (double)i};
+                boxes[count] = NewBody(world, &bd);
+                NewPolygonShape(world, boxes[count], &sd, &box);
+                count += 1;
+            }
+        }
+        for (int32_t s = 0; s < 10 * (int32_t)hertz; ++s)
+        {
+            Step(world, 1.0f / hertz, substeps);
+        }
+        CHECK(Fastest(world, boxes, count) < 0.02f, "every box lies still");
+        CHECK(m2Body_GetPosition(world, boxes[count - 1]).y > (double)ROWS - 1.5, "the top is up");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
+    TestJointsHoldAtFewSubsteps();
+    TestLowColumnsRestAtFewSubsteps();
+    TestPyramidStandsAtFewSubsteps();
     TestImpulses();
     TestConveyor();
     TestRollingResistance();
