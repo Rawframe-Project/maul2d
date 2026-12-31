@@ -517,6 +517,26 @@ static void FinishKept(m2World* world, m2KeptGroup* group, const int32_t* places
     group->count = 0;
 }
 
+// Whether a pair that did not touch is too far apart to touch now either. Its contact is
+// empty then and stays so, and is not even read: most pairs of a world in motion are
+// such. Not for a sensor's pair, whose flag says nothing of its contact.
+M2_NODISCARD static bool StaysApart(const m2World* world, int32_t i)
+{
+    int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
+    int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+    if (world->shapes.shapeSensor[shapeA] != 0 || world->shapes.shapeSensor[shapeB] != 0 ||
+        m2Aabb_Overlaps(world->broadphase.reachBoxes[shapeA], world->broadphase.reachBoxes[shapeB]))
+    {
+        return false;
+    }
+    M2_ASSERT(world->contacts.manifolds[i].pointCount == 0);
+    M2_ASSERT(!m2IsKept(&world->contacts.keptContacts[i]));
+#ifndef NDEBUG
+    M2_ASSERT(TestFindsNothing(world, shapeA, shapeB));
+#endif
+    return true;
+}
+
 // Each pair writes only its own contact, so the range splits freely across
 // workers without touching the arithmetic.
 static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
@@ -529,6 +549,10 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
     for (int32_t k = begin; k < end; ++k)
     {
         int32_t i = world->contacts.busyPairs[k];
+        if (world->contacts.pairTouching[i] == 0 && StaysApart(world, i))
+        {
+            continue;
+        }
         if (m2IsKept(&world->contacts.keptContacts[i]))
         {
             group.pairs[group.count] = i;

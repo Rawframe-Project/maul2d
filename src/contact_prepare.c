@@ -228,14 +228,14 @@ static void PrepareSoftness(const Sources* from, const m2Softness soft[2], m2Con
 }
 
 void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* constraints,
-                           const m2Softness soft[2], const int32_t* order, int32_t count,
-                           int32_t pointCount, m2ContactBlock* block)
+                           const m2Softness soft[2], int32_t count, int32_t pointCount,
+                           m2ContactBlock* block)
 {
     Sources from;
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
         // The lanes past the last constraint read the first again.
-        ReadLane(world, constraints + order[lane < count ? lane : 0], &from, block, lane);
+        ReadLane(world, constraints + (lane < count ? lane : 0), &from, block, lane);
     }
     Shared shared;
     m2F8LoadRows4(from.masses.at, shared.masses);

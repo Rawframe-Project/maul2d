@@ -11,13 +11,13 @@
 #include "solver_base.h"
 #include "world_internal.h"
 
-// Fills lanes [0, count) of a block from the selected constraints of the
-// pairs in order, and their manifolds. pointCount is the most points one of
-// them has. The softness is soft[0] between dynamic bodies and soft[1]
-// against an anchored one. What the lanes from count on hold is not defined.
+// Fills lanes [0, count) of a block from as many constraints, whose pairs,
+// bodies, masses and point counts are set, and their manifolds. pointCount is the most points one
+// of them has. The softness is soft[0] between dynamic bodies and soft[1] against an anchored one.
+// What the lanes from count on hold is not defined.
 void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* constraints,
-                           const m2Softness soft[2], const int32_t* order, int32_t count,
-                           int32_t pointCount, m2ContactBlock* block);
+                           const m2Softness soft[2], int32_t count, int32_t pointCount,
+                           m2ContactBlock* block);
 
 // Brings a block up to this step whose lanes held the same pairs, order, at
 // the last one, when every one of their contacts went on whole

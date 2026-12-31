@@ -16,7 +16,7 @@
 // A step's contact work: the constraints, their colors and blocks.
 typedef struct m2ContactPlan
 {
-    m2ContactConstraint* constraints;        // by pair index; only the solved ones are set
+    m2ContactConstraint* constraints;        // by pair index; only the overflow's are set
     int32_t count;                           // solved this step
     int32_t colorStart[M2_GRAPH_COLORS + 2]; // the last range is the overflow
     int32_t blockStart[M2_GRAPH_COLORS + 1];
@@ -26,10 +26,9 @@ typedef struct m2ContactPlan
     bool reversed; // points in reverse order this substep
 } m2ContactPlan;
 
-// Finds which of the pairs [begin, end) are solved this step: sets those
-// pairs' constraints, with their bodies, masses and point counts, and each
+// Finds which of the pairs [begin, end) are solved this step, and sets each
 // pair's edge for the coloring (graph_color.h). A pair writes only its own.
-void m2SelectContacts(m2World* world, m2ContactConstraint* constraints, int32_t begin, int32_t end);
+void m2SelectContacts(m2World* world, int32_t begin, int32_t end);
 
 // Colors the selected constraints, after the joints, and lays out the
 // colored ones in blocks; the blocks are filled by m2PrepareContactBlocks.
