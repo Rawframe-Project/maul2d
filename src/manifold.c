@@ -460,32 +460,37 @@ m2Manifold m2CollidePolygons(const m2Polygon* a, const m2Polygon* b, m2RelativeP
 
 // --- Point-to-shape distance (bullet CCD kernel) ------------------------------
 
-static float PointSegmentDistance(m2Vec2 p, m2Vec2 a, m2Vec2 b)
+static float LengthAndWay(m2Vec2 r, m2Vec2* way)
+{
+    float length = sqrtf(Dot(r, r));
+    *way = length > 0.0f ? (m2Vec2){r.x / length, r.y / length} : (m2Vec2){0.0f, 0.0f};
+    return length;
+}
+
+static float PointSegmentDistance(m2Vec2 p, m2Vec2 a, m2Vec2 b, m2Vec2* away)
 {
     m2Vec2 e = Sub(b, a);
     float ee = Dot(e, e);
     float t = ee > 0.0f ? m2ClampF(Dot(Sub(p, a), e) / ee, 0.0f, 1.0f) : 0.0f;
-    m2Vec2 r = Sub(p, MulAdd(a, t, e));
-    return sqrtf(Dot(r, r));
+    return LengthAndWay(Sub(p, MulAdd(a, t, e)), away);
 }
 
-float m2PointShapeDistance(const m2ShapeGeometry* geometry, m2Vec2 point)
+float m2PointShapeDistance(const m2ShapeGeometry* geometry, m2Vec2 point, m2Vec2* away)
 {
     switch (geometry->type)
     {
     case m2_circleShape:
-    {
-        m2Vec2 d = Sub(point, geometry->circle.center);
-        return sqrtf(Dot(d, d)) - geometry->circle.radius;
-    }
+        return LengthAndWay(Sub(point, geometry->circle.center), away) - geometry->circle.radius;
     case m2_capsuleShape:
-        return PointSegmentDistance(point, geometry->capsule.point1, geometry->capsule.point2) -
+        return PointSegmentDistance(point, geometry->capsule.point1, geometry->capsule.point2,
+                                    away) -
                geometry->capsule.radius;
     case m2_segmentShape:
-        return PointSegmentDistance(point, geometry->segment.point1, geometry->segment.point2);
+        return PointSegmentDistance(point, geometry->segment.point1, geometry->segment.point2,
+                                    away);
     case m2_chainSegmentShape:
         return PointSegmentDistance(point, geometry->chainSegment.segment.point1,
-                                    geometry->chainSegment.segment.point2);
+                                    geometry->chainSegment.segment.point2, away);
     default:
     {
         // Inside the core the nearest face decides; outside, the
@@ -497,8 +502,13 @@ float m2PointShapeDistance(const m2ShapeGeometry* geometry, m2Vec2 point)
         {
             int32_t j = i + 1 < poly->count ? i + 1 : 0;
             inside = m2MaxF(inside, Dot(poly->normals[i], Sub(point, poly->vertices[i])));
-            outside =
-                m2MinF(outside, PointSegmentDistance(point, poly->vertices[i], poly->vertices[j]));
+            m2Vec2 way;
+            float edge = PointSegmentDistance(point, poly->vertices[i], poly->vertices[j], &way);
+            if (edge < outside)
+            {
+                outside = edge;
+                *away = way;
+            }
         }
         return (inside <= 0.0f ? inside : outside) - poly->radius;
     }
