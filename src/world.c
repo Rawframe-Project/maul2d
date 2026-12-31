@@ -579,7 +579,7 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     m2UpdatePairs(world);
     uint64_t tPairs = m2TimeNowNs();
     int32_t sleepers = m2CountSleepers(world);
-    m2UpdateContacts(world);
+    m2UpdateContacts(world, dt);
     m2ClearMoved(world);
     uint64_t tContacts = m2TimeNowNs();
     EmitTouchEvents(world);

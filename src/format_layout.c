@@ -181,7 +181,7 @@ M2_PIN_AT(m2MassData, mass, 0);
 M2_PIN_AT(m2MassData, center, 4);
 M2_PIN_AT(m2MassData, centralInertia, 12);
 
-M2_PIN_SIZE(m2ShapeDef, 64);
+M2_PIN_SIZE(m2ShapeDef, 80);
 M2_PIN_AT(m2ShapeDef, density, 0);
 M2_PIN_AT(m2ShapeDef, friction, 4);
 M2_PIN_AT(m2ShapeDef, tangentSpeed, 8);
@@ -194,6 +194,8 @@ M2_PIN_AT(m2ShapeDef, userData, 40);
 M2_PIN_AT(m2ShapeDef, internalValue, 48);
 M2_PIN_AT(m2ShapeDef, rollingResistance, 52);
 M2_PIN_AT(m2ShapeDef, materialId, 56);
+M2_PIN_AT(m2ShapeDef, oneWay, 64);
+M2_PIN_AT(m2ShapeDef, oneWayMargin, 72);
 
 M2_PIN_SIZE(m2WaterVolumeDef, 80);
 M2_PIN_AT(m2WaterVolumeDef, bounds, 0);
@@ -403,11 +405,11 @@ M2_PIN_SIZE(m2OpSetMassData, 24);
 M2_PIN_AT(m2OpSetMassData, body, 0);
 M2_PIN_AT(m2OpSetMassData, data, 8);
 
-M2_PIN_SIZE(m2OpCreateShape, 224);
+M2_PIN_SIZE(m2OpCreateShape, 240);
 M2_PIN_AT(m2OpCreateShape, body, 0);
 M2_PIN_AT(m2OpCreateShape, def, 8);
-M2_PIN_AT(m2OpCreateShape, geometry, 72);
-M2_PIN_AT(m2OpCreateShape, expected, 212);
+M2_PIN_AT(m2OpCreateShape, geometry, 88);
+M2_PIN_AT(m2OpCreateShape, expected, 228);
 
 M2_PIN_SIZE(m2OpShapeParam, 16);
 M2_PIN_AT(m2OpShapeParam, shape, 0);
@@ -434,6 +436,10 @@ M2_PIN_AT(m2OpShapeUserData, userData, 8);
 M2_PIN_SIZE(m2OpShapeMaterialId, 16);
 M2_PIN_AT(m2OpShapeMaterialId, shape, 0);
 M2_PIN_AT(m2OpShapeMaterialId, materialId, 8);
+M2_PIN_SIZE(m2OpShapeOneWay, 20);
+M2_PIN_AT(m2OpShapeOneWay, shape, 0);
+M2_PIN_AT(m2OpShapeOneWay, direction, 8);
+M2_PIN_AT(m2OpShapeOneWay, margin, 16);
 
 M2_PIN_SIZE(m2OpChainHeader, 80);
 M2_PIN_AT(m2OpChainHeader, body, 0);

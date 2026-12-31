@@ -14,6 +14,7 @@
 #include "journal.h"
 #include "mass.h"
 #include "object_ids.h"
+#include "one_way.h"
 #include "proxies.h"
 #include "world_internal.h"
 
@@ -154,6 +155,7 @@ m2ShapeDef m2DefaultShapeDef(void)
     def.restitution = 0.0f;
     def.categoryBits = 1;
     def.maskBits = UINT64_MAX;
+    def.oneWayMargin = 0.05f;
     def.internalValue = M2_SHAPE_COOKIE;
     return def;
 }
@@ -167,6 +169,7 @@ static m2Result ShapeDefCheck(const m2ShapeDef* def)
     m2Result result = m2BothChecks(m2CheckDensity(def->density), m2CheckCoefficient(def->friction));
     result = m2BothChecks(result, m2CheckRestitution(def->restitution));
     result = m2BothChecks(result, m2CheckCoefficient(def->rollingResistance));
+    result = m2BothChecks(result, m2CheckOneWay(def->oneWay, def->oneWayMargin, def->isSensor));
     return m2BothChecks(result, m2CheckSpeed(def->tangentSpeed));
 }
 
@@ -183,6 +186,8 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     sh->shapeRestitution[index] = def->restitution;
     sh->shapeTangentSpeed[index] = def->tangentSpeed;
     sh->shapeRollingResistance[index] = def->rollingResistance;
+    sh->shapeOneWay[index] = m2MakeOneWay(def->oneWay, def->oneWayMargin);
+    sh->mayBeOneWay = sh->mayBeOneWay || m2IsOneWay(world, index);
     sh->shapeUserData[index] = def->userData;
     sh->shapeMaterialId[index] = def->materialId;
     sh->shapeCategory[index] = def->categoryBits;
@@ -226,6 +231,8 @@ static void RecordShapeDef(m2ShapeDef* out, const m2ShapeDef* def)
     out->internalValue = def->internalValue;
     out->rollingResistance = def->rollingResistance;
     out->materialId = def->materialId;
+    out->oneWay = def->oneWay;
+    out->oneWayMargin = def->oneWayMargin;
 }
 
 m2Result m2CreateShape(m2World* world, m2BodyId bodyId, const m2ShapeDef* def,
@@ -388,6 +395,21 @@ M2_NODISCARD static bool ShapeParamValid(uint8_t param, float value)
     }
 }
 
+// Wakes a shape's body and every body that one of its pairs brings it near.
+static void WakeWithPartners(m2World* world, int32_t index)
+{
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
+        int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
+        if (a == index || b == index)
+        {
+            m2WakeIfDynamic(world, world->shapes.shapeBody[a == index ? b : a]);
+        }
+    }
+    m2WakeIfDynamic(world, world->shapes.shapeBody[index]);
+}
+
 // One journaled channel for the shape material parameters. Refuses a
 // stale id (world may be NULL) or a value outside the contract.
 bool m2SetShapeParamInternal(m2World* world, m2ShapeId shapeId, uint8_t param, float value)
@@ -424,19 +446,7 @@ bool m2SetShapeParamInternal(m2World* world, m2ShapeId shapeId, uint8_t param, f
         // set the speed but left a sleeping rider asleep, and the recorded
         // and replayed worlds diverged (a fuzz seed caught this once the
         // velocity cap let it run far enough to reach the replay check).
-        int32_t body = world->shapes.shapeBody[index];
-        for (int32_t i = 0; i < world->contacts.pairCount; ++i)
-        {
-            int32_t a = (int32_t)(world->contacts.pairKeys[i] >> 32);
-            int32_t b = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
-            if (a != index && b != index)
-            {
-                continue;
-            }
-            int32_t otherBody = world->shapes.shapeBody[a == index ? b : a];
-            m2WakeIfDynamic(world, otherBody);
-        }
-        m2WakeIfDynamic(world, body);
+        WakeWithPartners(world, index);
     }
     else if (param == m2_shapeParamRestitution)
     {
@@ -910,6 +920,43 @@ void m2Shape_SetUserData(m2World* world, m2ShapeId shapeId, uint64_t userData)
         m2JournalRecord(world, m2_opShapeUserData, &record, (int32_t)sizeof(record));
     }
     world->shapes.shapeUserData[index] = userData;
+}
+
+static M2_NOINLINE void ShapeSetOneWayWorker(m2World* world, m2ShapeId shapeId, m2Vec2 direction,
+                                             float margin)
+{
+    if (m2CheckWriter(world) != m2_success)
+    {
+        return;
+    }
+    int32_t index = ShapeSlotChecked(world, shapeId);
+    if (index < 0 || world->shapes.shapeGeometry[index].type == (int32_t)m2_chainSegmentShape ||
+        m2CheckOneWay(direction, margin, world->shapes.shapeSensor[index] != 0) != m2_success)
+    {
+        m2Refuse(world, m2_errorInvalid);
+        return;
+    }
+    if (world->recorder.journalActive != 0)
+    {
+        m2OpShapeOneWay record;
+        memset(&record, 0, sizeof(record));
+        record.shape = shapeId;
+        record.direction = direction;
+        record.margin = margin;
+        m2JournalRecord(world, m2_opShapeOneWay, &record, (int32_t)sizeof(record));
+    }
+    world->shapes.shapeOneWay[index] = m2MakeOneWay(direction, margin);
+    world->shapes.mayBeOneWay = true;
+    // What rests on it may have to fall.
+    m2MarkContactsChanged(world, world->shapes.shapeBody[index]);
+    WakeWithPartners(world, index);
+}
+
+void m2Shape_SetOneWay(m2World* world, m2ShapeId shapeId, m2Vec2 direction, float margin)
+{
+    uint64_t env = m2FloatEnvEnter();
+    ShapeSetOneWayWorker(world, shapeId, direction, margin);
+    m2FloatEnvLeave(env);
 }
 
 void m2Shape_SetMaterialId(m2World* world, m2ShapeId shapeId, uint64_t materialId)

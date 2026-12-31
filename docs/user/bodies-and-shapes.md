@@ -54,6 +54,19 @@ A dynamic body's mass comes from its shapes' densities. `m2Body_SetMassData` ove
 
 Circles, capsules, rounded polygons (convex, up to 8 vertices) and segments attach to a body in its own frame. A polygon's edges are at least 0.01 m long, and across every edge it is more than 0.005 m thick, the solver's slop, so a box at least 0.01 m thick is valid at any length: a 30 m wall 0.1 m thick is one box, as in Box2D. A segment has no area, and neither does a chain's segment, so two of them never collide, as in Box2D: two lines have nothing inside to push each other out of. A body that must land on a segment or a chain carries a circle, a capsule or a polygon; a sensor still detects a segment. A shape's friction pairs by geometric mean and its restitution by maximum. Its rolling resistance, 0 by default, pairs by maximum: times the larger radius of the pair and the contact's normal impulse, it bounds a torque against the bodies' relative spin, so a ball or a capsule rolling on flat ground slows to a stop without the angular damping that would also slow it in the air. A circle, a capsule and a rounded polygon have a radius; a box or a segment resists only through a round partner. A shape's `materialId`, 0 by default, names the game's surface type (grass, rock, metal): the engine never reads it, and casts and contact events carry it, so `userData` stays free for the game's own link. `m2Shape_SetMaterialId` changes it; a chain takes one for every link, or a whole surface per link through `materials` (friction, restitution, rolling resistance, tangent speed and material id, each an `m2SurfaceMaterial` from `m2DefaultSurfaceMaterial`), so a terrain of grass and rock is one chain. `m2Shape_SetTangentSpeed` makes a conveyor: the surface slides along the contact, and friction drags riders toward that speed (positive drives a rider toward +x on an upward-facing floor; a pair adds both speeds).
 
+A platform to jump through from below and stand on is a one-way shape: `oneWay` in its def, or `m2Shape_SetOneWay`, names the side it holds from, `{0, 1}` for its top. The direction is in the body's frame, so it turns with the body.
+
+```c
+m2ShapeDef plank = m2DefaultShapeDef();
+plank.oneWay = (m2Vec2){0.0f, 1.0f};
+```
+
+- It holds what it would push within 45 degrees of that direction: contacts, bullets, fast bodies, water, the character mover, and the closest rays and casts all follow the same rule. Its other sides hold nothing. A steep ramp takes its own normal as the direction, not up.
+- A contact begins only for what was no deeper inside than `oneWayMargin` (0.05 m) a step ago. So a platform that comes down over a body lets it through, and one that rises keeps what stands on it, at any speed.
+- To let one character drop through, take the platform's bit out of that character's filter until it is below: put back halfway, a fast character counts as one that just landed. `m2Shape_SetOneWay` with `{0, -1}` drops everything that stands on it.
+- The mover knows no speed. Raise the margin to what a rising platform moves in one step, and leave the plane out for a character that moves up through it.
+- A sensor cannot be one-way, and a chain already is.
+
 Shapes can change at run time: materials, filters, density, and the geometry itself (`m2Shape_SetCircle` and its siblings, a change of type included). The mass recomputes and touching partners wake.
 
 ## Filters and sensors

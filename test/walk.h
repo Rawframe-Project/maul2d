@@ -390,6 +390,7 @@ static void DoRandomOp(m2World* world)
         sd.restitution = PickUnit() * 0.8f;
         sd.rollingResistance = sd.restitution * 0.25f; // no draw of its own
         sd.isSensor = Pick(10) == 0;
+        sd.oneWay.y = !sd.isSensor && sd.restitution < 0.15f ? 1.0f : 0.0f; // nor here
         sd.categoryBits = 1ull << Pick(4);
         sd.maskBits = Pick(5) == 0 ? 0x5u : UINT64_MAX;
         sd.groupIndex = (int32_t)Pick(5) - 2;
@@ -833,6 +834,12 @@ static void DoRandomOp(m2World* world)
             m2Shape_SetRestitution(world, shape, restitution);
             m2Shape_SetRollingResistance(world, shape, restitution * 0.25f);
             m2Shape_SetMaterialId(world, shape, (uint64_t)(restitution * 10.0f));
+            if (!m2Shape_IsSensor(world, shape) &&
+                m2Shape_GetType(world, shape) != m2_chainSegmentShape)
+            {
+                m2Vec2 way = {restitution - 0.4f, restitution < 0.4f ? 1.0f : 0.0f};
+                m2Shape_SetOneWay(world, shape, way, 0.05f + 0.1f * restitution);
+            }
         }
         else if (which == 3)
         {

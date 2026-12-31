@@ -104,6 +104,38 @@ static void TestFirstWorld(void)
     CHECK(finished, "the first world is created");
 }
 
+// bodies-and-shapes.md: a platform that a ball comes through from below.
+static void TestOneWayPlatform(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NULL;
+    CHECK(m2CreateWorld(&def, &world) == m2_success, "a world");
+    m2BodyDef bd = m2DefaultBodyDef();
+    m2BodyId ground;
+    CHECK(m2CreateBody(world, &bd, &ground) == m2_success, "the ground");
+
+    m2ShapeDef plank = m2DefaultShapeDef();
+    plank.oneWay = (m2Vec2){0.0f, 1.0f};
+
+    m2Polygon box = m2MakeBox(2.0f, 0.1f);
+    m2ShapeId shape;
+    CHECK(m2CreatePolygonShape(world, ground, &plank, &box, &shape) == m2_success, "a platform");
+    bd.type = m2_dynamicBody;
+    bd.position = (m2Pos2){0.0, -1.0};
+    bd.linearVelocity = (m2Vec2){0.0f, 7.0f};
+    m2BodyId ball;
+    CHECK(m2CreateBody(world, &bd, &ball) == m2_success, "a ball");
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Circle circle = {{0.0f, 0.0f}, 0.2f};
+    CHECK(m2CreateCircleShape(world, ball, &sd, &circle, &shape) == m2_success, "its shape");
+    for (int32_t i = 0; i < 120; ++i)
+    {
+        CHECK(m2World_Step(world, 1.0f / 60.0f, 4) == m2_success, "a step");
+    }
+    CHECK(m2Body_GetPosition(world, ball).y > 0.25, "it stands on the platform");
+    m2DestroyWorld(world);
+}
+
 // bodies-and-shapes.md: an outline into pieces, then a shatter.
 static void TestOutlineAndShatter(void)
 {
@@ -313,6 +345,7 @@ static void TestMisuseWatch(void)
 
 int main(void)
 {
+    TestOneWayPlatform();
     TestFirstWorld();
     TestOutlineAndShatter();
     TestHardHits();

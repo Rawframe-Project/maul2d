@@ -119,6 +119,8 @@ static const m2StateArray s_state[] = {
                      speed, one),
     M2_STATE_CHECKED(shapes.shapeRollingResistance, float, shape, 0,
                      M2_STATE_SNAPSHOT | M2_STATE_HASH, coefficient, one),
+    M2_STATE_CHECKED(shapes.shapeOneWay, m2OneWay, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
+                     oneWay, one),
     M2_STATE_ARRAY(shapes.shapeUserData, uint64_t, shape, 0, M2_STATE_SNAPSHOT),
     M2_STATE_ARRAY(shapes.shapeMaterialId, uint64_t, shape, 0, M2_STATE_SNAPSHOT),
     M2_STATE_CHECKED(shapes.shapeBody, int32_t, shape, 0, M2_STATE_SNAPSHOT | M2_STATE_HASH,
