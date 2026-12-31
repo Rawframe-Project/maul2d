@@ -4,7 +4,7 @@ Common builds, each a few calls on top of the other pages.
 
 **A top-down world.** Set the world def's gravity to zero, give bodies linear and angular damping in their defs for the drag a top-down game wants, and drive characters with the mover kit or with velocities set each step.
 
-**A platformer character.** The character is a capsule the game moves, not a body: each frame, `m2World_CollideMover` gathers the planes, `m2SolveMover` resolves the wished move, and `m2ClipMoverVelocity` spends the velocity ([Events and queries](events-and-queries.md#the-character-mover)). Jump by setting the vertical velocity, and let one-sided chains be the one-way platforms. The testbed's platformer is this recipe end to end.
+**A platformer character.** The character is a capsule the game moves, not a body: each frame, `m2World_CollideMover` gathers the planes, `m2SolveMover` resolves the wished move, and `m2ClipMoverVelocity` spends the velocity ([Events and queries](events-and-queries.md#the-character-mover)). Jump by setting the vertical velocity, and make the platforms to jump up through [one-way shapes](bodies-and-shapes.md#shapes-and-materials). The testbed's platformer is this recipe end to end.
 
 **A vehicle.** A chassis body and two wheel bodies, each joined with a wheel joint, whose suspension spring is built in. Enable the wheels' motors and drive the motor speed from input. `sample_car` is the two-wheel version.
 

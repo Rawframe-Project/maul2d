@@ -64,7 +64,9 @@ plank.oneWay = (m2Vec2){0.0f, 1.0f};
 - It holds what it would push within 45 degrees of that direction: contacts, bullets, fast bodies, water, the character mover, and the closest rays and casts all follow the same rule. Its other sides hold nothing. A steep ramp takes its own normal as the direction, not up.
 - A contact begins only for what was no deeper inside than `oneWayMargin` (0.05 m) a step ago. So a platform that comes down over a body lets it through, and one that rises keeps what stands on it, at any speed.
 - To let one character drop through, take the platform's bit out of that character's filter until it is below: put back halfway, a fast character counts as one that just landed. `m2Shape_SetOneWay` with `{0, -1}` drops everything that stands on it.
-- The mover knows no speed. Raise the margin to what a rising platform moves in one step, and leave the plane out for a character that moves up through it.
+- The mover and water know no speed. Raise the margin to what a rising platform moves in one step, and leave the plane out for a character that moves up through it.
+- Each shape of a body is decided for itself. A character of two balls can hang by the upper one while the lower one is still under the platform; one capsule cannot.
+- "A step ago" counts the length of the step that begins, so keep the step fixed: after one twice as long, something fast can fall through.
 - A sensor cannot be one-way, and a chain already is.
 
 Shapes can change at run time: materials, filters, density, and the geometry itself (`m2Shape_SetCircle` and its siblings, a change of type included). The mass recomputes and touching partners wake.

@@ -620,8 +620,9 @@ static void CarryContactsRange(int32_t begin, int32_t end, void* userCtx)
     }
 }
 
-// A frozen pair: its contact is exactly what m2ComputeManifold would return, so
-// nothing reads or writes it until an end thaws.
+// A frozen pair: its contact is exactly what m2ComputeManifold would return, or empty
+// where a one-way shape does not hold it, so nothing reads or writes it until an end
+// thaws.
 M2_NODISCARD static bool PairIsFrozen(const m2World* world, int32_t i)
 {
     return ShapeIsFrozen(world, (int32_t)(world->contacts.pairKeys[i] >> 32)) &&

@@ -519,6 +519,15 @@ static void TestSettings(void)
     CHECK(m2Body_IsAwake(world, box), "it wakes");
     Run(world, 60);
     CHECK(m2Body_GetPosition(world, box).y < -3.0, "and falls through");
+    // One that only just landed is still awake, and stands on a kept contact.
+    m2Shape_SetOneWay(world, platform, UP, 0.05f);
+    m2BodyId awake = BodyAt(world, m2_dynamicBody, 0.0, 0.41, (m2Vec2){0.0f, 0.0f});
+    (void)Thing(world, awake, 2);
+    Run(world, 15);
+    CHECK(m2Body_IsAwake(world, awake) && m2Body_GetPosition(world, awake).y > 0.38, "it stands");
+    m2Shape_SetOneWay(world, platform, (m2Vec2){0.0f, -1.0f}, 0.05f);
+    Run(world, 60);
+    CHECK(m2Body_GetPosition(world, awake).y < -3.0, "it falls through awake");
 
     m2ShapeDef sd = m2DefaultShapeDef();
     m2Polygon plank = m2MakeBox(1.0f, 0.1f);
@@ -540,7 +549,7 @@ static void TestSettings(void)
         sd.isSensor = refused[i].sensor;
         m2ShapeId id;
         CHECK(m2CreatePolygonShape(world, floor, &sd, &plank, &id) != m2_success, "refused");
-        int64_t before = m2World_GetCounters(world).misuseCount;
+        uint64_t before = m2World_GetCounters(world).misuseCount;
         if (!refused[i].sensor)
         {
             m2Shape_SetOneWay(world, platform, refused[i].way, refused[i].margin);

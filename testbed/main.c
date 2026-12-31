@@ -776,11 +776,10 @@ static void ScenePlatformer(m2World* world)
         m2BodyDef cd = m2DefaultBodyDef();
         cd.position = (m2Pos2){1.0 + (double)level * 4.0, 2.4 + (double)level * 2.0};
         m2BodyId shelf = NewBody(world, &cd);
-        m2Vec2 pts[5] = {{2.2f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}, {-1.0f, 0.0f}, {-2.2f, 0.0f}};
-        m2ChainDef chain = m2DefaultChainDef();
-        chain.points = pts;
-        chain.count = 5;
-        NewChain(world, shelf, &chain);
+        m2ShapeDef plank = m2DefaultShapeDef();
+        plank.oneWay = (m2Vec2){0.0f, 1.0f};
+        m2Polygon box = m2MakeBox(2.2f, 0.1f);
+        NewPolygonShape(world, shelf, &plank, &box);
     }
 
     // The ferry: a motor-joint platform patrolling under the far gap.

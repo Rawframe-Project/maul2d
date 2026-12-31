@@ -35,7 +35,9 @@ M2_NODISCARD bool m2OneWayPairFaces(const m2World* world, int32_t a, m2Rot qA, i
 float m2OneWayDepth(const m2World* world, int32_t a, int32_t b);
 
 // Whether a sweep stops b, which nears a as fast as closing, where the two
-// are apart like this. A pair of solid shapes stops always.
+// are apart like this. A pair of solid shapes stops always. The callers count
+// the ways alone: an end that swings in while its body does not come closer is
+// left to the contact.
 M2_NODISCARD bool m2OneWayStops(const m2World* world, int32_t a, m2Rot qA, int32_t b, m2Rot qB,
                                 m2Apart apart, float closing);
 

@@ -150,6 +150,9 @@ extern "C"
         /// One rule decides everywhere: the shape holds what it would push
         /// within 45 degrees of this direction. Its other sides hold
         /// nothing. A steep one-way ramp takes the ramp's normal, not up.
+        /// Each shape of a body is decided for itself: a character of two
+        /// balls, one above the other, can hang by the upper one while the
+        /// lower one is still under the platform.
         ///
         /// - A contact begins only when the two overlapped by no more than
         ///   oneWayMargin a step ago, by the speed they come together with:
@@ -157,7 +160,9 @@ extern "C"
         ///   is not. One that has begun goes on deeper too, as long as the
         ///   way out on this side is the shortest. What is deeper inside is
         ///   let go until it is out.
-        /// - Bullets, fast bodies and water stop at this side alone.
+        /// - Bullets, fast bodies and water stop at this side alone. Water
+        ///   keeps no memory of the last step: a particle whose center is
+        ///   deeper in than the margin is let go.
         /// - m2World_CollideMover gives a plane by the same rule and the
         ///   margin. It knows no last step, so the margin has to cover what
         ///   the platform moves in one. A mover that rises through the top
@@ -170,8 +175,12 @@ extern "C"
         ///   Casts that list every hit, m2Shape_CastRay and overlaps see it
         ///   from every side.
         m2Vec2 oneWay;
-        /// How deep a one-way shape may be entered for a contact or a
-        /// mover's plane to begin, m, 0 or more. 0.05 by default.
+        /// How deep a one-way shape may be entered and still hold, m, 0 or
+        /// more, 0.05 by default: for a contact to begin, by where the two
+        /// were a step ago; and as they are now for a mover's plane, for
+        /// water, for a shape cast that begins on it and for a bullet that
+        /// begins inside. Where a fast platform rises into water or a
+        /// mover, it has to cover what the platform moves in a step.
         float oneWayMargin;
     } m2ShapeDef;
 

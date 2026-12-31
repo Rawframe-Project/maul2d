@@ -947,8 +947,16 @@ static M2_NOINLINE void ShapeSetOneWayWorker(m2World* world, m2ShapeId shapeId, 
     }
     world->shapes.shapeOneWay[index] = m2MakeOneWay(direction, margin);
     world->shapes.mayBeOneWay = true;
-    // What rests on it may have to fall.
-    m2MarkContactsChanged(world, world->shapes.shapeBody[index]);
+    // What rests on it may have to fall: a kept contact would go on by the old side, so
+    // the next step tests each of the shape's pairs in full.
+    for (int32_t i = 0; i < world->contacts.pairCount; ++i)
+    {
+        if ((int32_t)(world->contacts.pairKeys[i] >> 32) == index ||
+            (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu) == index)
+        {
+            memset(&world->contacts.keptContacts[i], 0, sizeof(m2KeptContact));
+        }
+    }
     WakeWithPartners(world, index);
 }
 
