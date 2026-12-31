@@ -32,7 +32,7 @@ m2Manifold m2ComputeManifold(const m2ShapeGeometry* ga, const m2ShapeGeometry* g
 // m2SettleContacts comes before the pair search, m2ListWokenPairs after bodies
 // woke: it adds their pairs to the list.
 void m2SettleContacts(m2World* world);
-void m2UpdateContacts(m2World* world);
+void m2UpdateContacts(m2World* world, float dt);
 void m2ListWokenPairs(m2World* world);
 
 #endif // MAUL2D_SRC_CONTACT_H

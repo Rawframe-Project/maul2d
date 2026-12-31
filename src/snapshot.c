@@ -22,7 +22,7 @@
 
 #define M2_SNAPSHOT_MAGIC M2_STATE_MAGIC('M', '2', 'S', 'N')
 
-#define M2_SNAPSHOT_VERSION 13u
+#define M2_SNAPSHOT_VERSION 14u
 
 // --- Snapshot -------------------------------------------------------------------
 
@@ -247,6 +247,7 @@ static M2_NOINLINE m2Result WorldRestoreWorker(m2World* world, const void* buffe
     m2LinkJoints(world);
     world->contacts.busyCount = -1;
     world->broadphase.boxesUnchecked = 1;
+    world->shapes.mayBeOneWay = true;
     world->solver.preparedBlocks = 0;
     memset(world->shapes.sweepSizes, 0, (size_t)world->shapes.maxShapeIndex * sizeof(m2SweepSize));
 

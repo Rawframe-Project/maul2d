@@ -153,6 +153,8 @@ static m2ShapeDef PieceShapeDef(const m2World* world, int32_t parent)
         def.tangentSpeed = world->shapes.shapeTangentSpeed[first];
         def.rollingResistance = world->shapes.shapeRollingResistance[first];
         def.materialId = world->shapes.shapeMaterialId[first];
+        def.oneWay = world->shapes.shapeOneWay[first].direction;
+        def.oneWayMargin = world->shapes.shapeOneWay[first].margin;
         def.categoryBits = world->shapes.shapeCategory[first];
         def.maskBits = world->shapes.shapeMask[first];
         def.groupIndex = world->shapes.shapeGroup[first];

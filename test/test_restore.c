@@ -1043,6 +1043,16 @@ static void TestShapeAndParticleBounds(const Scene* scene)
                                M2_COEFFICIENT_LIMIT});
     ExpectLower(scene,
                 (Bound){"rolling resistance", &w->shapes.shapeRollingResistance, shape, 0.0f});
+    // Three floats a shape: a direction of length one or zero, and the margin.
+    ExpectUpper(scene,
+                (Bound){"one-way margin", &w->shapes.shapeOneWay, 3 * shape + 8, M2_LOCAL_LIMIT});
+    ExpectLower(scene, (Bound){"one-way margin", &w->shapes.shapeOneWay, 3 * shape + 8, 0.0f});
+    CHECK(RestoreWithFloat(scene, &w->shapes.shapeOneWay, 3 * shape + 4, 1.0f) == m2_success &&
+              RestoreWithFloat(scene, &w->shapes.shapeOneWay, 3 * shape + 4, -1.0f) == m2_success &&
+              RestoreWithFloat(scene, &w->shapes.shapeOneWay, 3 * shape + 4, 0.5f) ==
+                  m2_errorFormat &&
+              RestoreWithFloat(scene, &w->shapes.shapeOneWay, 3 * shape + 4, NAN) == m2_errorFormat,
+          "a one-way direction is of length one");
     ExpectUpper(scene,
                 (Bound){"chain friction", &w->chains.chainFriction, 0, M2_COEFFICIENT_LIMIT});
     ExpectLower(scene, (Bound){"chain friction", &w->chains.chainFriction, 0, 0.0f});

@@ -5,6 +5,7 @@
 // every convex cast and overlap shares.
 
 #include "math_functions.h"
+#include "one_way.h"
 #include "query.h"
 
 #include "maul2d/base.h"
@@ -295,4 +296,26 @@ m2ShapeHit m2CastAtShape(const m2World* world, int32_t shapeIndex, const m2Proxy
     out.point = (m2Pos2){from.x + (double)(xf.q.c * at.x - xf.q.s * at.y),
                          from.y + (double)(xf.q.s * at.x + xf.q.c * at.y)};
     return out;
+}
+
+bool m2OneWayStopsCast(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
+                       const m2ShapeHit* hit)
+{
+    if (!m2IsOneWay(world, shapeIndex))
+    {
+        return true;
+    }
+    if (!hit->overlaps)
+    {
+        m2Rot turn = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].q;
+        return m2OneWayFaces(world, shapeIndex, turn, hit->normal);
+    }
+    m2DistanceProxy target;
+    m2DistanceProxy cast;
+    m2Vec2 way;
+    m2Vec2 startLocal;
+    m2ProxiesInBodyFrame(world, shapeIndex, q, &target, &cast, &way, &startLocal);
+    m2Vec2 holds = world->shapes.shapeOneWay[shapeIndex].direction;
+    return way.x * holds.x + way.y * holds.y < 0.0f &&
+           m2OneWayHolds(world, shapeIndex, &target, &cast, m2ShapeDistance(&target, &cast));
 }

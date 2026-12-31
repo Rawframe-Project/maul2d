@@ -242,6 +242,13 @@ M2_NODISCARD static bool ApplySetGeometry(m2ReplayCursor* r, const m2OpPayload* 
     }
 }
 
+M2_NODISCARD static bool ApplyShapeOneWay(m2ReplayCursor* r, const m2OpPayload* p)
+{
+    m2Shape_SetOneWay(r->world, p->shapeOneWay.shape, p->shapeOneWay.direction,
+                      p->shapeOneWay.margin);
+    return true;
+}
+
 M2_NODISCARD static bool ApplyShapeMaterialId(m2ReplayCursor* r, const m2OpPayload* p)
 {
     m2Shape_SetMaterialId(r->world, p->shapeMaterialId.shape, p->shapeMaterialId.materialId);
@@ -662,6 +669,7 @@ static const m2JournalCommand s_commands[m2_opCount] = {
     M2_COMMAND(m2_opWaterUserData, m2OpWaterUserData, ApplyWaterUserData),
     M2_COMMAND(m2_opShapeMaterialId, m2OpShapeMaterialId, ApplyShapeMaterialId),
     M2_COMMAND(m2_opApplyForceKeepAsleep, m2OpBodyVec, ApplyApplyForceKeepAsleep),
+    M2_COMMAND(m2_opShapeOneWay, m2OpShapeOneWay, ApplyShapeOneWay),
 };
 
 #undef M2_COMMAND

@@ -70,6 +70,7 @@ validity, types, flags, ids and user data:
     m2Shape_GetBody
     m2Shape_GetFilter
     m2Shape_GetMaterialId
+    m2Shape_GetOneWay
     m2Shape_GetType
     m2Shape_GetUserData
     m2Shape_IsSensor

@@ -135,4 +135,9 @@ typedef struct m2ShapeHit
 m2ShapeHit m2CastAtShape(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
                          double most);
 
+// Whether a one-way shape stops a closest cast that hit it so: from the side it holds,
+// or already on it, no deeper than its margin, and on the way in. Any other shape does.
+M2_NODISCARD bool m2OneWayStopsCast(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
+                                    const m2ShapeHit* hit);
+
 #endif // MAUL2D_SRC_QUERY_H

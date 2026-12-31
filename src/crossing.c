@@ -9,6 +9,7 @@
 #include "graph_color.h"
 #include "joint_edges.h"
 #include "math_functions.h"
+#include "one_way.h"
 #include "pair_search.h"
 #include "proxies.h"
 #include "rotation.h"
@@ -583,7 +584,10 @@ static float MeetsAt(const m2World* world, const Meeting* m, int32_t bulletShape
             m2ApartAtPoses(&a, m2SweepPose(&m->targetWay, t), &b, m2SweepPose(&m->bulletWay, t));
         if (apart.gap < M2_TOI_TARGET)
         {
-            return t;
+            float closing = -(dx * apart.normal.x + dy * apart.normal.y);
+            bool stops = m2OneWayStops(world, shape, m2SweepPose(&m->targetWay, t).q, bulletShape,
+                                       m2SweepPose(&m->bulletWay, t).q, apart, closing);
+            return stops ? t : 1.0f;
         }
         t = m2NextPlace(t, apart.gap, turns - dx * apart.normal.x - dy * apart.normal.y);
         if (t > latest || t >= 1.0f)
@@ -774,7 +778,9 @@ M2_NODISCARD static bool Meets(const m2World* world, const Carry* c, int32_t bul
         {
             // A bullet that this one already overlaps does not hold it back.
             bool both = m2IsBullet(world, world->shapes.shapeBody[shape]);
-            return !both || t > c->from;
+            return (!both || t > c->from) &&
+                   m2OneWayPairFaces(world, shape, ObstaclePose(o, t).q, bulletShape,
+                                     CarriedPose(c, t).q, apart.normal);
         }
         // How fast the two come closer: what goes along with the body does not.
         float comes = x * apart.normal.x + y * apart.normal.y;

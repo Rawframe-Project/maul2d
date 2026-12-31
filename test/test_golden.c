@@ -454,6 +454,17 @@ static void BuildContacts(m2World* world)
     rs.materialId = 7;
     m2Circle wheel = {{0.0f, 0.0f}, 0.4f};
     NewCircleShape(world, roller, &rs, &wheel);
+
+    // A one-way platform: a box comes up through it and lands on it.
+    m2BodyDef pd = m2DefaultBodyDef();
+    pd.position = (m2Pos2){-10.0, 2.5};
+    m2BodyId platform = NewBody(world, &pd);
+    m2ShapeDef ps = m2DefaultShapeDef();
+    ps.oneWay = (m2Vec2){0.0f, 1.0f};
+    m2Polygon plank = m2MakeBox(1.5f, 0.1f);
+    NewPolygonShape(world, platform, &ps, &plank);
+    m2BodyId jumper = AddBox(world, -10.0, 1.0, 0.25f);
+    m2Body_SetLinearVelocity(world, jumper, (m2Vec2){0.5f, 9.0f});
     AddCrossings(world);
 }
 

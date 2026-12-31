@@ -12,7 +12,9 @@
 #include "kept_lanes.h"
 #include "math_functions.h"
 #include "object_ids.h"
+#include "one_way.h"
 #include "parallel.h"
+#include "solver_base.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -348,6 +350,7 @@ void m2StashContacts(m2World* world, int32_t first)
 typedef struct m2UpdateContactsCtx
 {
     m2World* world;
+    float dt;
 } m2UpdateContactsCtx;
 
 // A frozen end: not moved since the last step, and static or asleep for
@@ -451,9 +454,55 @@ M2_NODISCARD static inline bool TooFarApart(m2World* world, int32_t i)
     return true;
 }
 
+// How fast a contact's point closes: the speed of A's point toward B's along the
+// normal, in the world.
+static float PointCloses(const m2World* world, int32_t bodyA, int32_t bodyB, m2Vec2 normal,
+                         const m2ManifoldPoint* point)
+{
+    const m2Bodies* b = &world->bodies;
+    m2Vec2 lcA = b->localCenters[bodyA];
+    m2Vec2 lcB = b->localCenters[bodyB];
+    m2Vec2 armA = {point->anchorA.x - lcA.x, point->anchorA.y - lcA.y};
+    m2Vec2 armB = {point->anchorB.x - lcB.x, point->anchorB.y - lcB.y};
+    armA = m2RotateVec2(b->transforms[bodyA].q, armA);
+    armB = m2RotateVec2(b->transforms[bodyB].q, armB);
+    float wA = b->angularVelocities[bodyA];
+    float wB = b->angularVelocities[bodyB];
+    m2Vec2 vA = b->linearVelocities[bodyA];
+    m2Vec2 vB = b->linearVelocities[bodyB];
+    float x = (vA.x - wA * armA.y) - (vB.x - wB * armB.y);
+    float y = (vA.y + wA * armA.x) - (vB.y + wB * armB.x);
+    return x * normal.x + y * normal.y;
+}
+
+// Empties a contact that a one-way shape does not make: one that pushes to another
+// side, or one that begins with a point deeper than the margin a step ago, as fast as
+// the bodies close. `before` is the pair's contact of the last step.
+static void ApplyOneWay(const m2World* world, int32_t shapeA, int32_t shapeB, float dt,
+                        const m2Manifold* before, m2Manifold* fresh)
+{
+    int32_t bodyA = world->shapes.shapeBody[shapeA];
+    int32_t bodyB = world->shapes.shapeBody[shapeB];
+    m2Rot qA = world->bodies.transforms[bodyA].q;
+    m2Rot qB = world->bodies.transforms[bodyB].q;
+    m2Vec2 normal = m2RotateVec2(qA, fresh->normal);
+    bool holds = m2OneWayPairFaces(world, shapeA, qA, shapeB, qB, normal);
+    float most = m2OneWayDepth(world, shapeA, shapeB);
+    for (int32_t k = 0; holds && before->pointCount == 0 && k < fresh->pointCount; ++k)
+    {
+        const m2ManifoldPoint* p = &fresh->points[k];
+        float came = dt * m2MaxF(PointCloses(world, bodyA, bodyB, normal, p), 0.0f);
+        holds = p->separation + came >= most;
+    }
+    if (!holds)
+    {
+        memset(fresh, 0, sizeof(*fresh));
+    }
+}
+
 // Brings pair i's contact up to date from the last step's, which is in its
 // place; a new pair's is empty.
-static void UpdateContact(m2World* world, int32_t i)
+static void UpdateContact(m2World* world, int32_t i, float dt)
 {
     int32_t shapeA = (int32_t)(world->contacts.pairKeys[i] >> 32);
     int32_t shapeB = (int32_t)(world->contacts.pairKeys[i] & 0xFFFFFFFFu);
@@ -480,6 +529,11 @@ static void UpdateContact(m2World* world, int32_t i)
                            world->bodies.transforms[world->shapes.shapeBody[shapeB]]);
     m2Manifold fresh = m2ComputeManifold(&world->shapes.shapeGeometry[shapeA],
                                          &world->shapes.shapeGeometry[shapeB], pose);
+    if (world->shapes.mayBeOneWay && fresh.pointCount > 0 &&
+        (m2IsOneWay(world, shapeA) || m2IsOneWay(world, shapeB)))
+    {
+        ApplyOneWay(world, shapeA, shapeB, dt, manifold, &fresh);
+    }
     if (keeping == m2_keepArms && m2RenewNormal(world, shapeA, shapeB, &fresh, kept, manifold))
     {
         return;
@@ -499,7 +553,7 @@ static void NoteTouch(m2World* world, int32_t place, int32_t i)
 
 // Lets the group's contacts go on, those that do not one by one, and
 // empties it. A contact that goes on keeps its points, so its touch does not change.
-static void FinishKept(m2World* world, m2KeptGroup* group, const int32_t* places)
+static void FinishKept(m2World* world, m2KeptGroup* group, const int32_t* places, float dt)
 {
     bool done[M2_KEPT_LANES] = {false};
     if (group->count > 0)
@@ -510,7 +564,7 @@ static void FinishKept(m2World* world, m2KeptGroup* group, const int32_t* places
     {
         if (!done[k])
         {
-            UpdateContact(world, group->pairs[k]);
+            UpdateContact(world, group->pairs[k], dt);
             NoteTouch(world, places[k], group->pairs[k]);
         }
     }
@@ -542,6 +596,7 @@ M2_NODISCARD static bool StaysApart(const m2World* world, int32_t i)
 static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
 {
     m2World* world = ((m2UpdateContactsCtx*)userCtx)->world;
+    float dt = ((m2UpdateContactsCtx*)userCtx)->dt;
     m2KeptGroup group;
     group.count = 0;
     int32_t places[M2_KEPT_LANES] = {0};
@@ -560,17 +615,17 @@ static void UpdateContactsRange(int32_t begin, int32_t end, void* userCtx)
             group.count += 1;
             if (group.count == M2_KEPT_LANES)
             {
-                FinishKept(world, &group, places);
+                FinishKept(world, &group, places, dt);
             }
             continue;
         }
         if (!TooFarApart(world, i))
         {
-            UpdateContact(world, i);
+            UpdateContact(world, i, dt);
         }
         NoteTouch(world, k, i);
     }
-    FinishKept(world, &group, places);
+    FinishKept(world, &group, places, dt);
 }
 
 // Brings the contacts of the pairs [begin, end) past the first changed one to
@@ -611,8 +666,9 @@ static void CarryContactsRange(int32_t begin, int32_t end, void* userCtx)
     }
 }
 
-// A frozen pair: its contact is exactly what m2ComputeManifold would return, so
-// nothing reads or writes it until an end thaws.
+// A frozen pair: its contact is exactly what m2ComputeManifold would return, or empty
+// where a one-way shape does not hold it, so nothing reads or writes it until an end
+// thaws.
 M2_NODISCARD static bool PairIsFrozen(const m2World* world, int32_t i)
 {
     return ShapeIsFrozen(world, (int32_t)(world->contacts.pairKeys[i] >> 32)) &&
@@ -660,6 +716,10 @@ M2_NODISCARD static bool FrozenHolds(const m2World* world, int32_t i)
     m2Manifold found =
         m2ComputeManifold(&world->shapes.shapeGeometry[shapeA],
                           &world->shapes.shapeGeometry[shapeB], m2MakeRelativePose(xfA, xfB));
+    if (held->pointCount == 0 && (m2IsOneWay(world, shapeA) || m2IsOneWay(world, shapeB)))
+    {
+        return true; // it does not hold what is there
+    }
     bool same = held->pointCount == found.pointCount;
     for (int32_t k = 0; same && k < found.pointCount; ++k)
     {
@@ -750,9 +810,9 @@ void m2ListWokenPairs(m2World* world)
     c->busyCount = count;
 }
 
-void m2UpdateContacts(m2World* world)
+void m2UpdateContacts(m2World* world, float dt)
 {
-    m2UpdateContactsCtx ctx = {world};
+    m2UpdateContactsCtx ctx = {world, dt};
     m2RunParallel(world, CarryContactsRange, &ctx,
                   world->contacts.pairCount - world->contacts.firstChanged, 64);
     ListBusyPairs(world);

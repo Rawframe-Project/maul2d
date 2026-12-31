@@ -141,6 +141,51 @@ extern "C"
         /// carry it, so a hit says what it struck. It is apart from
         /// userData, which stays free for the game's link to its entity.
         M2_ALIGN8 uint64_t materialId;
+        /// A one-way shape holds only what comes from the side this points
+        /// to: a platform to jump through from below and to stand on has
+        /// {0, 1}. In the body's frame, so it turns with the body; its
+        /// length does not count. {0, 0}, the default, is solid from every
+        /// side. A sensor cannot be one-way, and a chain already is.
+        ///
+        /// One rule decides everywhere: the shape holds what it would push
+        /// within 45 degrees of this direction. Its other sides hold
+        /// nothing. A steep one-way ramp takes the ramp's normal, not up.
+        /// Each shape of a body is decided for itself: a character of two
+        /// balls, one above the other, can hang by the upper one while the
+        /// lower one is still under the platform.
+        ///
+        /// - A contact begins only when the two overlapped by no more than
+        ///   oneWayMargin a step ago, by the speed they come together with:
+        ///   what falls on it fast is held, and what a platform passes over
+        ///   is not. One that has begun goes on deeper too, as long as the
+        ///   way out on this side is the shortest. What is deeper inside is
+        ///   let go until it is out.
+        /// - Bullets, fast bodies and water stop at this side alone. Water
+        ///   keeps no memory of the last step: a particle whose center is
+        ///   deeper in than the margin is let go.
+        /// - m2World_CollideMover gives a plane by the same rule and the
+        ///   margin. It knows no last step, so the margin has to cover what
+        ///   the platform and the mover come together in one: a character
+        ///   that falls faster than 4 m/s steps over the default margin at
+        ///   60 steps a second. Sweep it down first, with
+        ///   m2World_CastCapsuleClosest. A mover that rises through the top
+        ///   gets a plane for the last of its way, up to the margin; the
+        ///   plane names its shape, so a game can leave it out for a
+        ///   character that moves along the direction.
+        /// - The closest ray or shape cast passes the shape where it meets
+        ///   another side of it, or begins inside. A shape cast that begins
+        ///   on it, no deeper than the margin, stops only on its way in.
+        ///   Casts that list every hit, m2Shape_CastRay and overlaps see it
+        ///   from every side.
+        m2Vec2 oneWay;
+        /// How deep a one-way shape may be entered and still hold, m, 0 or
+        /// more, 0.05 by default: for a contact to begin, by where the two
+        /// were a step ago; and as they are now for a mover's plane, for
+        /// water, for a shape cast that begins on it and for a bullet that
+        /// begins inside. For water it has to cover what the platform moves
+        /// in a step; for a mover also the mover's own fall, unless a cast
+        /// comes first.
+        float oneWayMargin;
     } m2ShapeDef;
 
     /// A chain of one-sided segments: a 1-based slot and a generation.
@@ -550,6 +595,35 @@ extern "C"
     /// Safe from any thread; a world is used by one thread at a time, or by
     /// several readers at once.
     M2_API uint64_t m2Shape_GetMaterialId(const m2World* world, m2ShapeId shapeId);
+
+    /// Makes a shape hold from one side only, or from every side again with
+    /// {0, 0}; see m2ShapeDef. What is on it wakes; contacts that touch go on
+    /// where the new direction holds them. A stale id, a sensor, a chain's
+    /// segment or a value out of range changes nothing and counts one misuse.
+    /// Journaled.
+    ///
+    /// @param world      The world.
+    /// @param shapeId    The shape.
+    /// @param direction  The side it holds from, in the body's frame, each
+    ///                   coordinate within M2_LOCAL_LIMIT; or {0, 0}.
+    /// @param margin     How deep it may be entered for a contact to begin,
+    ///                   m, 0 to M2_LOCAL_LIMIT.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time.
+    M2_API void m2Shape_SetOneWay(m2World* world, m2ShapeId shapeId, m2Vec2 direction,
+                                  float margin);
+
+    /// Reads the side a shape holds from.
+    ///
+    /// @param world      The world.
+    /// @param shapeId    The shape; a stale id counts one misuse.
+    /// @param marginOut  Takes the margin, or null.
+    /// @return The direction, of length one; {0, 0} for a solid shape or a
+    ///         stale id.
+    /// @par Thread safety
+    /// Safe from any thread; a world is used by one thread at a time, or by
+    /// several readers at once.
+    M2_API m2Vec2 m2Shape_GetOneWay(const m2World* world, m2ShapeId shapeId, float* marginOut);
 
     /// Sets a shape's conveyor speed along the contact tangent. A pair
     /// slides at the sum of both shapes' speeds; positive drives a rider

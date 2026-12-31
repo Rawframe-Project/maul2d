@@ -7,9 +7,8 @@
 // Deterministic by construction: a bullet writes only its own pose, every
 // shape in its sweep is advanced against, and the earliest impact over
 // them does not depend on the order the trees yield them, so bullets
-// sweep in any order, on any thread. Iteration counts are capped, and
-// hitting the cap is documented behavior (slight overlap next substep,
-// which the speculative solver then resolves).
+// sweep in any order, on any thread. Iteration counts are capped; a sweep
+// that reaches the cap stops where it is, short of the shape.
 // A bullet that flies free meets the free bodies that move once a step, in
 // crossing.c. Bullets do not sweep against other bullets.
 // A bullet against a shape whose contact holds it slides along it; see
@@ -28,6 +27,7 @@
 #include "joint_edges.h"
 #include "kept_contact.h"
 #include "math_functions.h"
+#include "one_way.h"
 #include "pair_search.h"
 #include "rotation.h"
 #include "solver_base.h"
@@ -261,7 +261,10 @@ static float ShapeImpact(const m2World* world, const BulletMove* m, int32_t bull
         float closing = Closing(m, apart.normal);
         if (apart.gap < M2_TOI_TARGET)
         {
-            return Grazes(t, apart, closing) ? minT : m2MinF(t, minT);
+            m2Rot q = world->bodies.transforms[world->shapes.shapeBody[shape]].q;
+            bool stops = !Grazes(t, apart, closing) &&
+                         m2OneWayStops(world, shape, q, bulletShape, m->q, apart, closing);
+            return stops ? m2MinF(t, minT) : minT;
         }
         t = m2NextPlace(t, apart.gap, closing);
         if (t >= minT || t >= 1.0f)
@@ -342,10 +345,23 @@ M2_NODISCARD static bool ComesTo(const m2World* world, const BulletMove* m, int3
     return false;
 }
 
+// Whether the shape or one of the bullet's is one-way: where they meet decides then,
+// which the bounding circle does not know.
+M2_NODISCARD static bool MeetsOneWay(const m2World* world, int32_t body, int32_t shape)
+{
+    bool found = m2IsOneWay(world, shape);
+    for (int32_t s = world->bodies.bodyShapeHead[body]; s != -1; s = world->shapes.shapeNext[s])
+    {
+        found = found || m2IsOneWay(world, s);
+    }
+    return found;
+}
+
 // The bullet's impact on one shape. Where its bounding circle does not
 // touch the shape at the start, the circle sweeps, unless a contact holds the
-// bullet in front of the shape. Where it does touch, each of the bullet's
-// shapes that may hit the shape decides for itself:
+// bullet in front of the shape. Where it does touch, or one of the two is
+// one-way, each of the bullet's shapes that may hit the shape decides for
+// itself:
 // - one with a contact against it slides along it, held on its side by
 //   the contact, unless the move goes deeper into it than the target;
 // - one touching it without a contact (stopped against it earlier in this
@@ -360,7 +376,14 @@ static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, 
     }
     if (CircleApart(world, shape, m->p0, m->radius).gap >= M2_TOI_TARGET)
     {
-        return HeldInFront(world, m, shape) ? minT : EarliestImpact(world, m, shape, minT);
+        if (HeldInFront(world, m, shape))
+        {
+            return minT;
+        }
+        if (!MeetsOneWay(world, m->body, shape))
+        {
+            return EarliestImpact(world, m, shape, minT);
+        }
     }
     for (int32_t bs = world->bodies.bodyShapeHead[m->body]; bs != -1;
          bs = world->shapes.shapeNext[bs])
@@ -683,6 +706,15 @@ static float FastImpact(const m2World* world, const FastSweep* s, int32_t shape,
     if (t <= 0.0f && FastContactInto(world, s, shape, target, &into) && into <= M2_TOI_TARGET)
     {
         return minT; // touched from the start, it slides along
+    }
+    if (t < minT && (m2IsOneWay(world, target) || m2IsOneWay(world, shape)) &&
+        m2TouchingPair(world, shape, target) < 0)
+    {
+        m2Transform xfB = m2SweepPose(&s->way, t);
+        m2Apart apart = m2ApartAtPoses(&a, xfA, &b, xfB);
+        float closing =
+            -((float)s->way.moveX * apart.normal.x + (float)s->way.moveY * apart.normal.y);
+        return m2OneWayStops(world, target, xfA.q, shape, xfB.q, apart, closing) ? t : minT;
     }
     return t;
 }
