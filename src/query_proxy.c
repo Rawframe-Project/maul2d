@@ -175,3 +175,84 @@ bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex, m2Vec2 startLoca
     float offset = (startLocal.x - seg->point1.x) * e.y - (startLocal.y - seg->point1.y) * e.x;
     return offset < 0.0f;
 }
+
+// From where on a cast is brought near its target before it starts, along either axis of
+// the target's body: a float steps by half a millimeter there. Nearer casts go as they are.
+#define FAR_START 4096.0f
+
+// The part of its way that a cast can go before its bounding circle comes within a
+// decimeter of the target's, in doubles; above 1 when it never does.
+static double LeadTo(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
+                     const m2DistanceProxy* target)
+{
+    m2Vec2 low = target->points[0];
+    m2Vec2 high = target->points[0];
+    for (int32_t i = 1; i < target->count; ++i)
+    {
+        low = (m2Vec2){m2MinF(low.x, target->points[i].x), m2MinF(low.y, target->points[i].y)};
+        high = (m2Vec2){m2MaxF(high.x, target->points[i].x), m2MaxF(high.y, target->points[i].y)};
+    }
+    m2Vec2 half = {0.5f * (high.x - low.x), 0.5f * (high.y - low.y)};
+    m2Transform xf = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]];
+    m2Vec2 m = {low.x + half.x, low.y + half.y};
+    m2Vec2 middle = {xf.q.c * m.x - xf.q.s * m.y, xf.q.s * m.x + xf.q.c * m.y};
+    double x = xf.p.x + (double)middle.x - q->pose.p.x;
+    double y = xf.p.y + (double)middle.y - q->pose.p.y;
+    double dx = (double)q->translation.x;
+    double dy = (double)q->translation.y;
+    double way = sqrt(dx * dx + dy * dy);
+    double reach = (double)(q->boundRadius + target->radius) + 0.1 +
+                   sqrt((double)half.x * (double)half.x + (double)half.y * (double)half.y);
+    if (x * x + y * y <= reach * reach)
+    {
+        return 0.0;
+    }
+    if (!(way > 0.0))
+    {
+        return 2.0;
+    }
+    double along = (x * dx + y * dy) / way;
+    double beside = (x * dy - y * dx) / way;
+    if (along <= 0.0 || fabs(beside) >= reach)
+    {
+        return 2.0;
+    }
+    double lead = (along - sqrt(reach * reach - beside * beside)) / way;
+    return lead > 0.0 ? lead : 0.0;
+}
+
+m2CastResult m2CastAtShape(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
+                           double most, double* fraction)
+{
+    m2CastResult none = {.hit = false};
+    m2DistanceProxy target;
+    m2DistanceProxy cast;
+    m2Vec2 translationLocal;
+    m2Vec2 startLocal;
+    m2ProxiesInBodyFrame(world, shapeIndex, q, &target, &cast, &translationLocal, &startLocal);
+    if (m2ChainGhostSide(world, shapeIndex, startLocal))
+    {
+        return none;
+    }
+    double lead = 0.0;
+    if (m2AbsF(startLocal.x) > FAR_START || m2AbsF(startLocal.y) > FAR_START)
+    {
+        lead = LeadTo(world, shapeIndex, q, &target);
+        if (lead > most)
+        {
+            return none;
+        }
+        m2ProxyQuery closer = *q;
+        closer.pose.p.x += lead * (double)q->translation.x;
+        closer.pose.p.y += lead * (double)q->translation.y;
+        m2ProxiesInBodyFrame(world, shapeIndex, &closer, &target, &cast, &translationLocal,
+                             &startLocal);
+    }
+    // Rounded up, never down: a shape that ties the best must reach the tie rule.
+    float left = (float)(most - lead);
+    left = (double)left < most - lead ? left * 1.0000002f : left;
+    m2CastResult hit = m2ShapeCastProxy(&target, &cast, translationLocal, left);
+    *fraction = lead + (double)hit.fraction;
+    hit.hit = hit.hit && *fraction <= most;
+    return hit;
+}

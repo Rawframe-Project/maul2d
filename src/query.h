@@ -119,4 +119,11 @@ void m2ProxiesInBodyFrame(const m2World* world, int32_t shapeIndex, const m2Prox
                           m2Vec2* poseOriginLocal);
 M2_NODISCARD bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex, m2Vec2 startLocal);
 
+// Casts a shape at one shape, within the first `most` of its way; the hit's own fraction
+// is not to be read, but the one written. Nothing on the ghost side of a chain. A start
+// far away is first brought near in doubles, since a float there steps further than the
+// gap at which a cast stops.
+m2CastResult m2CastAtShape(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
+                           double most, double* fraction);
+
 #endif // MAUL2D_SRC_QUERY_H

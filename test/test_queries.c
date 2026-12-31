@@ -1765,10 +1765,65 @@ static void TestClosestIsTheFirstOfAll(void)
     }
 }
 
+// A shape cast at another many kilometers away finds it where it stands: it neither
+// takes it for an overlap at the start nor passes it by, and of two behind each other
+// it names the nearer one, whichever has the lower slot.
+static void TestFarShapeCasts(void)
+{
+    static const double places[] = {5.0e3, 3.0e4, 6.0e4, 1.0e5, 1.0e6};
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_kinematicBody;
+    m2BodyId bodies[2] = {NewBody(world, &bd), NewBody(world, &bd)};
+    m2ShapeId shapes[2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        shapes[i] = NewPolygonShape(world, bodies[i], &sd, &box);
+    }
+    int32_t wrong = 0;
+    for (int32_t n = 0; n < 5 * 60; ++n)
+    {
+        // Straight along x, and at an angle.
+        m2Rot way = n % 2 == 0 ? (m2Rot){1.0f, 0.0f} : (m2Rot){0.6f, 0.8f};
+        double distance = places[n / 60] + 0.0137 * (double)(n % 60);
+        int32_t nearer = n % 4 < 2 ? 0 : 1;
+        for (int32_t i = 0; i < 2; ++i)
+        {
+            double d = distance + (i == nearer ? 0.0 : 3.0);
+            m2Pos2 at = {(double)way.c * d, (double)way.s * d};
+            m2Body_SetTransform(world, bodies[i], at, way);
+        }
+        float length = (float)(1.5 * distance);
+        m2Vec2 move = {length * way.c, length * way.s};
+        m2Transform from = {{0.0, 0.0}, way};
+        m2QueryFilter filter = m2DefaultQueryFilter();
+        m2CastHit hit;
+        m2CastHit all[2];
+        bool found = n % 3 == 0 ? m2World_CastCircleClosest(world, &ball, from, move, filter, &hit)
+                                : m2World_CastPolygonClosest(world, &box, from, move, filter, &hit);
+        int32_t count = m2World_CastPolygonAll(world, &box, from, move, filter, all, 2);
+        // The point lies on the nearer box, on the side toward the start.
+        double toX = hit.point.x - (double)way.c * distance;
+        double toY = hit.point.y - (double)way.s * distance;
+        double along = (double)way.c * toX + (double)way.s * toY;
+        bool right = found && hit.shapeId.index1 == shapes[nearer].index1 && hit.fraction > 0.0f &&
+                     fabs(along + 0.5) < 0.01 && count == 2 && all[0].fraction > 0.0f &&
+                     all[1].fraction > 0.0f;
+        wrong += right ? 0 : 1;
+    }
+    CHECK(wrong == 0, "far casts find the nearer box where it stands");
+    m2DestroyWorld(world);
+}
+
 int main(void)
 {
     TestLongFloors();
     TestClosestIsTheFirstOfAll();
+    TestFarShapeCasts();
     TestRayFromTheSurfaceHitsAtZero();
     TestFarAndLongRaysAtRoundShapes();
     TestCastHitOut();
