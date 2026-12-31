@@ -9,6 +9,34 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.16.0](https://github.com/Rawframe-Project/maul2d/compare/v1.15.0...v1.16.0) (2026-12-31)
+
+
+### Added
+
+* **collision:** shapes that hold from one side only ([#524](https://github.com/Rawframe-Project/maul2d/issues/524)) ([11b8f8f](https://github.com/Rawframe-Project/maul2d/commit/11b8f8f6950ac22546ce0beb2c0ed8e249b40d7c))
+
+
+### Fixed
+
+* **collision:** stop bullets at the bodies that cross their way ([#495](https://github.com/Rawframe-Project/maul2d/issues/495)) ([797524d](https://github.com/Rawframe-Project/maul2d/commit/797524d077c619f5bbccdd5af305c0cca0ea8f45))
+* **joints:** let a joint with a disabled body rest without a load ([#507](https://github.com/Rawframe-Project/maul2d/issues/507)) ([b3c5918](https://github.com/Rawframe-Project/maul2d/commit/b3c591817c0cf1660d534e3125d32b285aed270a))
+* **joints:** let a joint without a dynamic body rest without a load ([#509](https://github.com/Rawframe-Project/maul2d/issues/509)) ([82bfc72](https://github.com/Rawframe-Project/maul2d/commit/82bfc7282525c8a6e729aeb8b7403d31c78a049e))
+* **query:** ask a chain where the cast shape is, not its origin ([#533](https://github.com/Rawframe-Project/maul2d/issues/533)) ([24c264d](https://github.com/Rawframe-Project/maul2d/commit/24c264db23ec584aee871df878e0be6f3ccbf82d))
+* **query:** cast shapes right far away and at floors of kilometers ([#522](https://github.com/Rawframe-Project/maul2d/issues/522)) ([6505fcc](https://github.com/Rawframe-Project/maul2d/commit/6505fcc82749e276677bb1d196e22de4a058e46f))
+* **query:** find the distance to a shape of 40 m and more ([#517](https://github.com/Rawframe-Project/maul2d/issues/517)) ([8bb9b36](https://github.com/Rawframe-Project/maul2d/commit/8bb9b366fc3abc4c8c45013cc99716b26d67ee46))
+* **solver:** soften contacts and joints when the substeps are long ([#530](https://github.com/Rawframe-Project/maul2d/issues/530)) ([09df1d0](https://github.com/Rawframe-Project/maul2d/commit/09df1d0c50ca0318be0380691874210fbcefe2d0))
+* **solver:** stop fast bodies that come at a wall at a flat angle ([#518](https://github.com/Rawframe-Project/maul2d/issues/518)) ([a94aa2b](https://github.com/Rawframe-Project/maul2d/commit/a94aa2bc50b9b9ff604149904c678419d9a73786))
+
+
+### Changed
+
+* **fluid:** share the particles' queries and pass by settled contacts ([#519](https://github.com/Rawframe-Project/maul2d/issues/519)) ([201e5b8](https://github.com/Rawframe-Project/maul2d/commit/201e5b85a7a11f192010305f14337617cc1492ab))
+* **joints:** solve revolute and distance joints in lanes ([#525](https://github.com/Rawframe-Project/maul2d/issues/525)) ([da08365](https://github.com/Rawframe-Project/maul2d/commit/da08365cecc4d0547ace2bb9ff87fad9ceaec87c))
+* **query:** follow a cast's way through the trees and stop at the hit ([#520](https://github.com/Rawframe-Project/maul2d/issues/520)) ([556facc](https://github.com/Rawframe-Project/maul2d/commit/556facc0eda24a0bb88b8d5e8a0a4f478eb04177))
+* **solver:** read and write less memory in a step ([#526](https://github.com/Rawframe-Project/maul2d/issues/526)) ([54fb069](https://github.com/Rawframe-Project/maul2d/commit/54fb0690742418b074c1f2cb2f5c757675c6d46c))
+* **world:** pass by the sleepers in a step ([#512](https://github.com/Rawframe-Project/maul2d/issues/512)) ([f1fd553](https://github.com/Rawframe-Project/maul2d/commit/f1fd553bf657e9e096e74c93eae59fb748b2db72))
+
 ## [1.15.0](https://github.com/Rawframe-Project/maul2d/compare/v1.14.0...v1.15.0) (2026-12-28)
 
 This release mends balls that roll fast: they could sink into the ground, or stand still for good. A step also no longer takes memory from the C library in large worlds. Results change wherever a circle, a capsule or a rounded polygon turns while it touches something; worlds without such shapes go on as before, with the same hashes. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.14 are refused by their version.
