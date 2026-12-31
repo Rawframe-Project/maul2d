@@ -1182,6 +1182,8 @@ static void TestShotsStopAtAnyAngle(void)
         {false, false, 0.05f, 200.0f, 0.01f, 0.0f, 0.0f},
         {false, true, 0.05f, 100.0f, 0.02f, 0.0f, 0.0f},
         {false, true, 0.05f, 400.0f, 0.02f, 0.0f, 0.0f},
+        // A blow turns it half around in a step, through a wall much thinner than it is.
+        {false, true, 0.05f, 400.0f, 0.005f, 0.0f, 0.0f},
     };
     static const float angles[] = {1.0f, 2.0f, 4.0f, 6.0f, 8.0f, 12.0f, 20.0f, 45.0f, 90.0f};
     for (int32_t i = 0; i < (int32_t)(sizeof(shots) / sizeof(shots[0])); ++i)

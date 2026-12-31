@@ -694,6 +694,36 @@ M2_NODISCARD static bool FastContactInto(const m2World* world, const FastSweep* 
     return true;
 }
 
+// Whether the step carries the middle of proxy b through a static proxy. A box that a
+// blow turns half around can stand behind a wall thinner than itself as it stood before
+// it: its contact points have hardly moved, and no point ends deeper.
+M2_NODISCARD static bool PassesThrough(const FastSweep* s, const m2DistanceProxy* a,
+                                       m2Transform xfA, const m2DistanceProxy* b)
+{
+    m2Vec2 middle = {0.0f, 0.0f};
+    for (int32_t i = 0; i < b->count; ++i)
+    {
+        middle.x += b->points[i].x / (float)b->count;
+        middle.y += b->points[i].y / (float)b->count;
+    }
+    m2Transform from = m2SweepPose(&s->way, 0.0f);
+    m2Transform to = m2SweepPose(&s->way, 1.0f);
+    m2Vec2 r0 = m2RotateVec2(from.q, middle);
+    m2Vec2 r1 = m2RotateVec2(to.q, middle);
+    m2Transform start = {{from.p.x + (double)r0.x, from.p.y + (double)r0.y}, {1.0f, 0.0f}};
+    m2DistanceProxy path = {.count = 1};
+    m2Apart before = m2ApartAtPoses(a, xfA, &path, start);
+    if (!IsOutside(before) || before.gap <= 0.0f)
+    {
+        return false; // it began in it, and may come out
+    }
+    path.count = 2;
+    path.points[1] = (m2Vec2){(float)(to.p.x + (double)r1.x - start.p.x),
+                              (float)(to.p.y + (double)r1.y - start.p.y)};
+    m2Apart along = m2ApartAtPoses(a, xfA, &path, start);
+    return !IsOutside(along) || along.gap <= 0.0f;
+}
+
 // The fraction at which one of the body's shapes meets a static shape.
 static float FastImpact(const m2World* world, const FastSweep* s, int32_t shape, int32_t target,
                         float minT)
@@ -703,7 +733,8 @@ static float FastImpact(const m2World* world, const FastSweep* s, int32_t shape,
     m2DistanceProxy b = m2GeometryProxy(&world->shapes.shapeGeometry[shape]);
     float t = Advance(s, &a, xfA, &b, minT);
     float into = 0.0f;
-    if (t <= 0.0f && FastContactInto(world, s, shape, target, &into) && into <= M2_TOI_TARGET)
+    if (t <= 0.0f && FastContactInto(world, s, shape, target, &into) && into <= M2_TOI_TARGET &&
+        !PassesThrough(s, &a, xfA, &b))
     {
         return minT; // touched from the start, it slides along
     }
