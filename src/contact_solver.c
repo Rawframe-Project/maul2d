@@ -159,8 +159,11 @@ static int32_t AddBlocks(m2World* world, int32_t first, int32_t count, int32_t p
 
 void m2PlanContacts(m2World* world, m2ContactPlan* plan, float h)
 {
-    plan->soft[0] = m2MakeSoft(M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
-    plan->soft[1] = m2MakeSoft(2.0f * M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h);
+    // Against what stands a contact is twice as stiff.
+    plan->soft[0] =
+        m2MakeStiff(M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h, M2_CONTACT_RATE_SHARE);
+    plan->soft[1] = m2MakeStiff(2.0f * M2_CONTACT_HERTZ, M2_CONTACT_DAMPING_RATIO, h,
+                                2.0f * M2_CONTACT_RATE_SHARE);
     int32_t twoCount[M2_GRAPH_COLORS + 1];
     plan->count = m2ColorContacts(world, plan->colorStart, twoCount);
     int32_t blockCount = 0;
