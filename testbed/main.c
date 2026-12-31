@@ -683,7 +683,8 @@ static void CharacterReset(double x, double y)
 
 // How far of a way down the character falls before something stops it: the planes reach
 // only 2 cm above a shelf and its margin into it, less than one step of a fall. The cast's
-// capsule is thinner, so that a wall beside the character does not stop it.
+// capsule is thinner, so that a wall beside the character does not stop it. What it already
+// overlaps gives no normal and is left to the planes, which hold a shelf or let it go.
 static float FallUntilHit(const m2World* world, m2Pos2 from, float down)
 {
     const float thinner = 0.05f;
@@ -693,7 +694,8 @@ static float FallUntilHit(const m2World* world, m2Pos2 from, float down)
     m2CastHit hit;
     float reach = down + thinner;
     if (!m2World_CastCapsuleClosest(world, &core, pose, (m2Vec2){0.0f, -reach},
-                                    m2DefaultQueryFilter(), &hit))
+                                    m2DefaultQueryFilter(), &hit) ||
+        (hit.normal.x == 0.0f && hit.normal.y == 0.0f))
     {
         return down;
     }
