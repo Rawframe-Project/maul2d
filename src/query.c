@@ -425,7 +425,7 @@ static int32_t OverlapProxy(const m2World* world, const m2DistanceProxy* castLoc
             m2Vec2 startLocal;
             m2ProxiesInBodyFrame(world, shapeIndex, &q, &target, &cast, &translationLocal,
                                  &startLocal);
-            if (m2ChainGhostSide(world, shapeIndex, startLocal))
+            if (m2ChainGhostSide(world, shapeIndex, &cast))
             {
                 continue;
             }

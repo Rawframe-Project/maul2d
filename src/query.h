@@ -117,7 +117,8 @@ m2ProxyQuery m2MakeProxyQuery(const m2DistanceProxy* castLocal, m2Transform pose
 void m2ProxiesInBodyFrame(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
                           m2DistanceProxy* target, m2DistanceProxy* cast, m2Vec2* translationLocal,
                           m2Vec2* poseOriginLocal);
-M2_NODISCARD bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex, m2Vec2 startLocal);
+M2_NODISCARD bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex,
+                                   const m2DistanceProxy* cast);
 
 // Where a cast shape meets one shape.
 typedef struct m2ShapeHit

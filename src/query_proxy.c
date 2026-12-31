@@ -134,7 +134,7 @@ m2ProxyQuery m2MakeProxyQuery(const m2DistanceProxy* castLocal, m2Transform pose
 }
 
 // Both proxies in the target's body frame; also reports the pose
-// origin there (the chain one-sided reference point).
+// origin there.
 void m2ProxiesInBodyFrame(const m2World* world, int32_t shapeIndex, const m2ProxyQuery* q,
                           m2DistanceProxy* target, m2DistanceProxy* cast, m2Vec2* translationLocal,
                           m2Vec2* poseOriginLocal)
@@ -163,17 +163,25 @@ void m2ProxiesInBodyFrame(const m2World* world, int32_t shapeIndex, const m2Prox
     translationLocal->y = -xf.q.s * q->translation.x + xf.q.c * q->translation.y;
 }
 
-// Sweeps from the ghost side pass through, same sign law as rays.
-bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex, m2Vec2 startLocal)
+// Whether a shape is behind a chain's segment, which lets it pass: its middle decides, by
+// the same sign law as a ray's start. The pose's origin may lie anywhere, as at the feet
+// of a character that stands on the segment.
+bool m2ChainGhostSide(const m2World* world, int32_t shapeIndex, const m2DistanceProxy* cast)
 {
     const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shapeIndex];
     if (g->type != m2_chainSegmentShape)
     {
         return false;
     }
+    m2Vec2 middle = {0.0f, 0.0f};
+    for (int32_t i = 0; i < cast->count; ++i)
+    {
+        middle.x += cast->points[i].x / (float)cast->count;
+        middle.y += cast->points[i].y / (float)cast->count;
+    }
     const m2Segment* seg = &g->chainSegment.segment;
     m2Vec2 e = {seg->point2.x - seg->point1.x, seg->point2.y - seg->point1.y};
-    float offset = (startLocal.x - seg->point1.x) * e.y - (startLocal.y - seg->point1.y) * e.x;
+    float offset = (middle.x - seg->point1.x) * e.y - (middle.y - seg->point1.y) * e.x;
     return offset < 0.0f;
 }
 
@@ -258,7 +266,7 @@ m2ShapeHit m2CastAtShape(const m2World* world, int32_t shapeIndex, const m2Proxy
     m2Vec2 translationLocal;
     m2Vec2 startLocal;
     m2ProxiesInBodyFrame(world, shapeIndex, q, &target, &cast, &translationLocal, &startLocal);
-    if (m2ChainGhostSide(world, shapeIndex, startLocal))
+    if (m2ChainGhostSide(world, shapeIndex, &cast))
     {
         return out;
     }

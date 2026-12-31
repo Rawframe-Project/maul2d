@@ -212,6 +212,100 @@ static void TestAllHits(void)
 
 // The mover kit: planes in a corner, the solver respecting both,
 // velocity clipped against what was hit, and the chain law held.
+// A shape whose origin lies far from it: the capsule of a character with its origin at the
+// feet or over its head, and a circle and a box likewise. A chain's segment asks where the
+// shape is, not where its origin is.
+static void TestChainAsksWhereTheShapeIs(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    m2World* world = NewWorld(&def);
+    m2QueryFilter all = m2DefaultQueryFilter();
+    m2BodyDef gd = m2DefaultBodyDef();
+    m2Vec2 points[] = {{30.0f, 0.0f}, {10.0f, 0.0f}, {-10.0f, 0.0f}, {-30.0f, 0.0f}};
+    m2ChainDef cd = m2DefaultChainDef();
+    cd.points = points;
+    cd.count = 4;
+    NewChain(world, NewBody(world, &gd), &cd);
+    static const float origins[] = {-3.0f, -0.71f, -0.7f, 0.0f, 0.7f, 0.71f, 3.0f};
+    for (int32_t i = 0; i < 7 * 2; ++i)
+    {
+        float o = origins[i / 2]; // the origin over the shape's middle
+        bool above = i % 2 == 0;
+        double middle = above ? 0.695 : -0.695; // 5 mm in the floor, from above or below
+        m2Transform pose = {{1.0, middle + (double)o}, {1.0f, 0.0f}};
+        m2Capsule tall = {{0.0f, -0.4f - o}, {0.0f, 0.4f - o}, 0.3f};
+        m2Circle ball = {{0.0f, -o}, 0.7f};
+        m2Polygon box = m2MakeBox(0.3f, 0.7f);
+        for (int32_t k = 0; k < box.count; ++k)
+        {
+            box.vertices[k].y -= o;
+        }
+        m2MoverPlane plane = {0};
+        int32_t planes = m2World_CollideMover(world, &tall, pose, all, &plane, 1);
+        CHECK(planes == (above ? 1 : 0), "the floor holds a character from above alone");
+        CHECK(!above || plane.normal.y > 0.99f, "and pushes it up");
+        int32_t want = above ? 1 : 0;
+        CHECK(m2World_OverlapCircle(world, &ball, pose, all, NULL, 0) == want, "the ball");
+        CHECK(m2World_OverlapCapsule(world, &tall, pose, all, NULL, 0) == want, "the capsule");
+        CHECK(m2World_OverlapPolygon(world, &box, pose, all, NULL, 0) == want, "and the box");
+
+        // Cast through the floor from a meter further out.
+        m2Transform from = {{1.0, middle + (double)o + (above ? 1.0 : -1.0)}, {1.0f, 0.0f}};
+        m2Vec2 way = {0.0f, above ? -4.0f : 4.0f};
+        m2CastHit hit;
+        CHECK(m2World_CastCircleClosest(world, &ball, from, way, all, &hit) == above,
+              "a ball stops from above alone");
+        CHECK(m2World_CastCapsuleClosest(world, &tall, from, way, all, &hit) == above,
+              "as does a capsule");
+        CHECK(m2World_CastPolygonClosest(world, &box, from, way, all, &hit) == above, "and a box");
+    }
+    m2DestroyWorld(world);
+}
+
+// Characters with their origin at their feet drop onto a chain floor from many heights and
+// walk on it for two seconds. Rounding leaves the feet now over the line, now under it.
+static void TestFeetStayOnAChain(void)
+{
+    int32_t fell = 0;
+    for (int32_t i = 0; i < 40; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2BodyDef gd = m2DefaultBodyDef();
+        float slope = i % 2 == 0 ? 0.0f : 0.3f;
+        m2Vec2 points[] = {{30.0f, 30.0f * slope},
+                           {10.0f, 10.0f * slope},
+                           {-10.0f, -10.0f * slope},
+                           {-30.0f, -30.0f * slope}};
+        m2ChainDef cd = m2DefaultChainDef();
+        cd.points = points;
+        cd.count = 4;
+        NewChain(world, NewBody(world, &gd), &cd);
+        m2Capsule body = {{0.0f, 0.3f}, {0.0f, 1.1f}, 0.3f};
+        m2Transform at = {{0.3, 0.2 + 0.05 * i}, {1.0f, 0.0f}};
+        m2Vec2 v = {1.0f, 0.0f};
+        for (int32_t step = 0; step < 120; ++step)
+        {
+            v = (m2Vec2){1.0f, v.y - 9.81f / 60.0f};
+            for (int32_t round = 0; round < 4; ++round)
+            {
+                m2Vec2 wish = {round == 0 ? v.x / 60.0f : 0.0f, round == 0 ? v.y / 60.0f : 0.0f};
+                m2MoverPlane planes[8];
+                int32_t n =
+                    m2World_CollideMover(world, &body, at, m2DefaultQueryFilter(), planes, 8);
+                m2MoverMove move = m2SolveMover(wish, planes, n);
+                at.p.x += (double)move.translation.x;
+                at.p.y += (double)move.translation.y;
+                v = m2ClipMoverVelocity(v, planes, n, move.pressed);
+            }
+        }
+        fell += at.p.y < (double)slope * at.p.x - 0.1 ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    printf("characters that fell through the chain: %d of 40\n", fell);
+    CHECK(fell == 0, "the feet stay on the floor");
+}
+
 static void TestMoverKit(void)
 {
     m2WorldDef def = m2DefaultWorldDef();
@@ -1918,6 +2012,8 @@ int main(void)
     TestRayClosest();
     TestShapeCastsAndOverlaps();
     TestAllHits();
+    TestChainAsksWhereTheShapeIs();
+    TestFeetStayOnAChain();
     TestMoverKit();
     TestMoverEdges();
     TestMoverKeepsTheLowestPlanes();
