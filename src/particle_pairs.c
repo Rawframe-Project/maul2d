@@ -131,7 +131,37 @@ static int32_t FindRun(const Entry* runs, int32_t lo, int32_t runCount, uint64_t
     return lo;
 }
 
-static void AddPair(m2World* world, int32_t a, int32_t b, float diameter)
+// The way gravity pulls, of length one, or nothing without gravity. Scaled first, so
+// that no gravity a world may have overflows.
+static m2Vec2 Down(m2Vec2 gravity)
+{
+    float most = m2MaxF(m2AbsF(gravity.x), m2AbsF(gravity.y));
+    if (most <= 0.0f)
+    {
+        return (m2Vec2){0.0f, 0.0f};
+    }
+    m2Vec2 g = {gravity.x / most, gravity.y / most};
+    float length = sqrtf(g.x * g.x + g.y * g.y);
+    return (m2Vec2){g.x / length, g.y / length};
+}
+
+// Two particles exactly above each other, as gravity pulls, lean by a hair to one
+// side or the other, which an index chooses. Water let go in exact columns would
+// otherwise stand on itself in balance and bounce. What one gets the other gives, and
+// once out of line a pair does not lean.
+static m2Vec2 Lean(m2Vec2 n, m2Vec2 down, int32_t a)
+{
+    float aside = n.x * down.y - n.y * down.x;
+    float along = n.x * down.x + n.y * down.y;
+    if (m2AbsF(aside) > 1.0e-6f || along == 0.0f)
+    {
+        return n;
+    }
+    float hair = ((uint32_t)a * 2654435761u) >> 31 != 0 ? 1.0f / 4096.0f : -1.0f / 4096.0f;
+    return (m2Vec2){n.x - hair * n.y, n.y + hair * n.x};
+}
+
+static void AddPair(m2World* world, int32_t a, int32_t b, float diameter, m2Vec2 down)
 {
     m2Particles* p = &world->particles;
     float dx = (float)(p->particlePositions[b].x - p->particlePositions[a].x);
@@ -156,7 +186,7 @@ static void AddPair(m2World* world, int32_t a, int32_t b, float diameter)
     {
         float d = sqrtf(d2);
         p->particlePairWeight[n] = 1.0f - d / diameter;
-        p->particlePairNormal[n] = (m2Vec2){dx / d, dy / d};
+        p->particlePairNormal[n] = Lean((m2Vec2){dx / d, dy / d}, down, a);
     }
     else
     {
@@ -167,25 +197,26 @@ static void AddPair(m2World* world, int32_t a, int32_t b, float diameter)
 
 // Every particle of one run against every particle of another.
 static void PairRuns(m2World* world, const Entry* sorted, const Entry* a, const Entry* b,
-                     float diameter)
+                     float diameter, m2Vec2 down)
 {
     for (int32_t i = a->first; i < a->first + a->count; ++i)
     {
         for (int32_t j = b->first; j < b->first + b->count; ++j)
         {
-            AddPair(world, sorted[i].first, sorted[j].first, diameter);
+            AddPair(world, sorted[i].first, sorted[j].first, diameter, down);
         }
     }
 }
 
 // A run's own pairs, each once.
-static void PairWithin(m2World* world, const Entry* sorted, const Entry* run, float diameter)
+static void PairWithin(m2World* world, const Entry* sorted, const Entry* run, float diameter,
+                       m2Vec2 down)
 {
     for (int32_t i = run->first; i < run->first + run->count; ++i)
     {
         for (int32_t j = i + 1; j < run->first + run->count; ++j)
         {
-            AddPair(world, sorted[i].first, sorted[j].first, diameter);
+            AddPair(world, sorted[i].first, sorted[j].first, diameter, down);
         }
     }
 }
@@ -201,6 +232,7 @@ void m2UpdateParticlePairs(m2World* world)
         return;
     }
     float diameter = 2.0f * p->particleRadius;
+    m2Vec2 down = Down(world->gravity);
     double inverseCell = 1.0 / (2.0 * (double)p->particleRadius);
     Entry* sorted = (Entry*)p->particleProxies;
     Entry* runs = (Entry*)p->particleProxiesTmp;
@@ -218,16 +250,16 @@ void m2UpdateParticlePairs(m2World* world)
     for (int32_t r = 0; r < runCount; ++r)
     {
         const Entry* run = &runs[r];
-        PairWithin(world, sorted, run, diameter);
+        PairWithin(world, sorted, run, diameter, down);
         if (r + 1 < runCount && runs[r + 1].key == Neighbor(run->key, 1, 0))
         {
-            PairRuns(world, sorted, run, &runs[r + 1], diameter);
+            PairRuns(world, sorted, run, &runs[r + 1], diameter, down);
         }
         uint64_t last = Neighbor(run->key, 1, 1);
         for (int32_t s = FindRun(runs, r + 1, runCount, Neighbor(run->key, -1, 1));
              s < runCount && runs[s].key <= last; ++s)
         {
-            PairRuns(world, sorted, run, &runs[s], diameter);
+            PairRuns(world, sorted, run, &runs[s], diameter, down);
         }
     }
 }
