@@ -243,7 +243,7 @@ typedef struct m2Particles
     float* particleBodyWeight;
     m2Vec2* particleBodyNormal;      // outward, shape toward particle, world frame
     float* particleBodyMass;         // the mass particle and body show each other
-    int32_t* particleBodyStageBody;  // 4 * capacity, -1 = empty
+    int32_t* particleBodyStageBody;  // 4 * capacity, -1 ends a list
     float* particleBodyStageWeight;  // 4 * capacity
     m2Vec2* particleBodyStageNormal; // 4 * capacity
     float* particleBodyStageMass;    // 4 * capacity
@@ -320,6 +320,7 @@ typedef struct m2Contacts
     // Derived, never saved.
     int32_t* busyPairs;
     int32_t busyCount;
+    uint8_t* touchChanges;      // per busy pair: 1 when its touch begins or ends; step-transient
     int32_t firstChanged;       // the first pair the last search put elsewhere; step-transient
     int32_t oldPairCount;       // step-transient
     uint64_t* oldPairScratch;   // step-transient

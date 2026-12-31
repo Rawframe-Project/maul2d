@@ -174,11 +174,26 @@ static m2Vec2 Nearest(const Simplex* s)
     return (m2Vec2){(float)(scale * ey), (float)(-scale * ex)};
 }
 
-M2_NODISCARD static bool Repeats(const Simplex* s, int32_t ia, int32_t ib)
+// The pairs of points that a simplex holds, by their places in the two shapes.
+typedef struct Held
 {
-    for (int32_t i = 0; i < s->count; ++i)
+    int32_t count;
+    int32_t ia[3];
+    int32_t ib[3];
+} Held;
+
+static Held HeldBy(const Simplex* s)
+{
+    return (Held){
+        s->count, {s->v[0].ia, s->v[1].ia, s->v[2].ia}, {s->v[0].ib, s->v[1].ib, s->v[2].ib}};
+}
+
+// Whether a pair of points was in the simplex.
+M2_NODISCARD static bool Repeats(const Held* held, int32_t ia, int32_t ib)
+{
+    for (int32_t i = 0; i < held->count; ++i)
     {
-        if (s->v[i].ia == ia && s->v[i].ib == ib)
+        if (held->ia[i] == ia && held->ib[i] == ib)
         {
             return true;
         }
@@ -191,7 +206,7 @@ M2_NODISCARD static bool Repeats(const Simplex* s, int32_t ia, int32_t ib)
 // normal is (0,0).
 m2DistanceResult m2ShapeDistance(const m2DistanceProxy* proxyA, const m2DistanceProxy* proxyB)
 {
-    Simplex s;
+    Simplex s = {0};
     s.v[0] = MakeVertex(proxyA, proxyB, 0, 0);
     s.count = 1;
     bool enclosed = false;
@@ -199,7 +214,7 @@ m2DistanceResult m2ShapeDistance(const m2DistanceProxy* proxyA, const m2Distance
     {
         // A support point already in the simplex before this reduction
         // can only cycle.
-        Simplex before = s;
+        Held before = HeldBy(&s);
         if (s.count == 2)
         {
             ReduceSegment(s.v[0], s.v[1], &s);
