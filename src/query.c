@@ -14,6 +14,7 @@
 
 #include "distance.h"
 #include "fpenv.h"
+#include "tree_sweep.h"
 #include "world_internal.h"
 
 #include "maul2d/base.h"
@@ -63,59 +64,16 @@ typedef struct m2RayState
     bool initialOverlap;
 } m2RayState;
 
-// A tree node is skipped when the remaining ray segment misses its box:
-// either box axis or the segment's normal separates them (the separating
-// axis test for a segment and a box). Everything runs in f64, so worlds
-// far from the origin cull exactly.
-M2_NODISCARD static bool RayMissesNode(const m2RayState* ray, m2Aabb box)
-{
-    double ax = ray->origin.x;
-    double ay = ray->origin.y;
-    double dx = (double)ray->fraction * (double)ray->translation.x;
-    double dy = (double)ray->fraction * (double)ray->translation.y;
-    double cx = 0.5 * (box.lowerBound.x + box.upperBound.x);
-    double cy = 0.5 * (box.lowerBound.y + box.upperBound.y);
-    double hx = 0.5 * (box.upperBound.x - box.lowerBound.x);
-    double hy = 0.5 * (box.upperBound.y - box.lowerBound.y);
-    // The segment's midpoint relative to the box center, and its half
-    // extent.
-    double mx = ax + 0.5 * dx - cx;
-    double my = ay + 0.5 * dy - cy;
-    double ex = 0.5 * fabs(dx);
-    double ey = 0.5 * fabs(dy);
-    if (fabs(mx) > hx + ex || fabs(my) > hy + ey)
-    {
-        return true;
-    }
-    return fabs(mx * dy - my * dx) > hx * fabs(dy) + hy * fabs(dx);
-}
-
 static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray)
 {
-    const m2DynamicTree* tree = &world->broadphase.trees[treeIndex];
-    const m2TreeNode* nodes = world->broadphase.treeNodes[treeIndex];
-    int32_t stack[256];
-    int32_t top = 0;
-    if (tree->root != M2_NULL_NODE)
+    m2TreeSweep sweep;
+    m2TreeBeginSweep(&sweep, &world->broadphase.trees[treeIndex],
+                     world->broadphase.treeNodes[treeIndex], ray->origin, ray->translation, 0.0,
+                     ray->fraction);
+    int32_t leaf;
+    while (m2TreeNextSweep(&sweep, &leaf))
     {
-        stack[top++] = tree->root;
-    }
-    while (top > 0)
-    {
-        int32_t index = stack[--top];
-        if (RayMissesNode(ray, nodes[index].aabb))
-        {
-            continue;
-        }
-        if (nodes[index].height > 0)
-        {
-            M2_ASSERT(top + 2 <= 256);
-            // Push child2 first so child1 is visited first: canonical.
-            stack[top++] = nodes[index].child2;
-            stack[top++] = nodes[index].child1;
-            continue;
-        }
-        int32_t shapeIndex = nodes[index].userData;
+        int32_t shapeIndex = sweep.nodes[leaf].userData;
         if (world->shapes.shapeAlive[shapeIndex] == 0 ||
             !m2QueryBlocks(world, shapeIndex, ray->filter))
         {
@@ -134,6 +92,7 @@ static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray
         {
             ray->hit = true;
             ray->fraction = hit.fraction;
+            m2TreeShortenSweep(&sweep, hit.fraction);
             ray->shapeIndex = shapeIndex;
             ray->normal = hit.normal;
             ray->initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
@@ -338,6 +297,29 @@ int32_t m2World_OverlapAabb(const m2World* world, m2WorldAabb box, m2QueryFilter
 // both proxies meet in the TARGET's body-local frame (the same single
 // f64 crossing as rays).
 
+// The box that a cast shape's bounding circle sweeps, in f64: exact culling far from
+// the origin.
+static m2Aabb SweptBox(const m2ProxyQuery* q)
+{
+    double r = (double)q->boundRadius;
+    double tx = (double)q->translation.x;
+    double ty = (double)q->translation.y;
+    m2Aabb box = {{q->pose.p.x - r, q->pose.p.y - r}, {q->pose.p.x + r, q->pose.p.y + r}};
+    box.lowerBound.x += tx < 0.0 ? tx : 0.0;
+    box.lowerBound.y += ty < 0.0 ? ty : 0.0;
+    box.upperBound.x += tx > 0.0 ? tx : 0.0;
+    box.upperBound.y += ty > 0.0 ? ty : 0.0;
+    return box;
+}
+
+// How far beside its way a cast shape can hit something: its bounding circle, the
+// distance at which a cast says that it touches, and the rounding of a long way.
+static double SweepRoom(const m2ProxyQuery* q)
+{
+    double way = fabs((double)q->translation.x) + fabs((double)q->translation.y);
+    return (double)q->boundRadius + 0.005 + 1.0e-6 * ((double)q->boundRadius + way);
+}
+
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one tree walk keeping the closest
 static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* castLocal,
                                    m2Transform pose, m2Vec2 translation, m2QueryFilter filter)
@@ -356,18 +338,8 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
     }
     m2ProxyQuery q = m2MakeProxyQuery(castLocal, pose, translation);
 
-    // Swept bounding circle in f64: exact culling far from the origin.
-    double lox = q.pose.p.x - (double)q.boundRadius;
-    double loy = q.pose.p.y - (double)q.boundRadius;
-    double hix = q.pose.p.x + (double)q.boundRadius;
-    double hiy = q.pose.p.y + (double)q.boundRadius;
-    double tx = (double)translation.x;
-    double ty = (double)translation.y;
-    m2Aabb aabb;
-    aabb.lowerBound.x = tx < 0.0 ? lox + tx : lox;
-    aabb.lowerBound.y = ty < 0.0 ? loy + ty : loy;
-    aabb.upperBound.x = tx > 0.0 ? hix + tx : hix;
-    aabb.upperBound.y = ty > 0.0 ? hiy + ty : hiy;
+    m2Aabb swept = SweptBox(&q);
+    double room = SweepRoom(&q);
 
     float bestFraction = 1.0f;
     int32_t bestShape = -1;
@@ -377,12 +349,17 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
 
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
-        m2TreeCursor cursor;
-        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                         aabb);
-        int32_t shapeIndex;
-        while (m2TreeNextQuery(&cursor, &shapeIndex))
+        m2TreeSweep sweep;
+        m2TreeBeginSweep(&sweep, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         q.pose.p, q.translation, room, bestFraction);
+        int32_t leaf;
+        while (m2TreeNextSweep(&sweep, &leaf))
         {
+            if (!m2Aabb_Overlaps(sweep.nodes[leaf].aabb, swept))
+            {
+                continue;
+            }
+            int32_t shapeIndex = sweep.nodes[leaf].userData;
             if (world->shapes.shapeAlive[shapeIndex] == 0 ||
                 !m2QueryBlocks(world, shapeIndex, filter))
             {
@@ -408,6 +385,7 @@ static m2QueryHit CastProxyClosest(const m2World* world, const m2DistanceProxy* 
             {
                 bestShape = shapeIndex;
                 bestFraction = hit.fraction;
+                m2TreeShortenSweep(&sweep, hit.fraction);
                 bestNormalLocal = hit.normal;
                 bestPointLocal = hit.pointA;
                 bestOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
@@ -762,42 +740,17 @@ static M2_NOINLINE int32_t WorldCastRayAllWorker(const m2World* world, m2Pos2 or
     int32_t kept = 0;
     int32_t total = 0;
 
-    m2RayState ray;
-    ray.origin = origin;
-    ray.translation = translation;
-    ray.filter = filter;
-    ray.fraction = 1.0f; // no pruning: every hit counts
-    ray.shapeIndex = -1;
-    ray.normal = (m2Vec2){0.0f, 0.0f};
-    ray.hit = false;
-    ray.initialOverlap = false;
-
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
-        const m2DynamicTree* tree = &world->broadphase.trees[t];
-        const m2TreeNode* nodes = world->broadphase.treeNodes[t];
-        int32_t stack[256];
-        int32_t top = 0;
-        if (tree->root != M2_NULL_NODE)
+        m2TreeSweep sweep;
+        m2TreeBeginSweep(&sweep, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         origin, translation, 0.0, 1.0f);
+        int32_t leaf;
+        while (m2TreeNextSweep(&sweep, &leaf)) // the whole way: every hit counts
         {
-            stack[top++] = tree->root;
-        }
-        while (top > 0)
-        {
-            int32_t index = stack[--top];
-            if (RayMissesNode(&ray, nodes[index].aabb))
-            {
-                continue;
-            }
-            if (nodes[index].height > 0)
-            {
-                M2_ASSERT(top + 2 <= 256);
-                stack[top++] = nodes[index].child2;
-                stack[top++] = nodes[index].child1;
-                continue;
-            }
             m2CastHit out;
-            if (!RayHitOnShape(world, nodes[index].userData, origin, translation, filter, &out))
+            if (!RayHitOnShape(world, sweep.nodes[leaf].userData, origin, translation, filter,
+                               &out))
             {
                 continue;
             }
@@ -878,17 +831,8 @@ static int32_t CastProxyAll(const m2World* world, const m2DistanceProxy* castLoc
     }
     m2ProxyQuery q = m2MakeProxyQuery(castLocal, pose, translation);
 
-    double lox = q.pose.p.x - (double)q.boundRadius;
-    double loy = q.pose.p.y - (double)q.boundRadius;
-    double hix = q.pose.p.x + (double)q.boundRadius;
-    double hiy = q.pose.p.y + (double)q.boundRadius;
-    double tx = (double)translation.x;
-    double ty = (double)translation.y;
-    m2Aabb aabb;
-    aabb.lowerBound.x = tx < 0.0 ? lox + tx : lox;
-    aabb.lowerBound.y = ty < 0.0 ? loy + ty : loy;
-    aabb.upperBound.x = tx > 0.0 ? hix + tx : hix;
-    aabb.upperBound.y = ty > 0.0 ? hiy + ty : hiy;
+    m2Aabb swept = SweptBox(&q);
+    double room = SweepRoom(&q);
 
     int32_t cap = hits != NULL && capacity > 0 ? capacity : 0;
     int32_t kept = 0;
@@ -896,12 +840,17 @@ static int32_t CastProxyAll(const m2World* world, const m2DistanceProxy* castLoc
 
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
-        m2TreeCursor cursor;
-        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                         aabb);
-        int32_t shapeIndex;
-        while (m2TreeNextQuery(&cursor, &shapeIndex))
+        m2TreeSweep sweep;
+        m2TreeBeginSweep(&sweep, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         q.pose.p, q.translation, room, 1.0f);
+        int32_t leaf;
+        while (m2TreeNextSweep(&sweep, &leaf))
         {
+            if (!m2Aabb_Overlaps(sweep.nodes[leaf].aabb, swept))
+            {
+                continue;
+            }
+            int32_t shapeIndex = sweep.nodes[leaf].userData;
             m2CastHit out;
             if (!ProxyHitOnShape(world, shapeIndex, &q, pose, filter, &out))
             {
