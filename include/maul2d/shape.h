@@ -1181,9 +1181,10 @@ extern "C"
     /// in ascending shape order; an array too short for them all holds the
     /// planes of the lowest shape slots. A collar of four linear slops lets a
     /// controller see a wall before it reaches it. A chain link counts only
-    /// from its solid side, and a sensor gives no plane unless the
-    /// filter's sensorsBlock is set, so a character walks into a trigger
-    /// zone instead of stopping at it. Use m2World_CastCapsuleClosest for
+    /// when the capsule's middle is on its solid side, wherever the pose's
+    /// origin lies, and a sensor gives no plane unless the filter's
+    /// sensorsBlock is set, so a character walks into a trigger zone
+    /// instead of stopping at it. Use m2World_CastCapsuleClosest for
     /// the sweep.
     ///
     /// @param world      The world.
@@ -1229,8 +1230,8 @@ extern "C"
                                       uint32_t pressed);
 
     /// Sweeps a circle and returns its closest hit, ties to the lower shape
-    /// index. A sweep that starts on a chain link's ghost side passes
-    /// through it, and it passes sensors as a closest ray does. An initial
+    /// index. A shape whose middle starts on a chain link's ghost side
+    /// passes through it, and it passes sensors as a closest ray does. An initial
     /// overlap reports fraction 0 and a zero normal, as rays do.
     ///
     /// @param world        The world.

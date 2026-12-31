@@ -146,7 +146,7 @@ static M2_NOINLINE int32_t WorldCollideMoverWorker(const m2World* world, const m
             m2Vec2 startLocal;
             m2ProxiesInBodyFrame(world, shapeIndex, &q, &target, &cast, &translationLocal,
                                  &startLocal);
-            if (m2ChainGhostSide(world, shapeIndex, startLocal))
+            if (m2ChainGhostSide(world, shapeIndex, &cast))
             {
                 continue;
             }
