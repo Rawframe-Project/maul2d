@@ -13,13 +13,14 @@
 // Clears every body's colors; the step's coloring starts here.
 void m2ClearColors(m2World* world);
 
-// Where a step's colored joints went: color c holds the plain joints in
-// blocks [blockStart[c], blockStart[c + 1]) and the others in slots
-// [slotStart[c], slotStart[c + 1]). The slot range at M2_GRAPH_COLORS is
-// the overflow, plain joints included, in slot order.
+// Where a step's colored joints went: color c holds the joints that lanes take in
+// blocks [blockStart[c], blockStart[c + 1]), each kind of them from kindStart[kind][c] on, and the
+// others in slots [slotStart[c], slotStart[c + 1]). The slot range at M2_GRAPH_COLORS is the
+// overflow, whatever lanes would take included, in slot order.
 typedef struct m2JointColors
 {
     int32_t blockStart[M2_GRAPH_COLORS + 1];
+    int32_t kindStart[m2_jointBlockKinds][M2_GRAPH_COLORS];
     int32_t slotStart[M2_GRAPH_COLORS + 2];
 } m2JointColors;
 

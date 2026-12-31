@@ -8,14 +8,13 @@
 // its rows against that pose, and stores the dynamic bodies back.
 // Joints run by graph color, beside the contacts of their color; a
 // color's joints share no dynamic body, so they run in any order. A
-// color's plain revolute joints run eight at a time in blocks
+// color's revolute and distance joints run eight at a time in blocks
 // (joint_kernel.c), to the bits this path would give them.
 //
 // Follows Box2D v3's joint.c and its joints.
 // Theirs: what is worked out of a joint before the substeps, how a pose is
 // brought up to the substep, and the two limits, one after the other.
-// Ours: joints by kind, the choice of plain ones for the lanes, and soft
-// limits.
+// Ours: joints by kind, the choice of those for the lanes, and soft limits.
 // Their license is in LICENSES/MIT-box2d.txt.
 
 #include "joint_solver.h"
@@ -129,15 +128,23 @@ static void PrepareCommon(const m2World* world, m2JointConstraint* c, int32_t j,
     c->angle = m2UnwindAngleWork(m2RelativeJointAngle(qA, qB) - joints->jointRefAngle[j]);
 }
 
-// A revolute joint with no motor, limit or spring, and no impulse left
-// from one: the point pair alone holds it, so a block can.
-M2_NODISCARD static bool IsPlain(const m2World* world, int32_t joint)
+// The marks of a joint that a block's lane can hold: any revolute or distance joint.
+// Without a spring, a motor, a limit and an impulse left from one, the point pair alone
+// holds a revolute joint.
+static uint32_t LaneMarks(const m2World* world, int32_t joint)
 {
     const m2Joints* joints = &world->joints;
-    return joints->jointType[joint] == (uint8_t)m2_revoluteJoint &&
-           joints->jointFlags[joint] == 0 && joints->jointSpringImpulse[joint] == 0.0f &&
-           joints->jointMotorImpulse[joint] == 0.0f && joints->jointLowerImpulse[joint] == 0.0f &&
-           joints->jointUpperImpulse[joint] == 0.0f;
+    uint8_t type = joints->jointType[joint];
+    if (world->solver.jointsOneByOne ||
+        (type != (uint8_t)m2_revoluteJoint && type != (uint8_t)m2_distanceJoint))
+    {
+        return 0;
+    }
+    bool turns = joints->jointFlags[joint] != 0 || joints->jointSpringImpulse[joint] != 0.0f ||
+                 joints->jointMotorImpulse[joint] != 0.0f ||
+                 joints->jointLowerImpulse[joint] != 0.0f ||
+                 joints->jointUpperImpulse[joint] != 0.0f;
+    return M2_JOINT_LANED | (turns && type == (uint8_t)m2_revoluteJoint ? M2_JOINT_TURNS : 0u);
 }
 
 void m2SelectJoints(m2World* world, int32_t begin, int32_t end)
@@ -147,7 +154,7 @@ void m2SelectJoints(m2World* world, int32_t begin, int32_t end)
         uint32_t marks = 0;
         if (JointSolves(world, j))
         {
-            marks = M2_JOINT_SOLVED | (IsPlain(world, j) ? M2_JOINT_PLAIN : 0u);
+            marks = M2_JOINT_SOLVED | LaneMarks(world, j);
         }
         world->solver.jointColors[j] = (uint8_t)marks;
     }
@@ -167,14 +174,104 @@ void m2PrepareJointSlots(m2World* world, m2JointConstraint* joints, int32_t begi
     }
 }
 
+// Full blocks, plus one partial block per color for each kind of block; and never more
+// than joints, since no block is empty.
+static size_t BlockCapacity(int32_t jointCapacity)
+{
+    size_t most = (size_t)jointCapacity;
+    size_t filled = most / M2_JOINT_LANES + (size_t)(m2_jointBlockKinds * M2_GRAPH_COLORS);
+    return filled < most ? filled : most;
+}
+
+_Static_assert(_Alignof(m2JointBlock) == _Alignof(m2JointBlockRows),
+               "the rows after the blocks must be aligned");
+
+m2JointBlockRows* m2RowsOfBlocks(const m2World* world)
+{
+    m2JointBlock* blocks = (m2JointBlock*)world->solver.jointBlocks;
+    void* rows = blocks + BlockCapacity(world->joints.jointCapacity);
+    return (m2JointBlockRows*)rows;
+}
+
 size_t m2JointBlockScratchBytes(int32_t jointCapacity)
 {
-    // Full blocks, plus one partial block per color. Saturates instead of
-    // wrapping on 32-bit targets, so the world's checked allocation refuses
-    // it.
-    size_t blocks = (size_t)(jointCapacity / M2_JOINT_LANES) + (size_t)M2_GRAPH_COLORS;
+    // Saturates instead of wrapping on 32-bit targets, so the world's
+    // checked allocation refuses it.
     size_t bytes = 0;
-    return ckd_mul(&bytes, blocks, sizeof(m2JointBlock)) ? SIZE_MAX : bytes;
+    size_t each = sizeof(m2JointBlock) + sizeof(m2JointBlockRows);
+    return ckd_mul(&bytes, BlockCapacity(jointCapacity), each) ? SIZE_MAX : bytes;
+}
+
+// The angle rows of a lane, as PrepareCommon fills them.
+static void PrepareTurnLane(const m2World* world, m2JointBlock* block, m2JointTurns* turns,
+                            int32_t lane, float h)
+{
+    const m2Joints* joints = &world->joints;
+    int32_t j = block->jointIndex[lane];
+    bool limited = (joints->jointFlags[j] & M2_JOINT_LIMIT) != 0;
+    bool sprung = (joints->jointFlags[j] & M2_JOINT_SPRING) != 0 && joints->jointHertz2[j] > 0.0f;
+    bool soft = limited && joints->jointLimitHertz[j] > 0.0f;
+    m2Softness none = {0};
+    m2Softness spring =
+        sprung ? m2MakeSoft(joints->jointHertz2[j], joints->jointDamping2[j], h) : none;
+    m2Softness limit =
+        soft ? m2MakeSoft(joints->jointLimitHertz[j], joints->jointLimitDamping[j], h) : none;
+    block->springs = block->springs || sprung;
+    block->limits = block->limits || limited;
+    turns->hasSpring[lane] = sprung ? 1.0f : 0.0f;
+    turns->springPull[lane] = spring.massScale * spring.biasRate;
+    turns->springMassScale[lane] = spring.massScale;
+    turns->springImpulseScale[lane] = spring.impulseScale;
+    turns->limitIsSoft[lane] = soft ? 1.0f : 0.0f;
+    turns->limitPull[lane] = limit.massScale * limit.biasRate;
+    turns->limitMassScale[lane] = limit.massScale;
+    turns->limitImpulseScale[lane] = limit.impulseScale;
+    turns->hasLimit[lane] = limited ? 1.0f : 0.0f;
+    turns->hasMotor[lane] = (joints->jointFlags[j] & M2_JOINT_MOTOR) != 0 ? 1.0f : 0.0f;
+    m2Rot qA = world->bodies.transforms[block->bodyA[lane]].q;
+    m2Rot qB = world->bodies.transforms[block->bodyB[lane]].q;
+    turns->angle[lane] =
+        limited || sprung
+            ? m2UnwindAngleWork(m2RelativeJointAngle(qA, qB) - joints->jointRefAngle[j])
+            : 0.0f;
+    turns->lower[lane] = joints->jointLower[j];
+    turns->upper[lane] = joints->jointUpper[j];
+    turns->motorSpeed[lane] = joints->jointMotorSpeed[j];
+    turns->maxMotorImpulse[lane] = h * joints->jointMaxMotor[j];
+    turns->springImpulse[lane] = joints->jointSpringImpulse[j];
+    turns->motorImpulse[lane] = joints->jointMotorImpulse[j];
+    turns->lowerImpulse[lane] = joints->jointLowerImpulse[j];
+    turns->upperImpulse[lane] = joints->jointUpperImpulse[j];
+}
+
+// The rows of a distance joint, as PrepareDistance fills them. The block's own softness is
+// then the stiff one, of a rod and of a range.
+static void PrepareRopeLane(const m2World* world, m2JointBlock* block, m2JointRopes* ropes,
+                            int32_t lane, float h)
+{
+    const m2Joints* joints = &world->joints;
+    int32_t j = block->jointIndex[lane];
+    bool isSpring = (joints->jointFlags[j] & M2_JOINT_ROPE) != 0;
+    bool rests = !isSpring || joints->jointHertz[j] != 0.0f;
+    bool ranged = joints->jointLower[j] > 0.0f || joints->jointUpper[j] < M2_OPEN_LENGTH;
+    block->limits = block->limits || ranged;
+    ropes->hasRest[lane] = rests ? 1.0f : 0.0f;
+    ropes->isSpring[lane] = isSpring ? 1.0f : 0.0f;
+    ropes->hasRange[lane] = ranged ? 1.0f : 0.0f;
+    ropes->length[lane] = joints->jointLength[j];
+    ropes->lower[lane] = joints->jointLower[j];
+    ropes->upper[lane] = joints->jointUpper[j];
+    ropes->springPull[lane] = block->massScale[lane] * block->biasRate[lane];
+    ropes->springMassScale[lane] = block->massScale[lane];
+    ropes->springImpulseScale[lane] = block->impulseScale[lane];
+    m2Softness stiff = m2StiffJointSoftness(h);
+    block->biasRate[lane] = stiff.biasRate;
+    block->massScale[lane] = stiff.massScale;
+    block->impulseScale[lane] = stiff.impulseScale;
+    ropes->lowerImpulse[lane] = joints->jointLowerImpulse[j];
+    ropes->upperImpulse[lane] = joints->jointUpperImpulse[j];
+    // Only the range acts, and no rest impulse is carried.
+    block->impulseX[lane] = rests ? block->impulseX[lane] : 0.0f;
 }
 
 static void PrepareJointLane(const m2World* world, m2JointBlock* block, int32_t lane, float h)
@@ -210,19 +307,34 @@ static void PrepareJointLane(const m2World* world, m2JointBlock* block, int32_t 
 void m2PrepareJointBlocks(m2World* world, int32_t begin, int32_t end, float h)
 {
     m2JointBlock* blocks = (m2JointBlock*)world->solver.jointBlocks;
+    m2JointBlockRows* rows = m2RowsOfBlocks(world);
     for (int32_t k = begin; k < end; ++k)
     {
         m2JointBlock* block = blocks + k;
         if (block->lanes < M2_JOINT_LANES)
         {
             // The padding lanes: no mass, no impulse, nothing written back.
-            m2JointBlock empty = {.lanes = block->lanes};
+            m2JointBlock empty = {.lanes = block->lanes, .kind = block->kind};
             memcpy(empty.jointIndex, block->jointIndex, (size_t)block->lanes * sizeof(int32_t));
             *block = empty;
         }
         for (int32_t lane = 0; lane < block->lanes; ++lane)
         {
             PrepareJointLane(world, block, lane, h);
+        }
+        block->springs = false;
+        block->limits = false;
+        if (block->kind != m2_pinBlock && block->lanes < M2_JOINT_LANES)
+        {
+            memset(rows + k, 0, sizeof(m2JointBlockRows));
+        }
+        for (int32_t lane = 0; block->kind == m2_turnBlock && lane < block->lanes; ++lane)
+        {
+            PrepareTurnLane(world, block, &rows[k].turns, lane, h);
+        }
+        for (int32_t lane = 0; block->kind == m2_ropeBlock && lane < block->lanes; ++lane)
+        {
+            PrepareRopeLane(world, block, &rows[k].ropes, lane, h);
         }
         for (int32_t lane = block->lanes; lane < M2_JOINT_LANES; ++lane)
         {
@@ -235,24 +347,27 @@ void m2PrepareJointBlocks(m2World* world, int32_t begin, int32_t end, float h)
 void m2WarmStartJointBlocks(m2World* world, int32_t begin, int32_t end)
 {
     const m2JointBlock* blocks = (const m2JointBlock*)world->solver.jointBlocks;
+    const m2JointBlockRows* rows = m2RowsOfBlocks(world);
     for (int32_t k = begin; k < end; ++k)
     {
-        m2WarmStartJointBlock(world, blocks + k);
+        m2WarmStartJointBlock(world, blocks + k, rows + k);
     }
 }
 
-void m2SolveJointBlocks(m2World* world, int32_t begin, int32_t end, bool biased)
+void m2SolveJointBlocks(m2World* world, int32_t begin, int32_t end, bool biased, float invH)
 {
     m2JointBlock* blocks = (m2JointBlock*)world->solver.jointBlocks;
+    m2JointBlockRows* rows = m2RowsOfBlocks(world);
     for (int32_t k = begin; k < end; ++k)
     {
-        m2SolveJointBlock(world, blocks + k, biased);
+        m2SolveJointBlock(world, blocks + k, rows + k, biased, invH);
     }
 }
 
 void m2StoreJointBlocks(m2World* world, int32_t begin, int32_t end)
 {
     const m2JointBlock* blocks = (const m2JointBlock*)world->solver.jointBlocks;
+    const m2JointBlockRows* rows = m2RowsOfBlocks(world);
     for (int32_t k = begin; k < end; ++k)
     {
         const m2JointBlock* block = blocks + k;
@@ -260,6 +375,20 @@ void m2StoreJointBlocks(m2World* world, int32_t begin, int32_t end)
         {
             world->joints.jointImpulse[block->jointIndex[lane]] =
                 (m2Vec2){block->impulseX[lane], block->impulseY[lane]};
+        }
+        for (int32_t lane = 0; block->kind == m2_turnBlock && lane < block->lanes; ++lane)
+        {
+            int32_t j = block->jointIndex[lane];
+            world->joints.jointSpringImpulse[j] = rows[k].turns.springImpulse[lane];
+            world->joints.jointMotorImpulse[j] = rows[k].turns.motorImpulse[lane];
+            world->joints.jointLowerImpulse[j] = rows[k].turns.lowerImpulse[lane];
+            world->joints.jointUpperImpulse[j] = rows[k].turns.upperImpulse[lane];
+        }
+        for (int32_t lane = 0; block->kind == m2_ropeBlock && lane < block->lanes; ++lane)
+        {
+            int32_t j = block->jointIndex[lane];
+            world->joints.jointLowerImpulse[j] = rows[k].ropes.lowerImpulse[lane];
+            world->joints.jointUpperImpulse[j] = rows[k].ropes.upperImpulse[lane];
         }
     }
 }

@@ -273,7 +273,7 @@ static int32_t JointBlocks(const StepWork* w)
     return w->jointColors.blockStart[M2_GRAPH_COLORS];
 }
 
-// The joints that have a slot: all but the plain ones in blocks.
+// The joints that have a slot: all but those in blocks.
 static int32_t JointSlots(const StepWork* w)
 {
     return w->jointColors.slotStart[M2_GRAPH_COLORS + 1];
@@ -352,7 +352,7 @@ static void RunJointBlocks(StepWork* w, int32_t begin, int32_t end)
     }
     else if (w->op == m2_stageSolve || w->op == m2_stageRelax)
     {
-        m2SolveJointBlocks(w->world, begin, end, w->op == m2_stageSolve);
+        m2SolveJointBlocks(w->world, begin, end, w->op == m2_stageSolve, w->invH);
     }
 }
 
