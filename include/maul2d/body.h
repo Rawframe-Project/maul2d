@@ -213,19 +213,23 @@ extern "C"
     /// bullet stops where it is when a substep would take that shape more
     /// than 5 mm into it; its other shapes still stop it at that shape. A
     /// chain, being one-sided, stops a bullet only when a substep carries
-    /// the bullet's center of mass from its solid side to more than 5 mm
-    /// behind it, so a bullet slides over a chain's seams. A dynamic body
-    /// that is not a bullet sweeps too, once a step, against static shapes
-    /// only, when the step moves it more than a quarter of its thinnest
-    /// width, and by the same rules. A static or kinematic body with the flag
+    /// the bullet's center of mass from its solid side to behind it, and
+    /// lets it slide along the chain with what is left of its way. A dynamic
+    /// body that is not a bullet sweeps too, once a step, against static
+    /// shapes only, when the step moves it more than a quarter of its
+    /// thinnest width, and by the same rules. What is pressed into a corner
+    /// of a chain, or between two chains, can still get through. A static or
+    /// kinematic body with the flag
     /// is a wall like any other. A stale id counts one misuse. Journaled.
     ///
     /// Only a shape that the bullet comes to, as that shape moves itself,
     /// stops it. So a shot fired ahead from a fast car flies off, and a ball
-    /// that a thin fast plate struck stays in front of the plate. A bullet
-    /// with corners stays there more often than not: struck at a corner, it
-    /// spins, and the plate can run over it. A plate about as light as the
-    /// bullet can spin round under the blow and leave it on the other side.
+    /// that a thin fast plate struck stays in front of the plate, and so
+    /// does a bullet with corners, though the blow spins it: from where the
+    /// two meet it goes along with the plate for the rest of the substep, no
+    /// farther than something that stands lets it, and not along an axis it
+    /// is locked against. A plate about as light as the bullet can spin
+    /// round under the blow and leave it on the other side.
     ///
     /// A bullet that flies free is also not passed by a body that crosses
     /// its way and is no lighter than it, however fast that body is, however

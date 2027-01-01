@@ -377,11 +377,11 @@ _Static_assert(sizeof(m2BodyKick) == 32, "m2BodyKick must be two rows of four fl
 // to the bodies when it is done.
 typedef struct m2BodyState
 {
-    m2Vec2 v;  // linear velocity
-    float w;   // angular velocity
-    float pad; // unused; keeps the second row on a 16-byte boundary
-    m2Vec2 dp; // f32 translation since the step began
-    m2Rot dq;  // rotation since the step began
+    m2Vec2 v;   // linear velocity
+    float w;    // angular velocity
+    float kept; // how much of its speed the step left the body, along the old one
+    m2Vec2 dp;  // f32 translation since the step began
+    m2Rot dq;   // rotation since the step began
 } m2BodyState;
 
 _Static_assert(sizeof(m2BodyState) == 32, "m2BodyState must be two rows of four floats");

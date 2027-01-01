@@ -18,6 +18,7 @@
 #include "fpenv.h"
 #include "one_way.h"
 #include "query.h"
+#include "sweep.h"
 
 #include "maul2d/base.h"
 
@@ -86,7 +87,8 @@ static void SortPlanes(m2MoverPlane* heap, int32_t size)
 }
 
 // The way a shape pushes the mover, in the shape's frame. Deep overlap loses the
-// normal; it is then a one-way shape's direction, or toward the mover's own origin.
+// normal; it is then a one-way shape's direction, a chain segment's solid side, or toward
+// the mover's own origin.
 // Zero when even that is degenerate (dead-centered).
 static m2Vec2 WayOut(const m2World* world, int32_t shape, m2Vec2 normal, m2Vec2 startLocal)
 {
@@ -97,6 +99,11 @@ static m2Vec2 WayOut(const m2World* world, int32_t shape, m2Vec2 normal, m2Vec2 
     if (m2IsOneWay(world, shape))
     {
         return world->shapes.shapeOneWay[shape].direction;
+    }
+    const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shape];
+    if (g->type == m2_chainSegmentShape)
+    {
+        return m2SolidSide(g);
     }
     float len = sqrtf(startLocal.x * startLocal.x + startLocal.y * startLocal.y);
     return len > 0.0f ? (m2Vec2){startLocal.x / len, startLocal.y / len} : (m2Vec2){0.0f, 0.0f};

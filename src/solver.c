@@ -47,7 +47,7 @@ static m2BodyState StartState(const m2World* world, int32_t i)
     m2BodyState state;
     state.v = world->bodies.linearVelocities[i];
     state.w = world->bodies.angularVelocities[i];
-    state.pad = 0.0f;
+    state.kept = 1.0f;
     state.dp = (m2Vec2){0.0f, 0.0f};
     state.dq = (m2Rot){1.0f, 0.0f};
     return state;
@@ -308,7 +308,12 @@ static void FinishBodies(m2World* world, int32_t begin, int32_t end)
     for (int32_t place = begin; place < end; ++place)
     {
         int32_t i = moving[place];
-        world->bodies.linearVelocities[i] = world->solver.bodyStates[i].v;
+        m2BodyState* state = &world->solver.bodyStates[i];
+        m2Vec2 v = world->bodies.linearVelocities[i];
+        state->kept = v.x * v.x + v.y * v.y > 0.0f
+                          ? (v.x * state->v.x + v.y * state->v.y) / (v.x * v.x + v.y * v.y)
+                          : 1.0f;
+        world->bodies.linearVelocities[i] = state->v;
         world->bodies.angularVelocities[i] = world->solver.bodyStates[i].w;
     }
 }

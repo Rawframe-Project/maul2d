@@ -997,8 +997,8 @@ static void TestHeldBodyGoesItsWay(void)
     }
 }
 
-// What a bullet comes to first decides. A light crate that touches another is
-// not met here, so neither is the heavy plate behind it.
+// What a bullet comes to first stops it: a heavy plate, or the two light balls before it,
+// though it takes two substeps to go farther than half its width.
 static void TestFirstThingDecides(void)
 {
     for (int32_t i = 0; i < 2; ++i)
@@ -1017,7 +1017,7 @@ static void TestFirstThingDecides(void)
         }
         Step(world, s_step, 4);
         double x = m2Body_GetPosition(world, bullet).x;
-        CHECK(i == 0 ? x < 0.31 : x > 0.32, "only a clear way leads to the plate");
+        CHECK(x > 0.1 && x < (i == 0 ? 0.31 : 0.17), "the first thing stops it");
         m2DestroyWorld(world);
     }
 }
@@ -1137,6 +1137,232 @@ static void TestStruckBulletStaysInFront(void)
             CHECK(at.x > half + 0.03f && at.x < half + 0.5f, "the plate pushes it along");
             m2DestroyWorld(world);
         }
+    }
+}
+
+static m2BodyId AddPill(m2World* world, Mover mover, float half, float radius)
+{
+    m2BodyId body = AddMover(world, mover);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Capsule pill = {{-half, 0.0f}, {half, 0.0f}, radius};
+    NewCapsuleShape(world, body, &sd, &pill);
+    return body;
+}
+
+// The same for bullets with corners and long ones, at any angle. A blow off their middle
+// turns them fast and gives them only a part of the plate's speed, so that it comes
+// after them within the step.
+static void TestStruckCornersStayInFront(void)
+{
+    static const float speeds[] = {5.0f, 20.0f, 80.0f};
+    static const float owns[] = {0.0f, 50.0f, 200.0f};
+    int32_t behind = 0;
+    for (int32_t i = 0; i < 18 * SHOTS / 2; ++i)
+    {
+        uint32_t seed = (uint32_t)i + 1u;
+        float speed = speeds[i % 3];
+        float own = owns[(i / 3) % 3];
+        float half = i / 18 % 2 == 0 ? 0.01f : 0.05f;
+        double reach = 0.1 + (double)half + (double)(speed + own) / 60.0 * Next(&seed);
+        m2World* world = Weightless();
+        Mover comes = {m2_kinematicBody, {0.0, 0.0}, {speed, 0.0f}, 0.0f, false};
+        m2BodyId plate = AddBox(world, comes, half, 20.0f);
+        Mover flies = {m2_dynamicBody, {reach, 0.0}, {-own, 0.0f}, 0.0f, true};
+        m2BodyId bullet = i / 9 % 2 == 0 ? AddBox(world, flies, 0.05f, 0.05f)
+                                         : AddPill(world, flies, 0.05f, 0.03f);
+        m2Body_SetTransform(world, bullet, (m2Pos2){reach, 0.0},
+                            m2MakeRot(6.0f * (float)Next(&seed)));
+        for (int32_t k = 0; k < 14; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        m2Vec2 at = m2Body_GetLocalPoint(world, plate, m2Body_GetPosition(world, bullet));
+        behind += at.x < 0.0f ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    printf("struck bullets behind the plate: %d of %d\n", behind, 18 * SHOTS / 2);
+    CHECK(behind == 0, "every struck bullet stays in front");
+}
+
+// A bullet that a plate takes along goes no farther than a wall that stands in its way.
+static void TestPushedBulletStopsAtAWall(void)
+{
+    for (int32_t i = 0; i < 2 * SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover comes = {
+            m2_kinematicBody, {-0.3, 0.0}, {i % 2 == 0 ? 20.0f : 60.0f, 0.0f}, 0.0f, false};
+        AddBox(world, comes, 0.1f, 5.0f);
+        Mover stands = {m2_staticBody, {0.5, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, stands, 0.005f, 5.0f);
+        Mover rests = {m2_dynamicBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBox(world, rests, 0.05f, 0.05f);
+        m2Body_SetTransform(world, bullet, (m2Pos2){0.0, 0.0}, m2MakeRot(0.04f * (float)i));
+        bool before = true;
+        // Until the plate leaves it no room.
+        for (int32_t k = 0; k < (i % 2 == 0 ? 1 : 0) + 1; ++k)
+        {
+            Step(world, s_step, 4);
+            before = before && m2Body_GetPosition(world, bullet).x < 0.5;
+        }
+        CHECK(before, "the wall holds what the plate pushes");
+        m2DestroyWorld(world);
+    }
+}
+
+// A chain of three links, solid on its upper side at y = 0, for a floor.
+static void AddChainFloor(m2World* world, m2BodyId body)
+{
+    static const m2Vec2 points[] = {{30.0f, 0.0f}, {20.0f, 0.0f},  {0.5f, 0.0f},
+                                    {-0.5f, 0.0f}, {-20.0f, 0.0f}, {-30.0f, 0.0f}};
+    m2ChainDef cd = m2DefaultChainDef();
+    cd.points = points;
+    cd.count = 6;
+    m2ChainId chain;
+    CHECK(m2CreateChain(world, body, &cd, &chain) == m2_success, "a floor");
+}
+
+// A press comes down on bullets that lie on a chain floor or fly along it, and halts
+// where they still have room. None is pushed through the floor and out of the level.
+static void TestPressKeepsBulletsOnAChain(void)
+{
+    int32_t under = 0;
+    for (int32_t i = 0; i < 12 * SHOTS / 2; ++i)
+    {
+        uint32_t seed = (uint32_t)i + 1u;
+        float speed = i % 3 == 0 ? 5.0f : (i % 3 == 1 ? 20.0f : 60.0f);
+        m2World* world = Weightless();
+        Mover stands = {m2_staticBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        AddChainFloor(world, AddMover(world, stands));
+        double lower = 0.2 + (double)speed / 60.0 * (1.0 + Next(&seed));
+        Mover falls = {m2_kinematicBody, {0.0, lower + 0.1}, {0.0f, -speed}, 0.0f, false};
+        m2BodyId press = AddBox(world, falls, 15.0f, 0.1f);
+        float own = i / 6 % 2 == 0 ? 0.0f : 60.0f;
+        Mover flies = {m2_dynamicBody, {0.0, 0.06 + 0.1 * Next(&seed)}, {own, 0.0f}, 0.0f, true};
+        m2BodyId bullet =
+            i / 3 % 2 == 0 ? AddBall(world, flies, 0.05f) : AddBox(world, flies, 0.05f, 0.05f);
+        for (int32_t k = 0; k < 12; ++k)
+        {
+            // Its lower edge halts 15 cm over the floor, or up to a step's way less.
+            double edge = m2Body_GetPosition(world, press).y - 0.1;
+            float left = (float)(edge - 0.15);
+            float next = left > speed * s_step ? speed : (left > 0.0f ? left / s_step : 0.0f);
+            m2Body_SetLinearVelocity(world, press, (m2Vec2){0.0f, -next});
+            Step(world, s_step, 4);
+        }
+        under += m2Body_GetPosition(world, bullet).y < 0.0 ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    CHECK(under == 0, "nothing is pressed through the floor");
+}
+
+// A press that comes right down to the floor leaves a ball no room. Its middle stays on
+// its side of the chain, which would let it go from the other.
+static void TestCarryStopsAtAChain(void)
+{
+    int32_t under = 0;
+    for (int32_t i = 0; i < 2 * SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover stands = {m2_staticBody, {0.0, 0.0}, {0.0f, 0.0f}, 0.0f, false};
+        AddChainFloor(world, AddMover(world, stands));
+        // Its lower edge ends the only step this far over the floor.
+        double end = 0.005 + 0.001 * i;
+        Mover falls = {m2_kinematicBody, {0.0, end + 0.1 + 0.16}, {0.0f, -9.6f}, 0.0f, false};
+        AddBox(world, falls, 15.0f, 0.1f);
+        Mover flies = {m2_dynamicBody, {0.0, 0.06}, {90.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet = AddBall(world, flies, 0.05f);
+        Step(world, s_step, 1);
+        under += m2Body_GetPosition(world, bullet).y < 0.0 ? 1 : 0;
+        m2DestroyWorld(world);
+    }
+    CHECK(under == 0, "the floor holds what the press takes along");
+}
+
+// A floor of a chain that rises takes bullets along on its upper side, as a box does.
+static void TestRisingChainKeepsItsBullets(void)
+{
+    static const float speeds[] = {5.0f, 20.0f, 80.0f};
+    int32_t under = 0;
+    for (int32_t i = 0; i < 12 * SHOTS / 2; ++i)
+    {
+        uint32_t seed = (uint32_t)i + 1u;
+        float speed = speeds[i % 3];
+        float own = i / 3 % 2 == 0 ? 0.0f : 50.0f;
+        m2World* world = Weightless();
+        Mover rises = {m2_kinematicBody, {0.0, 0.0}, {0.0f, speed}, 0.0f, false};
+        m2BodyId floor = AddMover(world, rises);
+        AddChainFloor(world, floor);
+        double height = 0.1 + (double)(speed + own) / 60.0 * Next(&seed);
+        Mover flies = {m2_dynamicBody, {0.0, height}, {0.0f, -own}, 0.0f, true};
+        m2BodyId bullet = i / 6 % 2 == 0 ? AddBox(world, flies, 0.05f, 0.05f)
+                                         : AddPill(world, flies, 0.05f, 0.03f);
+        m2Body_SetTransform(world, bullet, (m2Pos2){0.0, height},
+                            m2MakeRot(6.0f * (float)Next(&seed)));
+        for (int32_t k = 0; k < 14; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        under += m2Body_GetLocalPoint(world, floor, m2Body_GetPosition(world, bullet)).y < 0.0f;
+        m2DestroyWorld(world);
+    }
+    printf("bullets under the rising chain: %d of %d\n", under, 12 * SHOTS / 2);
+    CHECK(under == 0, "every bullet stays on the chain");
+}
+
+// A bullet locked against an axis is not taken along it.
+static void TestLockedBulletIsNotTakenAlong(void)
+{
+    for (int32_t i = 0; i < SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover comes = {m2_kinematicBody, {0.0, 0.4 + 0.04 * (i / 4)}, {0.0f, -20.0f}, 0.0f, false};
+        AddBox(world, comes, 20.0f, 0.1f);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.enableBullet = true;
+        bd.linearVelocity = (m2Vec2){i % 2 == 0 ? 0.0f : 60.0f, 0.0f};
+        bd.motionLocks.linearY = true;
+        m2BodyId bullet = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.05f};
+        m2Polygon box = m2MakeBox(0.05f, 0.05f);
+        (void)(i % 4 < 2 ? NewCircleShape(world, bullet, &sd, &ball)
+                         : NewPolygonShape(world, bullet, &sd, &box));
+        for (int32_t k = 0; k < 6; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        CHECK(m2Body_GetPosition(world, bullet).y == 0.0, "the lock holds it");
+        m2DestroyWorld(world);
+    }
+}
+
+// A bullet that passes a moving plate closely goes its own way: the plate neither stops
+// it nor takes it along.
+static void TestPassedPlateTakesNothing(void)
+{
+    static const m2Vec2 ways[] = {{20.0f, 0.0f}, {-20.0f, 0.0f}, {0.0f, -20.0f}, {150.0f, 0.0f}};
+    for (int32_t i = 0; i < 4 * SHOTS; ++i)
+    {
+        m2World* world = Weightless();
+        Mover flies = {m2_dynamicBody, {-1.0, 0.0}, {100.0f, 0.0f}, 0.0f, true};
+        m2BodyId bullet =
+            i % 2 == 0 ? AddBall(world, flies, 0.05f) : AddBox(world, flies, 0.05f, 0.05f);
+        // Its top lies this far under the bullet's way.
+        double gap = 0.0055 + 0.001 * (i / 8); // from just past where a sweep stops
+        m2Vec2 way = ways[i / 2 % 4];
+        Mover passes = {m2_kinematicBody, {0.0, -0.05 - gap - 0.1}, way, 0.0f, false};
+        AddBox(world, passes, 0.8f, 0.1f);
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            Step(world, s_step, 4);
+        }
+        m2Pos2 at = m2Body_GetPosition(world, bullet);
+        m2Vec2 v = m2Body_GetLinearVelocity(world, bullet);
+        CHECK(fabs(at.x - 4.0) < 0.001 && fabs(at.y) < 0.001, "it goes its own way");
+        CHECK(fabsf(v.x - 100.0f) < 0.01f && fabsf(v.y) < 0.01f, "at its own speed");
+        m2DestroyWorld(world);
     }
 }
 
@@ -1641,6 +1867,58 @@ static void TestWorkersMoveThePenTheSame(void)
     CHECK(RunPen(def) == usual, "four workers, the same motion");
 }
 
+// Plates that sweep through boxes with the bullet flag, some between two plates at once
+// and all against each other and a standing wall; the hash after every step.
+static uint64_t RunPlates(m2WorldDef def)
+{
+    enum
+    {
+        ROWS = 12,
+        EACH = 8
+    };
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    m2World* world = NewWorld(&def);
+    uint32_t seed = 11;
+    for (int32_t r = 0; r < ROWS; ++r)
+    {
+        double y = 8.0 * r;
+        float speed = 10.0f + 3.0f * (float)r;
+        Mover left = {m2_kinematicBody, {-3.0, y}, {speed, 0.0f}, 0.0f, false};
+        Mover right = {
+            r % 2 == 0 ? m2_kinematicBody : m2_dynamicBody, {3.0, y}, {-speed, 0.0f}, 0.0f, false};
+        Mover stands = {m2_staticBody, {8.0, y}, {0.0f, 0.0f}, 0.0f, false};
+        AddBox(world, left, 0.02f, 3.0f);
+        AddBox(world, right, 0.02f, 3.0f);
+        AddBox(world, stands, 0.02f, 3.0f);
+        for (int32_t k = 0; k < EACH; ++k)
+        {
+            Mover flies = {m2_dynamicBody,
+                           {4.0 * Next(&seed) - 2.0, y + 4.0 * Next(&seed) - 2.0},
+                           {(float)(200.0 * Next(&seed) - 100.0), 0.0f},
+                           20.0f,
+                           true};
+            AddBox(world, flies, 0.05f, 0.05f);
+        }
+    }
+    uint64_t hash = 0;
+    for (int32_t k = 0; k < 30; ++k)
+    {
+        Step(world, s_step, 4);
+        hash = hash * 31u + m2World_Hash(world);
+    }
+    m2DestroyWorld(world);
+    return hash;
+}
+
+static void TestWorkersPushTheSame(void)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    uint64_t usual = RunPlates(def);
+    int32_t workers = 8;
+    TpUseWorkers(&def, &workers);
+    CHECK(RunPlates(def) == usual, "eight workers, the same motion");
+}
+
 int main(void)
 {
     TestEveryAimedShotHits();
@@ -1672,6 +1950,13 @@ int main(void)
     TestComingPlateStopsTheWay();
     TestFilteredBodyIsNotMet();
     TestStruckBulletStaysInFront();
+    TestStruckCornersStayInFront();
+    TestPushedBulletStopsAtAWall();
+    TestPressKeepsBulletsOnAChain();
+    TestCarryStopsAtAChain();
+    TestRisingChainKeepsItsBullets();
+    TestLockedBulletIsNotTakenAlong();
+    TestPassedPlateTakesNothing();
     TestWallWithTheFlagIsAWall();
     TestShotFromAFastCar();
     TestBlockFromFarStopsTheWay();
@@ -1692,6 +1977,7 @@ int main(void)
     TestBulletBehindAFasterFloor();
     TestSlowBulletsIgnoreAFastNeighbor();
     TestWorkersMoveThePenTheSame();
+    TestWorkersPushTheSame();
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);

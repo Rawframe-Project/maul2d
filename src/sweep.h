@@ -127,9 +127,31 @@ int32_t m2TouchingPair(const m2World* world, int32_t a, int32_t b);
 
 // Whether two bodies have a contact with a point.
 M2_NODISCARD bool m2BodiesTouch(const m2World* world, int32_t bodyA, int32_t bodyB);
+// Whether there is a way out of a shape: not once the cores overlap.
+M2_NODISCARD static inline bool m2IsOutside(m2Apart apart)
+{
+    return apart.normal.x != 0.0f || apart.normal.y != 0.0f;
+}
 // How far a world point lies from the line of a chain segment whose body is
 // at a pose: positive or zero on the solid side, negative on the ghost side.
 float m2ChainSide(const m2ShapeGeometry* g, m2Transform xf, m2Pos2 wp);
+// Whether a chain segment that goes from one pose to another can stop a body whose center
+// goes from one place to another. It is one-sided, so only when the center comes from its
+// solid side and ends behind it: what ends on the solid side has not passed it, and the
+// contact holds it there. Not by a hair either: the next step would find no contact there
+// and let it go. Any other shape can.
+M2_NODISCARD bool m2PassesChain(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from,
+                                m2Transform after, m2Pos2 to);
+// The way out of a chain segment on its solid side, in its body's frame.
+m2Vec2 m2SolidSide(const m2ShapeGeometry* g);
+// Whether a center that passes a chain segment so crosses it between its ends. Beyond them
+// it goes round a corner, and the next segment tells.
+M2_NODISCARD bool m2CrossesLink(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from,
+                                m2Transform after, m2Pos2 to);
+// Whether a bullet may go along with a body that moves and turns like this: not along an
+// axis it is locked against.
+M2_NODISCARD bool m2LocksLetGo(const m2World* world, int32_t bullet, double moveX, double moveY,
+                               float turn);
 // Whether the step does not move a body: it is static, asleep, or kinematic
 // without a velocity.
 M2_NODISCARD bool m2BodyStands(const m2World* world, int32_t body);

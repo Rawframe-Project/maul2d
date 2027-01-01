@@ -114,3 +114,47 @@ m2SweepSize m2BodySize(const m2World* world, int32_t body)
     all.reach += m2AbsF(lc.x) + m2AbsF(lc.y);
     return all;
 }
+
+m2Vec2 m2SolidSide(const m2ShapeGeometry* g)
+{
+    const m2Segment* link = &g->chainSegment.segment;
+    m2Vec2 e = {link->point2.x - link->point1.x, link->point2.y - link->point1.y};
+    float length = sqrtf(e.x * e.x + e.y * e.y);
+    return (m2Vec2){e.y / length, -e.x / length};
+}
+
+bool m2PassesChain(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from, m2Transform after,
+                   m2Pos2 to)
+{
+    return g->type != m2_chainSegmentShape ||
+           (m2ChainSide(g, after, to) < 0.0f && m2ChainSide(g, before, from) >= 0.0f);
+}
+
+bool m2CrossesLink(const m2ShapeGeometry* g, m2Transform before, m2Pos2 from, m2Transform after,
+                   m2Pos2 to)
+{
+    const m2Segment* link = &g->chainSegment.segment;
+    m2Vec2 e = {link->point2.x - link->point1.x, link->point2.y - link->point1.y};
+    float length = sqrtf(e.x * e.x + e.y * e.y);
+    float start = m2MaxF(m2ChainSide(g, before, from), 0.0f);
+    float end = m2ChainSide(g, after, to);
+    float t = end < start ? start / (start - end) : 1.0f;
+    float along[2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        m2Transform xf = i == 0 ? before : after;
+        m2Pos2 p = i == 0 ? from : to;
+        m2Vec2 rel = {(float)(p.x - xf.p.x), (float)(p.y - xf.p.y)};
+        m2Vec2 local = {xf.q.c * rel.x + xf.q.s * rel.y, -xf.q.s * rel.x + xf.q.c * rel.y};
+        along[i] = ((local.x - link->point1.x) * e.x + (local.y - link->point1.y) * e.y) / length;
+    }
+    float at = along[0] + t * (along[1] - along[0]);
+    return at >= -M2_TOI_TARGET && at <= length + M2_TOI_TARGET;
+}
+
+bool m2LocksLetGo(const m2World* world, int32_t bullet, double moveX, double moveY, float turn)
+{
+    uint8_t locks = world->bodies.motionLocks[bullet];
+    return ((locks & M2_LOCK_LINEAR_X) == 0 || (moveX == 0.0 && turn == 0.0f)) &&
+           ((locks & M2_LOCK_LINEAR_Y) == 0 || (moveY == 0.0 && turn == 0.0f));
+}
