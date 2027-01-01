@@ -85,16 +85,15 @@ static void TestHeapLiesAsHigh(void)
         m2BodyId bodies[HEAP];
         m2World* world = Shaft(k == 0 ? 1 : 8, NULL, bodies);
         int64_t dropped = 0;
-        int64_t touching = 0;
         for (int32_t i = 0; i < STEPS; ++i)
         {
             Step(world, 1.0f / 60.0f, 4);
-            m2Counters c = m2World_GetCounters(world);
-            dropped += c.pairsDropped;
-            touching += c.touchingDropped;
+            dropped += m2World_GetCounters(world).pairsDropped;
         }
+        m2Counters c = m2World_GetCounters(world);
         CHECK((dropped > 0) == (k == 0), "only the tight table drops pairs");
-        CHECK(touching == 0, "and none while it is full of what touches");
+        CHECK(c.allPairsDropped == (uint64_t)dropped, "and the count of all steps has each");
+        CHECK(c.touchingDropped == 0, "and none while it is full of what touches");
         heights[k] = MeanHeight(world, bodies);
         m2DestroyWorld(world);
     }
@@ -147,12 +146,14 @@ static void TestLostPairIsFoundAgain(void)
     m2BodyId locked[LOCKED];
     m2BodyId boxes[2];
     m2World* world = FullOfTouching(locked, boxes);
-    for (int32_t i = 0; i < 100; ++i)
+    for (uint64_t i = 1; i <= 100; ++i)
     {
         Step(world, 1.0f / 60.0f, 4);
+        m2Counters now = m2World_GetCounters(world);
+        CHECK(now.pairsDropped == 15, "every step counts what has no room");
+        CHECK(now.allPairsDropped == 15 * i && now.touchingDropped == 15 * i, "and adds it up");
     }
     m2Counters c = m2World_GetCounters(world);
-    CHECK(c.pairsDropped == 15 && c.touchingDropped == 15, "every step counts what has no room");
     CHECK(c.awakeCount == 0 && Overlap(world, boxes) > 0.049f, "the two sleep in each other");
     for (int32_t i = 0; i < LOCKED / 2; ++i)
     {
@@ -164,6 +165,8 @@ static void TestLostPairIsFoundAgain(void)
     }
     c = m2World_GetCounters(world);
     CHECK(c.pairsDropped == 0, "now all have room");
+    CHECK(c.allPairsDropped == 1500 && c.touchingDropped == 1500,
+          "who asks now still learns of it");
     CHECK(Overlap(world, boxes) < 0.006f, "and the two push each other out");
     m2DestroyWorld(world);
 }
@@ -555,11 +558,12 @@ static void TestSensorKeepsWhoIsIn(void)
         int32_t silent = 0;
         for (int32_t i = 0; i < 90; ++i)
         {
+            uint64_t before = m2World_GetCounters(world).touchingDropped;
             Step(world, 1.0f / 60.0f, 4);
             m2SensorEvents events = m2World_GetSensorEvents(world);
             begins += events.beginCount;
             ends += events.endCount;
-            silent += i > 1 && m2World_GetCounters(world).touchingDropped == 0 ? 1 : 0;
+            silent += i > 1 && m2World_GetCounters(world).touchingDropped == before ? 1 : 0;
         }
         CHECK(ends == 0 && begins == (isFullOfTouching ? 0 : 1), "who is in stays in");
         CHECK(silent == (isFullOfTouching ? 0 : 88), "one that is not told of is counted");
@@ -623,10 +627,17 @@ static void TestRefusedReplayKeepsTheCount(void)
         Step(world, 1.0f / 60.0f, 4);
     }
     m2Counters before = m2World_GetCounters(world);
-    CHECK(before.touchingDropped == 15, "the world's do");
+    CHECK(before.touchingDropped == 45, "the world's do");
     CHECK(!ReplayJournal(world, journal, taped - 3), "a tape cut short is refused");
     m2Counters after = m2World_GetCounters(world);
     CHECK(SameCounters(&before, &after), "and every count is as before");
+    int64_t size = SnapshotBytes(recorder);
+    void* bytes = malloc((size_t)size);
+    CHECK(bytes != NULL && Snapshot(recorder, bytes, size) == size, "a snapshot");
+    CHECK(Restore(world, bytes, size), "a world that dropped nothing is brought in");
+    after = m2World_GetCounters(world);
+    CHECK(after.allPairsDropped == 45 && after.touchingDropped == 45, "the counts stay");
+    free(bytes);
     m2DestroyWorld(world);
     m2DestroyWorld(recorder);
     free(journal);

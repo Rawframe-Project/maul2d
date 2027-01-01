@@ -260,7 +260,8 @@ static void ChoosePairs(m2World* world, bool isListed, int32_t found, float dt)
     }
     m2OfferLost(&choice);
     m2CountDrops(&c->pairsDropped, choice.dropped);
-    m2CountDrops(&c->touchingDropped, m2ChoiceHurts(&choice) ? choice.dropped : 0);
+    c->allPairsDropped += (uint64_t)choice.dropped;
+    c->touchingDropped += m2ChoiceHurts(&choice) ? (uint64_t)choice.dropped : 0;
     c->pairCount = choice.count;
     SortKeys(c->pairKeys, c->pairMergeScratch, c->pairCount);
     CarryTouching(world);
@@ -325,7 +326,6 @@ bool m2PairsStand(const m2World* world)
 void m2UpdatePairs(m2World* world, float dt)
 {
     world->contacts.pairsDropped = 0;
-    world->contacts.touchingDropped = 0;
     world->contacts.firstChanged = world->contacts.pairCount;
     if (world->contacts.lookedCount > 0)
     {

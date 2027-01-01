@@ -403,11 +403,17 @@ extern "C"
         int32_t particleBodyContactsDropped;       // particle body contacts dropped last step
         M2_ALIGN8 uint64_t particleCreatesRefused; // creates refused by a full pool, cumulative
         M2_ALIGN8 uint64_t misuseCount;            // calls refused as misuse, cumulative
-        /// The pairs dropped last step because even those that touch did not
-        /// fit: bodies sink into each other, and a sensor may miss who is in
-        /// it. pairsDropped alone does little: only where very many pairs are
-        /// dropped may two bodies meet some steps before their pair is found.
-        int32_t touchingDropped;
+        /// The pairs dropped in all steps, cumulative: what pairsDropped says of
+        /// the last step alone. Most were only near. A counter, not state: it is
+        /// not hashed or snapshotted, and a restore leaves it as it is.
+        M2_ALIGN8 uint64_t allPairsDropped;
+        /// Those of them from steps whose table was full of pairs that touch,
+        /// cumulative: bodies sink into each other, and a sensor may miss who is
+        /// in it. Raise m2WorldDef.shapeCapacity when this grows. While it does
+        /// not, dropped pairs do little: only where very many are dropped may two
+        /// bodies meet some steps before their pair is found. A counter, not
+        /// state, like allPairsDropped.
+        M2_ALIGN8 uint64_t touchingDropped;
     } m2Counters;
 
     /// Sums the kinetic energy of the awake dynamic bodies, in f64 and in

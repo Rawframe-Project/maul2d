@@ -347,7 +347,8 @@ typedef struct m2ObserverCounts
     int32_t colorCount;
     int32_t overflowCount;
     int32_t pairsDropped;
-    int32_t touchingDropped;
+    uint64_t allPairsDropped;
+    uint64_t touchingDropped;
     int32_t particlePairsDropped;
     int32_t particleBodyContactsDropped;
     uint64_t particleCreatesRefused;
@@ -360,6 +361,7 @@ static m2ObserverCounts SaveCounts(const m2World* world)
     counts.colorCount = world->solver.lastGraphColors;
     counts.overflowCount = world->solver.lastOverflow;
     counts.pairsDropped = world->contacts.pairsDropped;
+    counts.allPairsDropped = world->contacts.allPairsDropped;
     counts.touchingDropped = world->contacts.touchingDropped;
     counts.particlePairsDropped = world->particles.particlePairsDropped;
     counts.particleBodyContactsDropped = world->particles.particleBodyContactsDropped;
@@ -373,6 +375,7 @@ static void LoadCounts(m2World* world, const m2ObserverCounts* counts)
     world->solver.lastGraphColors = counts->colorCount;
     world->solver.lastOverflow = counts->overflowCount;
     world->contacts.pairsDropped = counts->pairsDropped;
+    world->contacts.allPairsDropped = counts->allPairsDropped;
     world->contacts.touchingDropped = counts->touchingDropped;
     world->particles.particlePairsDropped = counts->particlePairsDropped;
     world->particles.particleBodyContactsDropped = counts->particleBodyContactsDropped;

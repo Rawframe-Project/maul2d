@@ -889,8 +889,7 @@ m2Counters m2World_GetCounters(const m2World* world)
             continue;
         }
         counters.bodyCount += 1;
-        // Static and kinematic bodies never sleep, so only an enabled
-        // dynamic body's sleep counts, as in maul3d.
+        // Static and kinematic bodies never sleep, and count as little as in maul3d.
         bool awake = world->bodies.types[i] == (uint8_t)m2_dynamicBody &&
                      world->bodies.disabled[i] == 0 && world->bodies.asleep[i] == 0;
         counters.awakeCount += awake ? 1 : 0;
@@ -917,6 +916,7 @@ m2Counters m2World_GetCounters(const m2World* world)
     counters.particleBodyContactsDropped = world->particles.particleBodyContactsDropped;
     counters.particleCreatesRefused = world->particles.particleCreatesRefused;
     counters.misuseCount = m2MisuseCount(world);
+    counters.allPairsDropped = world->contacts.allPairsDropped;
     counters.touchingDropped = world->contacts.touchingDropped;
     return counters;
 }
