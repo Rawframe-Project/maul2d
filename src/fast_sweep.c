@@ -284,6 +284,7 @@ M2_NODISCARD static bool PassesThrough(const FastSweep* s, const m2DistanceProxy
 typedef struct FastStop
 {
     float t;
+    int32_t shape;
     bool byMiddle;
     m2Vec2 out;
 } FastStop;
@@ -300,7 +301,7 @@ static FastStop MiddleImpact(const FastSweep* s, const m2DistanceProxy* a, m2Tra
         return stop;
     }
     m2Apart apart = m2ApartAtPoses(a, xfA, &middle, m2SweepPose(&s->way, t));
-    return (FastStop){t, true, apart.normal};
+    return (FastStop){.t = t, .byMiddle = true, .out = apart.normal};
 }
 
 // The fraction at which one of the body's shapes meets a static shape. A body that
@@ -371,7 +372,8 @@ M2_NODISCARD static bool FastMayHit(const m2World* world, const FastSweep* s, in
     return m2PassesChain(&world->shapes.shapeGeometry[target], xf, s->way.center0, xf, end);
 }
 
-// What stops a body on its way among the static shapes.
+// What stops a body on its way among the static shapes. Of two at once the lower shape
+// decides, whatever the order that the tree has them in: each is asked as if it were alone.
 static FastStop FirstStop(const m2World* world, const FastSweep* s)
 {
     double r = (double)(s->extent + M2_TOI_TARGET);
@@ -382,7 +384,7 @@ static FastStop FirstStop(const m2World* world, const FastSweep* s)
     sweep.lowerBound.y = (s->way.center0.y < y1 ? s->way.center0.y : y1) - r;
     sweep.upperBound.x = (s->way.center0.x > x1 ? s->way.center0.x : x1) + r;
     sweep.upperBound.y = (s->way.center0.y > y1 ? s->way.center0.y : y1) + r;
-    FastStop stop = {.t = 1.0f};
+    FastStop stop = {.t = 1.0f, .shape = -1};
     int32_t tree = (int32_t)m2_staticBody;
     m2TreeCursor cursor;
     m2TreeBeginQuery(&cursor, &world->broadphase.trees[tree], world->broadphase.treeNodes[tree],
@@ -399,7 +401,13 @@ static FastStop FirstStop(const m2World* world, const FastSweep* s)
         {
             if (SweepsAsFast(world, sh) && FastMayHit(world, s, sh, target))
             {
-                stop = FastImpact(world, s, sh, target, stop);
+                FastStop within = {.t = m2MinF(stop.t + 1.0e-6f, 1.0f)};
+                FastStop at = FastImpact(world, s, sh, target, within);
+                if (at.t < stop.t || (at.t == stop.t && at.t < 1.0f && target < stop.shape))
+                {
+                    stop = at;
+                    stop.shape = target;
+                }
             }
         }
     }
