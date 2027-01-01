@@ -25,11 +25,13 @@
 #include "distance.h"
 #include "fpenv.h"
 #include "graph_color.h"
+#include "integrate.h"
 #include "joint_edges.h"
 #include "kept_contact.h"
 #include "math_functions.h"
 #include "one_way.h"
 #include "pair_search.h"
+#include "proxies.h"
 #include "rotation.h"
 #include "solver_base.h"
 #include "sweep.h"
@@ -557,20 +559,21 @@ static BulletStop FirstImpact(const m2World* world, const BulletMove* m)
     return stop;
 }
 
-// Takes out of a bullet's move what leads it through a standing chain segment that it lies
-// on: the rest goes along the segment. Says whether it did.
-M2_NODISCARD static bool SlidesAlong(const m2World* world, int32_t shape, BulletMove* m)
+// Takes out of a bullet's move what leads it through the chain segment that it lies on: the
+// rest goes along the segment, and with it when it moves. Says whether it did.
+M2_NODISCARD static bool SlidesAlong(const m2World* world, const BulletStop* stop, BulletMove* m)
 {
-    const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shape];
-    int32_t body = world->shapes.shapeBody[shape];
-    if (g->type != m2_chainSegmentShape || !m2BodyStands(world, body))
+    const m2ShapeGeometry* g = &world->shapes.shapeGeometry[stop->shape];
+    if (g->type != m2_chainSegmentShape)
     {
         return false;
     }
+    int32_t body = world->shapes.shapeBody[stop->shape];
     m2Vec2 n = m2RotateVec2(world->bodies.transforms[body].q, m2SolidSide(g));
-    double in = m->mx * (double)n.x + m->my * (double)n.y;
-    m->mx -= in * (double)n.x;
-    m->my -= in * (double)n.y;
+    const BulletMove* seen = &stop->way;
+    double in = seen->mx * (double)n.x + seen->my * (double)n.y;
+    m->mx = seen->p0.x + seen->mx - in * (double)n.x - m->p0.x;
+    m->my = seen->p0.y + seen->my - in * (double)n.y - m->p0.y;
     return true;
 }
 
@@ -611,7 +614,7 @@ static void SweepBullet(m2World* world, int32_t body, m2Pos2 p0)
     {
         return;
     }
-    if (stop.t <= 0.0f && SlidesAlong(world, stop.shape, &m))
+    if (stop.t <= 0.0f && SlidesAlong(world, &stop, &m))
     {
         stop = FirstImpact(world, &m);
     }
@@ -641,13 +644,59 @@ void m2SolveContinuous(m2World* world, int32_t begin, int32_t end)
     }
 }
 
+bool m2IsBeingStopped(const m2World* world, int32_t body)
+{
+    m2Vec2 free = m2FreeVelocity(world, body);
+    m2Vec2 v = world->bodies.linearVelocities[body];
+    return v.x * free.x + v.y * free.y < 0.95f * (free.x * free.x + free.y * free.y);
+}
+
+// How far a bullet's center went in the step, seen from a body that may take it along.
+static m2Vec2 WentSeenFrom(const m2World* world, int32_t body, int32_t other)
+{
+    m2BodySweep way = m2StepSweep(world, body);
+    m2Vec2 went = {(float)way.moveX, (float)way.moveY};
+    if (!m2BodyStands(world, other))
+    {
+        m2BodySweep by = m2StepSweep(world, other);
+        m2Vec2 arm = {(float)(way.center0.x + way.moveX - by.center0.x - by.moveX),
+                      (float)(way.center0.y + way.moveY - by.center0.y - by.moveY)};
+        m2Vec2 before = m2RotateVec2(m2RotOfAngle(-by.turn), arm);
+        went.x -= (float)by.moveX + arm.x - before.x;
+        went.y -= (float)by.moveY + arm.y - before.y;
+    }
+    return went;
+}
+
+m2Vec2 m2LoseSpeedInto(m2World* world, int32_t body, int32_t shape)
+{
+    int32_t other = world->shapes.shapeBody[shape];
+    m2Transform at = world->bodies.transforms[body];
+    m2Transform xf = world->bodies.transforms[other];
+    m2Vec2 c = m2RotateVec2(at.q, world->bodies.localCenters[body]);
+    m2Pos2 center = {at.p.x + (double)c.x, at.p.y + (double)c.y};
+    const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shape];
+    m2Vec2 n = g->type == m2_chainSegmentShape ? m2RotateVec2(xf.q, m2SolidSide(g))
+                                               : CircleApart(world, shape, center, 0.0f).normal;
+    m2Vec2 lc = m2RotateVec2(xf.q, world->bodies.localCenters[other]);
+    m2Vec2 arm = {(float)(center.x - xf.p.x) - lc.x, (float)(center.y - xf.p.y) - lc.y};
+    m2Vec2 u = world->bodies.linearVelocities[other];
+    float w = world->bodies.angularVelocities[other];
+    m2Vec2* v = &world->bodies.linearVelocities[body];
+    float in = (v->x - u.x + w * arm.y) * n.x + (v->y - u.y - w * arm.x) * n.y;
+    in = m2MinF(in, 0.0f);
+    v->x -= in * n.x;
+    v->y -= in * n.y;
+    return n;
+}
+
 // A bullet that its sweeps held where it was for the whole step, though no contact took its
 // speed, would hang there for good. It loses the speed that leads its center into what held it.
-void m2LetBulletGo(m2World* world, int32_t body)
+static void LetGo(m2World* world, int32_t body)
 {
     m2Vec2 rest = world->solver.heldBack[body];
     if (rest.x * rest.x + rest.y * rest.y <= M2_TOI_TARGET * M2_TOI_TARGET ||
-        world->solver.bodyStates[body].kept < M2_STOPPED_KEEPS)
+        m2IsBeingStopped(world, body))
     {
         return;
     }
@@ -659,33 +708,12 @@ void m2LetBulletGo(m2World* world, int32_t body)
     {
         return;
     }
-    int32_t other = world->shapes.shapeBody[stop.shape];
-    m2BodySweep way = m2StepSweep(world, body);
-    m2Pos2 center = {way.center0.x + way.moveX, way.center0.y + way.moveY};
-    m2Vec2 v = world->bodies.linearVelocities[body];
-    m2Vec2 went = {(float)way.moveX, (float)way.moveY};
-    if (!m2BodyStands(world, other))
-    {
-        // Seen from the body that holds it, which may take it along.
-        m2BodySweep by = m2StepSweep(world, other);
-        m2Vec2 arm = {(float)(center.x - by.center0.x - by.moveX),
-                      (float)(center.y - by.center0.y - by.moveY)};
-        m2Vec2 before = m2RotateVec2(m2RotOfAngle(-by.turn), arm);
-        went.x -= (float)by.moveX + arm.x - before.x;
-        went.y -= (float)by.moveY + arm.y - before.y;
-        m2Vec2 u = world->bodies.linearVelocities[other];
-        float w = world->bodies.angularVelocities[other];
-        v.x -= u.x - w * arm.y;
-        v.y -= u.y + w * arm.x;
-    }
+    m2Vec2 went = WentSeenFrom(world, body, world->shapes.shapeBody[stop.shape]);
     if (went.x * went.x + went.y * went.y > M2_TOI_TARGET * M2_TOI_TARGET)
     {
         return;
     }
-    m2Vec2 n = CircleApart(world, stop.shape, center, 0.0f).normal;
-    float in = m2MinF(v.x * n.x + v.y * n.y, 0.0f);
-    world->bodies.linearVelocities[body].x -= in * n.x;
-    world->bodies.linearVelocities[body].y -= in * n.y;
+    m2Vec2 n = m2LoseSpeedInto(world, body, stop.shape);
     // What is left of its way goes along that shape.
     float lost = rest.x * n.x + rest.y * n.y;
     m2Vec2 along = {rest.x - lost * n.x, rest.y - lost * n.y};
@@ -694,4 +722,20 @@ void m2LetBulletGo(m2World* world, int32_t body)
     float t = FirstImpact(world, &m).t;
     HoldBack(world, body, (m2Pos2){at.p.x + (double)t * m.mx, at.p.y + (double)t * m.my},
              (m2Vec2){-t * along.x, -t * along.y});
+    uint8_t* left = &world->solver.leftBoxes[body];
+    uint8_t before = *left;
+    m2MarkLeavers(world, body, body + 1);
+    *left = (uint8_t)(*left | before);
+}
+
+void m2LetBulletsGo(m2World* world, int32_t begin, int32_t end)
+{
+    for (int32_t i = begin; i < end; ++i)
+    {
+        if (world->bodies.alive[i] != 0 && m2IsBullet(world, i) && world->bodies.asleep[i] == 0 &&
+            world->bodies.disabled[i] == 0)
+        {
+            LetGo(world, i);
+        }
+    }
 }

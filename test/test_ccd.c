@@ -1232,6 +1232,8 @@ static void TestRoundPostsStop(void)
         {
             m2WorldDef def = m2DefaultWorldDef();
             def.gravity = (m2Vec2){0.0f, 0.0f};
+            def.bodyCapacity = 64; // thousands of worlds, and most of a shot is making one
+            def.shapeCapacity = 256;
             m2World* world = NewWorld(&def);
             m2BodyDef bd = m2DefaultBodyDef();
             m2ShapeDef sd = m2DefaultShapeDef();
@@ -1312,6 +1314,7 @@ static void TestShotsStopAtAChainFloor(void)
         bool bullet = i / 36 % 2 == 0;
         m2WorldDef def = m2DefaultWorldDef();
         def.bodyCapacity = 2;
+        def.shapeCapacity = 64;
         m2World* world = NewWorld(&def);
         m2BodyDef bd = m2DefaultBodyDef();
         m2Vec2 points[42];
@@ -1357,6 +1360,8 @@ static m2World* RoofWorld(const m2Vec2* points, bool gravity)
     {
         def.gravity = (m2Vec2){0.0f, 0.0f};
     }
+    def.bodyCapacity = 64; // thousands of worlds, and most of a shot is making one
+    def.shapeCapacity = 256;
     m2World* world = NewWorld(&def);
     m2BodyDef cd = m2DefaultBodyDef();
     m2ChainDef chain = m2DefaultChainDef();
@@ -1421,6 +1426,46 @@ static void TestNothingHangsAtACorner(void)
     }
 }
 
+// Nor does a corner hold what slows by damping alone, which is no contact's hold, or what
+// the game gives its speed in every step: a box on its way over the top of a roof, from the
+// step at which it is there.
+static void TestCornerLetsDampedAndDrivenGo(void)
+{
+    static const m2Vec2 roof[5] = {
+        {10.0f, -5.0f}, {5.0f, -5.0f}, {0.0f, 0.0f}, {-5.0f, -5.0f}, {-10.0f, -5.0f}};
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        bool isDriven = i % 2 == 1;
+        m2World* world = RoofWorld(roof, false);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.enableBullet = i >= 2;
+        bd.position = (m2Pos2){1.9437, 2.2853};
+        bd.rotation = m2MakeRot(0.3f);
+        bd.linearVelocity = (m2Vec2){-6.428f, -7.660f};
+        m2BodyId body = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.friction = 0.0f;
+        m2Polygon box = m2MakeBox(0.1f, 0.1f);
+        NewPolygonShape(world, body, &sd, &box);
+        (void)StepsInPlace(world, body, isDriven ? 20 : 17);
+        m2Body_SetLinearDamping(world, body, isDriven ? 0.0f : 5.0f);
+        int32_t still = 0;
+        int32_t most = 0;
+        for (int32_t k = 0; k < 30; ++k)
+        {
+            if (isDriven)
+            {
+                m2Body_SetLinearVelocity(world, body, bd.linearVelocity);
+            }
+            still = StepsInPlace(world, body, 1) > 0 ? still + 1 : 0;
+            most = still > most ? still : most;
+        }
+        CHECK(most < 5, "no corner holds what damping slows or the game drives");
+        m2DestroyWorld(world);
+    }
+}
+
 // A capsule whose middle lies on the floor and that turns half around in every step gets
 // no hold from its contact. It slides along the floor, and does not sink through.
 static void TestSunkSpinnerSlides(void)
@@ -1478,6 +1523,7 @@ int main(void)
     TestBulletsIgnoreEachOther();
     TestCcdRollback();
     TestNothingHangsAtACorner();
+    TestCornerLetsDampedAndDrivenGo();
     TestSunkSpinnerSlides();
 
     if (s_failures > 0)

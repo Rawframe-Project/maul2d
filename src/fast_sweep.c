@@ -275,8 +275,8 @@ M2_NODISCARD static bool PassesThrough(const FastSweep* s, const m2DistanceProxy
     return !m2IsOutside(along) || along.gap <= 0.0f;
 }
 
-// What stops a fast body: how far it gets, and whether that is its middle at a shape it
-// already stood at, with the way out of that shape.
+// What stops a fast body: how far it gets, and, where it does not get off at all, the way
+// out of what it stands at. `byMiddle`: its middle is there, and no contact holds it.
 typedef struct FastStop
 {
     float t;
@@ -328,10 +328,16 @@ static FastStop FastImpact(const m2World* world, const FastSweep* s, int32_t sha
             return stop;
         }
     }
-    if (t > 0.0f || (m2TouchingPair(world, shape, target) >= 0 &&
-                     world->solver.bodyStates[s->body].kept < M2_STOPPED_KEEPS))
+    if (t > 0.0f)
     {
         return t < stop.t ? (FastStop){.t = t} : stop;
+    }
+    int32_t pair = m2TouchingPair(world, shape, target);
+    if (pair >= 0 && m2IsBeingStopped(world, s->body))
+    {
+        m2Vec2 n = m2ContactNormal(world, pair); // from the lower shape
+        float out = target < shape ? 1.0f : -1.0f;
+        return stop.t > 0.0f ? (FastStop){.out = {out * n.x, out * n.y}} : stop;
     }
     if (!PassesThrough(s, &a, xfA, &b))
     {
@@ -404,26 +410,32 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
     {
         return;
     }
-    // Velocity is left alone: the next step's contact resolves it. Where none did and the
-    // middle stands at the shape, the body loses the speed that leads it in, and slides on
-    // along the shape with what is left. Where the middle stops it, the turn goes on.
     FastSweep on = *s;
-    bool turnsOn = stop.byMiddle;
-    if (turnsOn && stop.t <= 0.0f)
+    bool byMiddle = stop.byMiddle;
+    if (stop.t <= 0.0f)
     {
+        // It does not get off, but what goes along the shape is not in the way.
         m2Vec2 n = stop.out;
-        m2Vec2* v = &world->bodies.linearVelocities[s->body];
-        float in = m2MinF(v->x * n.x + v->y * n.y, 0.0f);
-        v->x -= in * n.x;
-        v->y -= in * n.y;
-        double lost = s->way.moveX * (double)n.x + s->way.moveY * (double)n.y;
-        on.way.moveX -= lost * (double)n.x;
-        on.way.moveY -= lost * (double)n.y;
+        double along = s->way.moveX * (double)n.x + s->way.moveY * (double)n.y;
+        double in = along < 0.0 ? along : 0.0;
+        on.way.moveX -= in * (double)n.x;
+        on.way.moveY -= in * (double)n.y;
+        on.way.turn = byMiddle ? s->way.turn : 0.0f;
+        on.turns = byMiddle ? s->turns : 0.0f;
         stop = FirstStop(world, &on);
+        if (byMiddle)
+        {
+            // The next step's contact would not resolve this speed either.
+            m2Vec2* v = &world->bodies.linearVelocities[s->body];
+            float speed = m2MinF(v->x * n.x + v->y * n.y, 0.0f);
+            v->x -= speed * n.x;
+            v->y -= speed * n.y;
+        }
     }
+    // Where its middle stops it, the turn goes on.
     on.way.moveX *= (double)stop.t;
     on.way.moveY *= (double)stop.t;
-    on.way.turn *= turnsOn ? 1.0f : stop.t;
+    on.way.turn *= byMiddle ? 1.0f : stop.t;
     world->bodies.transforms[s->body] = m2SweepPose(&on.way, 1.0f);
     m2BodyState* state = &world->solver.bodyStates[s->body];
     state->dp = (m2Vec2){(float)on.way.moveX, (float)on.way.moveY};
@@ -445,14 +457,10 @@ void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end)
 {
     for (int32_t i = begin; i < end; ++i)
     {
-        if (world->bodies.alive[i] == 0 || world->bodies.asleep[i] != 0 ||
-            world->bodies.disabled[i] != 0 || world->bodies.types[i] != (uint8_t)m2_dynamicBody)
+        if (world->bodies.alive[i] == 0 || world->bodies.bullets[i] != 0 ||
+            world->bodies.asleep[i] != 0 || world->bodies.disabled[i] != 0 ||
+            world->bodies.types[i] != (uint8_t)m2_dynamicBody)
         {
-            continue;
-        }
-        if (world->bodies.bullets[i] != 0)
-        {
-            m2LetBulletGo(world, i);
             continue;
         }
         if (!SurelySlow(world, i))

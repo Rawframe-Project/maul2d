@@ -3,6 +3,7 @@
 
 #include "crossing.h"
 
+#include "ccd.h"
 #include "distance.h"
 #include "dynamic_tree.h"
 #include "geometry.h"
@@ -66,9 +67,10 @@ static void MarkParticleBodies(m2World* world)
     }
 }
 
-int32_t m2ListFreeBullets(m2World* world, int32_t movingCount)
+int32_t m2ListFreeBullets(m2World* world, int32_t movingCount, int32_t* all)
 {
     int32_t bulletCount = ListBullets(world);
+    *all = bulletCount;
     if (bulletCount == 0 || !OthersMove(world, movingCount))
     {
         return 0;
@@ -963,6 +965,11 @@ void m2SettleMeetings(m2World* world, int32_t bulletCount)
             ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
             world->bodies.transforms[meeting.bullet] = CarriedPose(&c, 1.0f);
+            if (meeting.t <= 0.0f)
+            {
+                // It stood there as the step began, and no contact took its speed.
+                (void)m2LoseSpeedInto(world, meeting.bullet, meeting.shape);
+            }
             m2MarkLeavers(world, meeting.bullet, meeting.bullet + 1);
         }
     }

@@ -26,8 +26,9 @@
 #include "world_internal.h"
 
 // Lists in solver.meetings the bullets that fly free as the step begins and says
-// how many; none when no other of the step's moving bodies is there to be met.
-int32_t m2ListFreeBullets(m2World* world, int32_t movingCount);
+// how many; none when no other of the step's moving bodies is there to be met. Writes
+// how many bullets move in all.
+int32_t m2ListFreeBullets(m2World* world, int32_t movingCount, int32_t* all);
 
 // The shapes near the bullets' ways that no tree finds there, in solver.crossers
 // by the left edge of the box around each one's way.

@@ -215,10 +215,14 @@ extern "C"
     /// chain, being one-sided, stops a bullet only when a substep carries
     /// the bullet's center of mass from its solid side to behind it, and
     /// lets it slide along the chain with what is left of its way. A dynamic
-    /// body that is not a bullet sweeps too, once a step, against static
+    /// body that is not a bullet sweeps too, once a step and against static
     /// shapes only, when the step moves it more than a quarter of its
-    /// thinnest width, and by the same rules. What is pressed into a corner
-    /// of a chain, or between two chains, can still get through. A static or
+    /// thinnest width. At a shape it already touches, what leads it deeper
+    /// is taken from its way, and the rest goes along the shape; where its
+    /// contact does not hold it, as at a corner, it goes on until the middle
+    /// of its shape is at that shape. Few are left that a chain does not
+    /// keep: a body pressed into a corner, or between two chains, can still
+    /// get through, or hang there though it has a speed. A static or
     /// kinematic body with the flag
     /// is a wall like any other. A stale id counts one misuse. Journaled.
     ///
