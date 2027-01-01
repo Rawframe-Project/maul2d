@@ -204,7 +204,8 @@ M2_NODISCARD static bool InsideRounded(m2Vec2 p, const m2Polygon* poly)
         m2Vec2 r = Sub(p, MulAdd(a, t, e));
         nearest = Dot(r, r) < nearest ? Dot(r, r) : nearest;
     }
-    return inside <= 0.0f || nearest < poly->radius * poly->radius;
+    // The two faces of a capsule's core are one line, and no point is behind both.
+    return (poly->count > 2 && inside <= 0.0f) || nearest < poly->radius * poly->radius;
 }
 
 // A rounded polygon is its faces pushed out by the radius joined by
