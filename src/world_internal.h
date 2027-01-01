@@ -377,9 +377,9 @@ _Static_assert(sizeof(m2BodyKick) == 32, "m2BodyKick must be two rows of four fl
 // to the bodies when it is done.
 typedef struct m2BodyState
 {
-    m2Vec2 v;  // linear velocity
-    float w;   // angular velocity
-    float pad; // unused; keeps the second row on a 16-byte boundary
+    m2Vec2 v; // linear velocity
+    float w;  // angular velocity
+    float pad;
     m2Vec2 dp; // f32 translation since the step began
     m2Rot dq;  // rotation since the step began
 } m2BodyState;
@@ -423,6 +423,7 @@ typedef struct m2SolverScratch
     uint8_t* leftBoxes;       // per body: outside a fat box (step-transient)
     m2Pos2* ccdPrevPositions; // bullet substep origins (step-transient)
     m2Vec2* heldBack;         // per bullet: the way that its sweeps cut off (step-transient)
+    m2Vec2* startVelocities;  // per moving body: as the step began (step-transient)
     m2BulletHit* meetings;    // the bullets that fly free (step-transient)
     m2Crosser* crossers;      // up to one a shape, by their left edge (step-transient)
     uint8_t* touchingScratch; // pair-touching carry scratch (step-transient)
@@ -430,6 +431,7 @@ typedef struct m2SolverScratch
     int32_t* colorOrder;      // constraints sorted by color (step-transient)
     uint8_t* jointColors;     // per joint slot: its color and marks (step-transient)
     bool jointsOneByOne;      // no joint goes into a block's lanes: for the tests alone
+    int32_t substeps;         // of the step that runs (step-transient)
     int32_t lastConstraintCount;
     int32_t lastGraphColors;
     int32_t lastOverflow;

@@ -163,6 +163,7 @@ enum
     STAGE_FINISH,
     STAGE_CONTINUOUS,
     STAGE_FAST,
+    STAGE_LET_GO,
     STAGE_MEET,
     STAGE_COLOR,
 };
@@ -188,7 +189,8 @@ typedef struct StepWork
     float invH;
     bool firstSubstep;
     int32_t movingCount; // bodies the integrator moves
-    int32_t freeBullets; // the bullets that crossing.c looks at
+    int32_t bullets;     // that move
+    int32_t freeBullets; // the ones of them that crossing.c looks at
     m2Crossers crossers;
     m2ContactStage op; // what the color stages run
 } StepWork;
@@ -301,15 +303,18 @@ static void PrepareJoints(StepWork* w, int32_t begin, int32_t end)
 }
 
 // Writes the solved velocities of the bodies in places [begin, end) of
-// the moving list back to the bodies; only a moving body's can change.
+// the moving list back to the bodies, and sets aside the ones they began the
+// step with; only a moving body's can change.
 static void FinishBodies(m2World* world, int32_t begin, int32_t end)
 {
     const int32_t* moving = world->solver.movingBodies;
     for (int32_t place = begin; place < end; ++place)
     {
         int32_t i = moving[place];
-        world->bodies.linearVelocities[i] = world->solver.bodyStates[i].v;
-        world->bodies.angularVelocities[i] = world->solver.bodyStates[i].w;
+        const m2BodyState* state = &world->solver.bodyStates[i];
+        world->solver.startVelocities[i] = world->bodies.linearVelocities[i];
+        world->bodies.linearVelocities[i] = state->v;
+        world->bodies.angularVelocities[i] = state->w;
     }
 }
 
@@ -411,8 +416,8 @@ M2_NODISCARD static bool NextRun(const int32_t* moving, int32_t* place, int32_t 
     return true;
 }
 
-// Runs the sweeps of the bullets, or of the other fast bodies, for the moving
-// bodies [begin, end).
+// Runs the sweeps of the bullets, or of the other fast bodies, or lets the bullets that
+// hang go, for the moving bodies [begin, end).
 static void Sweep(StepWork* w, int32_t stage, int32_t begin, int32_t end)
 {
     m2World* world = w->world;
@@ -423,6 +428,11 @@ static void Sweep(StepWork* w, int32_t stage, int32_t begin, int32_t end)
         if (stage == STAGE_CONTINUOUS)
         {
             m2SolveContinuous(world, first, last);
+            continue;
+        }
+        if (stage == STAGE_LET_GO)
+        {
+            m2LetBulletsGo(world, first, last);
             continue;
         }
         m2SweepFastBodies(world, first, last);
@@ -467,6 +477,7 @@ static void RunStage(void* context, int32_t stage, int32_t begin, int32_t end)
         break;
     case STAGE_CONTINUOUS:
     case STAGE_FAST:
+    case STAGE_LET_GO:
         Sweep(w, stage, begin, end);
         break;
     case STAGE_MEET:
@@ -518,6 +529,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     float h = dt / (float)substepCount;
     float invH = h > 0.0f ? 1.0f / h : 0.0f;
     world->lastInvH = invH;
+    world->solver.substeps = substepCount;
     StepWork w;
     m2StagesBegin(&w.runner, world, RunStage, &w);
     PlanStep(world, &w, h, invH);
@@ -525,7 +537,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
                 JOINT_BLOCK);
     m2StagesRun(&w.runner, STAGE_PREPARE_CONTACTS, LaneBlocks(&w) + Groups(OverflowCount(&w)),
                 LANE_BLOCK);
-    w.freeBullets = m2ListFreeBullets(world, w.movingCount);
+    w.freeBullets = m2ListFreeBullets(world, w.movingCount, &w.bullets);
     for (int32_t sub = 0; sub < substepCount; ++sub)
     {
         Substep(&w, sub);
@@ -540,6 +552,10 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     // Then the fast bodies sweep from where the step began.
     memset(world->solver.leftBoxes, 0, (size_t)world->bodies.maxBodyIndex);
     m2StagesRun(&w.runner, STAGE_FAST, w.movingCount, BULLET_BLOCK);
+    if (w.bullets > 0)
+    {
+        m2StagesRun(&w.runner, STAGE_LET_GO, w.movingCount, BULLET_BLOCK);
+    }
     // And then the bullets meet the bodies that moved.
     if (w.freeBullets > 0)
     {

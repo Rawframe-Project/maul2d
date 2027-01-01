@@ -389,3 +389,20 @@ void m2IntegratePositions(m2World* world, int32_t begin, int32_t end, float h, f
         }
     }
 }
+
+m2Vec2 m2FreeVelocity(const m2World* world, int32_t body)
+{
+    m2BodyKick k = BodyKick(world, body, 1.0f / world->lastInvH);
+    m2Vec2 v = world->solver.startVelocities[body];
+    for (int32_t i = 0; i < world->solver.substeps; ++i)
+    {
+        v.x = m2SaturateF(k.linear.x + k.linearDamping * v.x, M2_SPEED_LIMIT);
+        v.y = m2SaturateF(k.linear.y + k.linearDamping * v.y, M2_SPEED_LIMIT);
+    }
+    uint8_t locks = world->bodies.motionLocks[body];
+    v.x = (locks & M2_LOCK_LINEAR_X) != 0 ? 0.0f : v.x;
+    v.y = (locks & M2_LOCK_LINEAR_Y) != 0 ? 0.0f : v.y;
+    float speed = sqrtf(v.x * v.x + v.y * v.y);
+    float ratio = speed > M2_MAX_LINEAR_SPEED ? M2_MAX_LINEAR_SPEED / speed : 1.0f;
+    return (m2Vec2){ratio * v.x, ratio * v.y};
+}

@@ -1988,6 +1988,35 @@ static void TestCastsAtShapesFarFromTheirBody(void)
     m2DestroyWorld(world);
 }
 
+// A character whose core line crosses a chain's floor is pushed out on its solid side,
+// wherever the origin of the chain's body lies.
+static void TestMoverComesOutOfAChain(void)
+{
+    for (int32_t i = 0; i < 3; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2BodyDef cd = m2DefaultBodyDef();
+        cd.position = (m2Pos2){0.0, i == 2 ? 30.0 : 0.0};
+        cd.rotation = m2MakeRot(i == 1 ? 0.5f : 0.0f);
+        float y = i == 2 ? -30.0f : 0.0f;
+        m2Vec2 points[4] = {{20.0f, y}, {10.0f, y}, {-10.0f, y}, {-20.0f, y}};
+        m2ChainDef chain = m2DefaultChainDef();
+        chain.points = points;
+        chain.count = 4;
+        NewChain(world, NewBody(world, &cd), &chain);
+        m2Capsule pill = {{0.0f, 0.3f}, {0.0f, 1.3f}, 0.3f};
+        m2Vec2 up = {-cd.rotation.s, cd.rotation.c};
+        m2Transform at = {{5.0 * (double)cd.rotation.c, 5.0 * (double)cd.rotation.s - 0.6},
+                          m2MakeRot(0.0f)};
+        m2MoverPlane plane;
+        int32_t count = m2World_CollideMover(world, &pill, at, m2DefaultQueryFilter(), &plane, 1);
+        CHECK(count == 1, "the floor pushes");
+        CHECK(plane.normal.x * up.x + plane.normal.y * up.y > 0.999f, "to its solid side");
+        m2DestroyWorld(world);
+    }
+}
+
 int main(void)
 {
     TestLongFloors();
@@ -2022,6 +2051,7 @@ int main(void)
     TestRayFarFromOrigin();
     TestOverlap();
     TestQueriesAreReadOnly();
+    TestMoverComesOutOfAChain();
 
     if (s_failures > 0)
     {

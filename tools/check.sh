@@ -216,6 +216,7 @@ preset linux-differential
 step "the nightly simulation"
 "$out/linux-clang-20/test_soak" 300000
 "$out/linux-clang-20/test_walk" 200
+"$out/linux-clang-20/test_levels" 1 20000
 
 step "the fuzz targets"
 cmake -B "$out/fuzz" -G Ninja -DCMAKE_C_COMPILER=clang-20 -DMAUL2D_FUZZ=ON \

@@ -7,7 +7,7 @@ body_read: body fpenv object_ids shape world_internal
 body_rows: simd world_internal
 broadphase: contact island pair_search proxies sort world_internal
 buoyancy: fpenv journal math_functions world_internal
-ccd: contact distance fpenv joint_edges kept_contact math_functions one_way pair_search rotation solver_base sweep world_internal
+ccd: contact distance fpenv graph_color integrate joint_edges kept_contact math_functions one_way pair_search proxies rotation solver_base sweep world_internal
 chain: fpenv geometry island journal mass object_ids shape world_internal
 contact: fpenv island kept_contact kept_lanes math_functions object_ids one_way parallel solver_base world_internal
 contact_constraint: solver_base
@@ -16,12 +16,13 @@ contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base
 contact_solver: contact_constraint contact_kernel contact_prepare graph_color joint_solver solver_base world_internal
 core:
 cpu:
-crossing: distance dynamic_tree geometry graph_color joint_edges math_functions one_way pair_search proxies rotation solver_base sweep world_internal
+crossing: ccd distance dynamic_tree geometry graph_color joint_edges math_functions one_way pair_search proxies rotation solver_base sweep world_internal
 decompose: core fpenv geometry
 destruction: body distance fpenv geometry journal object_ids world_internal
 distance: world_internal
 draw: fpenv kept_contact world_internal
 dynamic_tree: core
+fast_sweep: ccd contact distance joint_edges kept_contact math_functions one_way pair_search rotation solver_base sweep world_internal
 format_layout: dynamic_tree geometry journal
 fpenv:
 geometry: core dynamic_tree fpenv math_functions
@@ -53,7 +54,7 @@ kept_lanes: kept_contact simd solver_base world_internal
 manifold: core geometry
 mass: geometry world_internal
 math_functions: core fpenv rotation
-mover: core fpenv one_way query
+mover: core fpenv one_way query sweep
 object_ids: world_internal
 one_way: distance solver_base sweep world_internal
 pair_search: dynamic_tree joint_edges parallel proxies world_internal
