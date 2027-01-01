@@ -388,6 +388,8 @@ jobs:
         run: ./out/linux-clang-20/test_levels 1 20000
       - name: Movers at joints
         run: ./out/linux-clang-20/test_mover 1000 200000
+      - name: One hash, other trees
+        run: ./out/linux-clang-20/test_trees 1000 1500
 
   # Every night: the same scenes in Maul2D and in Box2D v3, fetched at a
   # pinned commit (test/differential). A measure that differs fails unless
