@@ -14,7 +14,9 @@
 
 #include "distance.h"
 #include "fpenv.h"
+#include "math_functions.h"
 #include "one_way.h"
+#include "ray_seam.h"
 #include "tree_sweep.h"
 #include "world_internal.h"
 
@@ -53,6 +55,33 @@ static m2LocalHit RayCastShape(const m2World* world, int32_t shapeIndex, m2Pos2 
     return hit;
 }
 
+m2LocalHit m2MeetShape(const m2World* world, int32_t shapeIndex, m2Pos2 origin, m2Vec2 d,
+                       m2RaySeams* seams)
+{
+    const m2ShapeGeometry* geometry = &world->shapes.shapeGeometry[shapeIndex];
+    m2Transform xf = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]];
+    m2Vec2 rel = {(float)(origin.x - xf.p.x), (float)(origin.y - xf.p.y)};
+    // Inverse-rotate into the body frame.
+    m2Rot back = {xf.q.c, -xf.q.s};
+    m2Vec2 from = m2RotateVec2(back, rel);
+    m2Vec2 way = m2RotateVec2(back, d);
+    m2LocalHit hit = m2RayCastGeometry(geometry, from, way, 1.0f);
+    m2NearPass pass;
+    if (m2PassesNear(geometry, from, way, hit, &pass))
+    {
+        pass.normal = m2RotateVec2(xf.q, pass.normal);
+        pass.shape = shapeIndex;
+        pass.isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
+        if (m2OneWayFaces(world, shapeIndex, xf.q, pass.normal))
+        {
+            m2KeepPass(seams, pass);
+        }
+    }
+    // The point is rebuilt in f64 by the caller from the fraction.
+    hit.normal = m2RotateVec2(xf.q, hit.normal);
+    return hit;
+}
+
 typedef struct m2RayState
 {
     m2Pos2 origin;
@@ -63,7 +92,25 @@ typedef struct m2RayState
     m2Vec2 normal;
     bool hit;
     bool initialOverlap;
+    m2RaySeams seams;
 } m2RayState;
+
+// Canonical winner: strictly closer, or same fraction and a lower shape index.
+M2_NODISCARD static bool TakeIfFirst(m2RayState* ray, int32_t shapeIndex, float fraction,
+                                     m2Vec2 normal)
+{
+    if (ray->hit &&
+        (fraction > ray->fraction || (fraction == ray->fraction && shapeIndex >= ray->shapeIndex)))
+    {
+        return false;
+    }
+    ray->hit = true;
+    ray->fraction = fraction;
+    ray->shapeIndex = shapeIndex;
+    ray->normal = normal;
+    ray->initialOverlap = normal.x == 0.0f && normal.y == 0.0f;
+    return true;
+}
 
 static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray)
 {
@@ -80,24 +127,16 @@ static void RayCastTree(const m2World* world, int32_t treeIndex, m2RayState* ray
         {
             continue;
         }
-        m2LocalHit hit =
-            RayCastShape(world, shapeIndex, ray->origin, ray->translation, ray->fraction);
+        // By itself, whatever the ray has met before: TakeIfFirst compares.
+        m2LocalHit hit = m2MeetShape(world, shapeIndex, ray->origin, ray->translation, &ray->seams);
         m2Rot turn = world->bodies.transforms[world->shapes.shapeBody[shapeIndex]].q;
         if (!hit.hit || !m2OneWayFaces(world, shapeIndex, turn, hit.normal))
         {
             continue; // a ray that begins inside has no normal, so no one-way shape holds it
         }
-        // Canonical winner: strictly closer, or same fraction and a
-        // lower shape index.
-        if (!ray->hit || hit.fraction < ray->fraction ||
-            (hit.fraction == ray->fraction && shapeIndex < ray->shapeIndex))
+        if (TakeIfFirst(ray, shapeIndex, hit.fraction, hit.normal))
         {
-            ray->hit = true;
-            ray->fraction = hit.fraction;
             m2TreeShortenSweep(&sweep, hit.fraction);
-            ray->shapeIndex = shapeIndex;
-            ray->normal = hit.normal;
-            ray->initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
         }
     }
 }
@@ -127,9 +166,15 @@ static m2QueryHit CastRayClosest(const m2World* world, m2Pos2 origin, m2Vec2 tra
     ray.normal = (m2Vec2){0.0f, 0.0f};
     ray.hit = false;
     ray.initialOverlap = false;
+    m2ClearSeams(&ray.seams);
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
         RayCastTree(world, t, &ray);
+    }
+    m2NearPass seam;
+    for (int32_t place = 0; m2NextSeam(&ray.seams, &place, &seam);)
+    {
+        (void)TakeIfFirst(&ray, seam.shape, seam.from, seam.normal);
     }
     if (!ray.hit)
     {
@@ -573,20 +618,6 @@ int32_t m2World_OverlapPolygon(const m2World* world, const m2Polygon* polygon, m
 }
 
 // One shape, the world ray conventions, the one-sided chain law: the
-// The particle projection pass borrows the per-shape kernel (chain
-// one-sided law included) without the tree walk.
-struct m2CastHitInternal m2RayCastShapeIndex(const m2World* world, int32_t shapeIndex,
-                                             m2Pos2 origin, m2Vec2 translation, float maxFraction)
-{
-    m2LocalHit hit = RayCastShape(world, shapeIndex, origin, translation, maxFraction);
-    struct m2CastHitInternal out;
-    out.point = hit.point;
-    out.normal = hit.normal;
-    out.fraction = hit.fraction;
-    out.hit = hit.hit;
-    return out;
-}
-
 // same RayCastShape the world walk uses, minus the walk.
 static m2QueryHit ShapeCastRay(const m2World* world, m2ShapeId shapeId, m2Pos2 origin,
                                m2Vec2 translation)
@@ -675,30 +706,33 @@ static int32_t InsertHitSorted(m2CastHit* hits, int32_t kept, int32_t capacity, 
     return kept < capacity ? kept + 1 : kept;
 }
 
-// One tree leaf of m2World_CastRayAll: false when the shape is dead,
-// filtered out or missed, else the hit in world space.
-M2_NODISCARD static bool RayHitOnShape(const m2World* world, int32_t shapeIndex, m2Pos2 origin,
-                                       m2Vec2 translation, m2QueryFilter filter, m2CastHit* out)
+// Takes the hit on a shape out of the list, if it is there. Returns how many are left.
+static int32_t TakeOut(m2CastHit* hits, int32_t kept, int32_t shapeIndex)
 {
-    if (world->shapes.shapeAlive[shapeIndex] == 0 || !m2QueryShouldSee(world, shapeIndex, filter))
+    int32_t left = 0;
+    for (int32_t i = 0; i < kept; ++i)
     {
-        return false;
+        hits[left] = hits[i];
+        left += (int32_t)hits[i].shapeId.index1 == shapeIndex + 1 ? 0 : 1;
     }
-    m2LocalHit hit = RayCastShape(world, shapeIndex, origin, translation, 1.0f);
-    if (!hit.hit)
-    {
-        return false;
-    }
-    bool initialOverlap = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
-    out->shapeId.index1 = shapeIndex + 1;
-    out->shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
-    out->materialId = world->shapes.shapeMaterialId[shapeIndex];
-    out->isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
-    out->fraction = initialOverlap ? 0.0f : hit.fraction;
-    out->normal = hit.normal;
-    out->point = (m2Pos2){origin.x + (double)out->fraction * (double)translation.x,
-                          origin.y + (double)out->fraction * (double)translation.y};
-    return true;
+    return left;
+}
+
+// A hit on a shape as m2World_CastRayAll lists it.
+static m2CastHit ListedHit(const m2World* world, int32_t shapeIndex, m2Pos2 origin,
+                           m2Vec2 translation, float fraction, m2Vec2 normal)
+{
+    m2CastHit out;
+    bool initialOverlap = normal.x == 0.0f && normal.y == 0.0f;
+    out.shapeId.index1 = shapeIndex + 1;
+    out.shapeId.generation = world->shapes.shapeGenerations[shapeIndex];
+    out.materialId = world->shapes.shapeMaterialId[shapeIndex];
+    out.isSensor = world->shapes.shapeSensor[shapeIndex] != 0;
+    out.fraction = initialOverlap ? 0.0f : fraction;
+    out.normal = normal;
+    out.point = (m2Pos2){origin.x + (double)out.fraction * (double)translation.x,
+                         origin.y + (double)out.fraction * (double)translation.y};
+    return out;
 }
 
 static M2_NOINLINE int32_t WorldCastRayAllWorker(const m2World* world, m2Pos2 origin,
@@ -713,6 +747,8 @@ static M2_NOINLINE int32_t WorldCastRayAllWorker(const m2World* world, m2Pos2 or
     int32_t cap = hits != NULL && capacity > 0 ? capacity : 0;
     int32_t kept = 0;
     int32_t total = 0;
+    m2RaySeams seams;
+    m2ClearSeams(&seams);
 
     for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
     {
@@ -722,17 +758,36 @@ static M2_NOINLINE int32_t WorldCastRayAllWorker(const m2World* world, m2Pos2 or
         int32_t leaf;
         while (m2TreeNextSweep(&sweep, &leaf)) // the whole way: every hit counts
         {
-            m2CastHit out;
-            if (!RayHitOnShape(world, sweep.nodes[leaf].userData, origin, translation, filter,
-                               &out))
+            int32_t shapeIndex = sweep.nodes[leaf].userData;
+            if (world->shapes.shapeAlive[shapeIndex] == 0 ||
+                !m2QueryShouldSee(world, shapeIndex, filter))
+            {
+                continue;
+            }
+            m2LocalHit hit = m2MeetShape(world, shapeIndex, origin, translation, &seams);
+            if (!hit.hit)
             {
                 continue;
             }
             total += 1;
             if (cap > 0)
             {
-                kept = InsertHitSorted(hits, kept, cap, out);
+                kept = InsertHitSorted(
+                    hits, kept, cap,
+                    ListedHit(world, shapeIndex, origin, translation, hit.fraction, hit.normal));
             }
+        }
+    }
+    m2NearPass seam;
+    for (int32_t place = 0; m2NextSeam(&seams, &place, &seam);)
+    {
+        total += seam.isHit ? 0 : 1; // counted with the hit farther on, and listed here instead
+        kept = seam.isHit ? TakeOut(hits, kept, seam.shape) : kept;
+        if (cap > 0)
+        {
+            kept = InsertHitSorted(
+                hits, kept, cap,
+                ListedHit(world, seam.shape, origin, translation, seam.from, seam.normal));
         }
     }
     return total;

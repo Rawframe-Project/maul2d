@@ -20,8 +20,9 @@
 // away.
 // Their license is in LICENSES/MIT-box2d.txt.
 
-#include "query.h"
+#include "ray_seam.h"
 
+#include <float.h>
 #include <math.h>
 
 static float Dot(m2Vec2 a, m2Vec2 b)
@@ -135,46 +136,63 @@ static m2LocalHit RayCastSegment(m2Vec2 p1, m2Vec2 d, float maxFraction, m2Vec2 
 // bound, leaving faces lower the upper bound, and a ray parallel to a
 // face outside it misses. Positions are taken relative to the first
 // vertex, since the polygon may sit far from the body origin.
-static m2LocalHit RayCastSharpPolygon(m2Vec2 p1, m2Vec2 d, float maxFraction, const m2Polygon* poly)
+typedef struct Clip
 {
+    float lower;
+    float upper;      // below lower for a ray that misses
+    int32_t entering; // the face that it comes in by, or -1 when it begins inside
+} Clip;
+
+static Clip ClipToPolygon(m2Vec2 p1, m2Vec2 d, float maxFraction, const m2Polygon* poly,
+                          float wider)
+{
+    const Clip miss = {0.0f, -1.0f, -1};
     m2Vec2 base = poly->vertices[0];
     m2Vec2 start = Sub(p1, base);
-    float lower = 0.0f;
-    float upper = maxFraction;
-    int32_t entering = -1;
+    Clip clip = {0.0f, maxFraction, -1};
     for (int32_t i = 0; i < poly->count; ++i)
     {
         m2Vec2 n = poly->normals[i];
-        float gap = Dot(n, Sub(Sub(poly->vertices[i], base), start)); // > 0 inside
+        float gap = Dot(n, Sub(Sub(poly->vertices[i], base), start)) + wider; // > 0 inside
         float rate = Dot(n, d);
         if (rate == 0.0f)
         {
             if (gap < 0.0f)
             {
-                return s_miss;
+                return miss;
             }
             continue;
         }
         float t = gap / rate;
-        if (rate < 0.0f && t > lower)
+        if (rate < 0.0f && t > clip.lower)
         {
-            lower = t;
-            entering = i;
+            clip.lower = t;
+            clip.entering = i;
         }
-        else if (rate > 0.0f && t < upper)
+        else if (rate > 0.0f && t < clip.upper)
         {
-            upper = t;
+            clip.upper = t;
         }
-        if (upper < lower)
+        if (clip.upper < clip.lower)
         {
-            return s_miss;
+            return miss;
         }
     }
-    if (entering < 0)
+    return clip;
+}
+
+static m2LocalHit RayCastSharpPolygon(m2Vec2 p1, m2Vec2 d, float maxFraction, const m2Polygon* poly)
+{
+    Clip clip = ClipToPolygon(p1, d, maxFraction, poly, 0.0f);
+    if (clip.upper < clip.lower)
+    {
+        return s_miss;
+    }
+    if (clip.entering < 0)
     {
         return StartsInside(p1);
     }
-    m2LocalHit hit = {MulAdd(p1, lower, d), poly->normals[entering], lower, true};
+    m2LocalHit hit = {MulAdd(p1, clip.lower, d), poly->normals[clip.entering], clip.lower, true};
     return hit;
 }
 
@@ -271,5 +289,145 @@ m2LocalHit m2RayCastGeometry(const m2ShapeGeometry* geometry, m2Vec2 p1, m2Vec2 
     }
     default:
         return RayCastPolygon(p1, d, maxFraction, &geometry->polygon);
+    }
+}
+
+// How far from its place the ray may lie near a point of the shape, by the rounding of both:
+// four units in the last place of their coordinates.
+static float RoundingAt(m2Vec2 p1, m2Vec2 v)
+{
+    return 4.8e-7f * (m2AbsF(p1.x) + m2AbsF(p1.y) + m2AbsF(v.x) + m2AbsF(v.y));
+}
+
+// A ray runs along a face, and not into it, when it leans to it by less: about half a degree.
+#define FLAT 0.01f
+
+// The faces of a polygon as a ray comes to them.
+typedef struct Faces
+{
+    int32_t front; // the last of those that it goes in by, or -1; those it runs along apart
+    float gap;     // how far it begins from that one: below 0 behind it
+    bool isAway;   // it begins at or outside of one and leads away from it
+} Faces;
+
+static Faces FacesOf(const m2Polygon* poly, m2Vec2 p1, m2Vec2 d, float flat, float hair)
+{
+    Faces faces = {-1, 0.0f, false};
+    float last = -FLT_MAX;
+    for (int32_t i = 0; i < poly->count; ++i)
+    {
+        float in = -Dot(poly->normals[i], d);
+        float gap = Dot(poly->normals[i], Sub(p1, poly->vertices[i]));
+        faces.isAway = faces.isAway || (gap > -hair && in <= -flat);
+        if (in >= flat && gap / in > last)
+        {
+            last = gap / in;
+            faces.front = i;
+            faces.gap = gap;
+        }
+    }
+    return faces;
+}
+
+M2_NODISCARD static bool PassesPolygon(const m2Polygon* poly, m2Vec2 p1, m2Vec2 d, float length,
+                                       m2LocalHit hit, m2NearPass* pass)
+{
+    // A ray that does not come in flat to a face has not missed an edge before.
+    if (hit.hit && !(m2AbsF(Dot(hit.normal, d)) < FLAT * length && hit.fraction > 0.0f))
+    {
+        return false;
+    }
+    // By the whole extent: a long piece is turned as a whole.
+    float extent = 0.0f;
+    float low = FLT_MAX;
+    float high = -FLT_MAX;
+    for (int32_t i = 0; i < poly->count; ++i)
+    {
+        m2Vec2 v = poly->vertices[i];
+        float side = Cross(d, Sub(v, p1)); // above 0 on the left of the ray
+        extent = m2MaxF(extent, m2AbsF(v.x) + m2AbsF(v.y));
+        low = m2MinF(low, side);
+        high = m2MaxF(high, side);
+    }
+    float hair = RoundingAt(p1, (m2Vec2){extent, 0.0f});
+    if (low > hair * length || high < -hair * length)
+    {
+        return false; // nowhere near, as nearly all
+    }
+    Clip clip = ClipToPolygon(p1, d, 1.0f, poly, hair);
+    if (clip.upper < clip.lower)
+    {
+        return false;
+    }
+    Faces faces = FacesOf(poly, p1, d, FLAT * length, hair);
+    if (faces.isAway)
+    {
+        return false;
+    }
+    pass->from = clip.lower;
+    pass->to = clip.upper + hair / length;
+    pass->normal = faces.front < 0 ? (m2Vec2){0.0f, 0.0f} : poly->normals[faces.front];
+    pass->isLeft = low + high > 0.0f;
+    pass->stops = faces.front >= 0 && faces.gap >= -hair;
+    return true;
+}
+
+// The same for a segment: the ray crosses its line past one of the ends. A link of a chain has
+// a front, on the right of it. Of a segment that the ray begins on, within its rounding, no
+// one can tell whether the ray goes through or away, and it runs free.
+M2_NODISCARD static bool PassesSegment(const m2Segment* s, bool isLink, m2Vec2 p1, m2Vec2 d,
+                                       float length, m2NearPass* pass)
+{
+    m2Vec2 e = Sub(s->point2, s->point1);
+    float denom = Cross(d, e);
+    if (denom == 0.0f)
+    {
+        return false;
+    }
+    float u = Cross(Sub(s->point1, p1), d) / denom;
+    float size = sqrtf(Dot(e, e));
+    float hair = m2MaxF(RoundingAt(p1, s->point1), RoundingAt(p1, s->point2));
+    float over = m2MaxF(-u, u - 1.0f) * size;
+    float sine = m2AbsF(denom) / (size * length);
+    // A ray that comes flat crosses the line far past the end, and is near only to the end.
+    float atEnd = Dot(Sub(u < 0.0f ? s->point1 : s->point2, p1), d) / length / length;
+    if (over * sine > hair || atEnd > 1.0f || atEnd < -hair / length)
+    {
+        return false;
+    }
+    m2Vec2 n = {e.y / size, -e.x / size};
+    float height = Dot(n, Sub(p1, s->point1));
+    bool isFront = Dot(n, d) < 0.0f;
+    pass->from = atEnd - hair / length;
+    pass->to = atEnd + hair / length;
+    pass->normal = isFront ? n : (m2Vec2){-n.x, -n.y};
+    pass->isLeft = Cross(d, Sub(u < 0.0f ? s->point2 : s->point1, p1)) > 0.0f;
+    pass->stops = isLink ? isFront && height >= -hair : (isFront ? height : -height) > hair;
+    pass->isBehind = isLink && !pass->stops;
+    return true;
+}
+
+bool m2PassesNear(const m2ShapeGeometry* geometry, m2Vec2 p1, m2Vec2 d, m2LocalHit hit,
+                  m2NearPass* pass)
+{
+    pass->isBehind = false;
+    pass->isHit = hit.hit;
+    float length = sqrtf(Dot(d, d));
+    if (!(length > 0.0f))
+    {
+        return false;
+    }
+    switch (geometry->type)
+    {
+    case m2_polygonShape:
+        return geometry->polygon.radius == 0.0f &&
+               PassesPolygon(&geometry->polygon, p1, d, length, hit, pass);
+    case m2_segmentShape:
+        return !hit.hit && PassesSegment(&geometry->segment, false, p1, d, length, pass);
+    case m2_chainSegmentShape:
+        return !hit.hit &&
+               PassesSegment(&geometry->chainSegment.segment, true, p1, d, length, pass);
+    default:
+        return false; // where round shapes meet they overlap
     }
 }

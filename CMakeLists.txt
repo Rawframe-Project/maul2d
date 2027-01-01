@@ -133,6 +133,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/query_proxy.c
     src/proxies.c
     src/ray_cast.c
+    src/ray_seam.c
     src/shape.c
     src/shape_read.c
     src/snapshot.c

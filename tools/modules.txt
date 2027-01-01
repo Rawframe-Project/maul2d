@@ -66,9 +66,10 @@ particle_pairs: particle world_internal
 particle_solver: body dynamic_tree one_way particle query world_internal
 platform_time: world_internal
 proxies: dynamic_tree geometry world_internal
-query: distance fpenv one_way tree_sweep world_internal
+query: distance fpenv math_functions one_way ray_seam tree_sweep world_internal
 query_proxy: math_functions one_way query
-ray_cast: query
+ray_cast: ray_seam
+ray_seam: world_internal
 rotation: core
 shape: broadphase distance fpenv island journal mass object_ids one_way proxies world_internal
 shape_read: fpenv object_ids shape world_internal

@@ -449,6 +449,15 @@ static int32_t LowestShapes(const m2World* world, const m2NearShapes* near, m2Aa
     return count;
 }
 
+// Whether a surface is crossed before the best so far. One that the particle begins inside of,
+// without a normal, is not crossed.
+M2_NODISCARD static bool IsFirst(int32_t shape, float fraction, m2Vec2 normal, int32_t best,
+                                 float bestFraction)
+{
+    return (normal.x != 0.0f || normal.y != 0.0f) &&
+           (fraction < bestFraction || (fraction == bestFraction && shape < best));
+}
+
 // The first body surface a particle's move for this step would cross:
 // the fraction of the move and the surface normal; -1 if none. A
 // particle already inside a body is left to the pressure.
@@ -459,18 +468,29 @@ static int32_t FirstCrossing(const m2World* world, const m2NearShapes* near, m2P
     int32_t count = LowestShapes(world, near, MoveBox(from, move), shapes);
     int32_t best = -1;
     *fraction = 1.0f;
+    m2RaySeams seams;
+    m2ClearSeams(&seams);
     for (int32_t h = 0; h < count; ++h)
     {
         int32_t shape = shapes[h];
-        struct m2CastHitInternal hit = m2RayCastShapeIndex(world, shape, from, move, 1.0f);
-        bool inside = hit.normal.x == 0.0f && hit.normal.y == 0.0f;
+        m2LocalHit hit = m2MeetShape(world, shape, from, move, &seams);
         m2Rot q = world->bodies.transforms[world->shapes.shapeBody[shape]].q;
-        if (hit.hit && !inside && m2OneWayFaces(world, shape, q, hit.normal) &&
-            (hit.fraction < *fraction || (hit.fraction == *fraction && shape < best)))
+        if (hit.hit && m2OneWayFaces(world, shape, q, hit.normal) &&
+            IsFirst(shape, hit.fraction, hit.normal, best, *fraction))
         {
             *fraction = hit.fraction;
             *normal = hit.normal;
             best = shape;
+        }
+    }
+    m2NearPass seam;
+    for (int32_t place = 0; m2NextSeam(&seams, &place, &seam);)
+    {
+        if (IsFirst(seam.shape, seam.from, seam.normal, best, *fraction))
+        {
+            *fraction = seam.from;
+            *normal = seam.normal;
+            best = seam.shape;
         }
     }
     return best;
