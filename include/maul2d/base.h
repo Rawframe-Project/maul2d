@@ -71,7 +71,7 @@ extern "C"
 #define M2_VERSION_MAJOR 1
 // x-release-please-end
 // x-release-please-start-minor
-#define M2_VERSION_MINOR 15
+#define M2_VERSION_MINOR 16
 // x-release-please-end
 // x-release-please-start-patch
 #define M2_VERSION_PATCH 0

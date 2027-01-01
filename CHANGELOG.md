@@ -9,6 +9,74 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.16.0](https://github.com/Rawframe-Project/maul2d/compare/v1.15.0...v1.16.0) (2027-01-01)
+
+This release adds platforms that hold from one side only, and makes hits hold: a fast body no longer flies through a bullet, a round bullet stays in front of what strikes it, and nothing round goes through a flat wall that it meets at a flat angle any more. Joints, water, casts and worlds in which most bodies sleep take much less work. Results change where bullets fly, where bodies move fast near static shapes, where water touches a shape, where a joint has no body to move, and below 240 substeps a second. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.15 are refused by their version.
+
+### Added
+
+- **One-way shapes** ([#511](https://github.com/Rawframe-Project/maul2d/issues/511), [#524](https://github.com/Rawframe-Project/maul2d/pull/524)): set `m2ShapeDef.oneWay`, or call `m2Shape_SetOneWay`, and a shape holds only what it would push within 45 degrees of its direction. A character jumps through a platform from below and lands on top; bullets, water, casts and the mover follow the same rule. `oneWayMargin` says how deep something may already be in and still be held. In a world without one-way shapes nothing moves otherwise.
+
+### Changed
+
+- **Sleeping bodies cost almost nothing** ([#505](https://github.com/Rawframe-Project/maul2d/issues/505), [#512](https://github.com/Rawframe-Project/maul2d/pull/512)): a step passed over every sleeper, its contacts and its islands. Now it lists what moves. One ball awake among 2,000 sleepers takes 0.005 ms a step instead of 0.035. **No result changes by it,** in no world: there is nothing to look for or to tune again.
+- **Bullets and bodies that move** ([#491](https://github.com/Rawframe-Project/maul2d/issues/491), [#495](https://github.com/Rawframe-Project/maul2d/pull/495)): a bullet in flight now meets the bodies that cross its way, however fast they are and however slow it is. Of 300 shots at a ragdoll thrown at 80 m/s 263 never touched it; now all do, and up to 13 miss one that also turns at 10 rad/s. `m2Body_EnableBullet` says when it holds and when not: the bullet must touch nothing, and the body must be no lighter than about three quarters of it.
+- **What it costs:** each bullet in flight takes about as long as four other bodies. In a world of 4,000 moving boxes, 100 bullets add 10% to a step (0.40 to 0.44 ms) and 1,000 double it (0.80 ms). In 1.15.0 they added 2% and 21%, and missed. For hundreds of shots at once, rays or casts are cheaper. Worlds without bullets pay nothing.
+- **Joints in lanes** ([#525](https://github.com/Rawframe-Project/maul2d/pull/525)): revolute joints with springs, motors or limits, and distance joints of every sort, are solved eight at a time, as plain revolute joints were. A step of 150 ragdolls takes 43% fewer instructions, one of ropes 33% and one of a cloth 47 to 60%. **No result changes.** A world with the default capacities holds about 125 KB more for it.
+- **Casts** ([#520](https://github.com/Rawframe-Project/maul2d/pull/520)): the closest cast of a circle, a capsule or a box goes along its line and stops looking behind what it hit. In a pile of 3,000 bodies a cast of 20 to 100 m takes over 40 times fewer instructions, a ray 45% fewer. Short casts cost what they did.
+- **Water and contacts** ([#519](https://github.com/Rawframe-Project/maul2d/pull/519), [#526](https://github.com/Rawframe-Project/maul2d/pull/526)): a step of falling water takes 46% less time and one of water at rest 19%. No result changes.
+- **Fewer than 240 substeps a second** ([#530](https://github.com/Rawframe-Project/maul2d/pull/530)): contacts and joints are only as stiff as the substeps can carry. At 30 Hz with 4 substeps a hanging bridge of 30 planks swung at 29 m/s after 20 seconds and a net of boxes tore itself apart; now the bridge sways out as at 60 Hz and the net hangs still. Columns of four boxes no longer shake for good. The price is that boxes lie deeper in each other there; see below. Joints change below 240 substeps a second and contacts below 160; **at the defaults, 60 Hz with 4 substeps, this changes no bit.** A step of 0.0167 s is a hair below them.
+
+### Fixed
+
+- **Characters on chain floors** ([#531](https://github.com/Rawframe-Project/maul2d/issues/531), [#533](https://github.com/Rawframe-Project/maul2d/pull/533)): a character whose origin lies at its feet fell through a chain floor within half a second, in every release since 1.0.0, while one with its origin in the middle was held. The mover, the shape casts and the overlaps now ask where the shape is. So queries of shapes off their origin can answer otherwise at a chain; those of centered shapes, and at everything else, answer as before. A character with its origin over its head is let go once its middle is under the chain, where it was held until the head was. One that lands so hard that the core line of its capsule crosses the chain in one move is pushed away from the origin of the chain's body, which can be sideways; with the origin at the feet it fell through before ([#532](https://github.com/Rawframe-Project/maul2d/issues/532)).
+- **Casts far away and at long floors** ([#521](https://github.com/Rawframe-Project/maul2d/issues/521), [#523](https://github.com/Rawframe-Project/maul2d/issues/523), [#522](https://github.com/Rawframe-Project/maul2d/pull/522)): a shape cast at something 30 km away or more could tell an overlap at the start or miss it, and one down at a floor of 4 km or more told an overlap from any height. Now the hit is right out to 1,000 km. A start within a millionth of the distance to a floor's far corner is still told as an overlap.
+- **Walls met at a flat angle** ([#513](https://github.com/Rawframe-Project/maul2d/issues/513), [#518](https://github.com/Rawframe-Project/maul2d/pull/518)): a body that came at a wall at 2 to 12 degrees could go through it. Bullets did so since 0.1.0, ordinary fast bodies since 1.6.0. A ball of 5 cm at 200 m/s against a wall of 10 cm passed in up to 39 of 50 shots; now no ball passes, at any angle, nor do they at the edges of round posts.
+- **Bullets that a fast body strikes** ([#495](https://github.com/Rawframe-Project/maul2d/pull/495)): one that a thin plate struck could lie behind the plate a step later. A ball now stays in front, at every speed and thickness tried. A tilted box is far better off, but not safe (see below), and a plate about as light as the bullet can spin round under the blow and leave it on the other side.
+- **Shots from a fast car** ([#495](https://github.com/Rawframe-Project/maul2d/pull/495)): of 200 bullets fired ahead from a car at 20 to 80 m/s, 31 to 65 were caught by the car itself. Now none is.
+- **A wall with the bullet flag** ([#495](https://github.com/Rawframe-Project/maul2d/pull/495)): a static or kinematic body that had `enableBullet` set, from a copied def, stopped no bullet. It is a wall like any other now.
+- **Fast wheels** ([#518](https://github.com/Rawframe-Project/maul2d/pull/518)): a wheel that is not quite round lost 5% of its way at 40 m/s, which the notes of 1.15.0 named as open. It loses none now.
+- **Long shapes** ([#514](https://github.com/Rawframe-Project/maul2d/issues/514), [#517](https://github.com/Rawframe-Project/maul2d/pull/517)): close to a shape of 40 m and more, casts, overlaps, the mover and water could measure up to 2 cm wrong or take a near miss for a touch. Now they are right to 0.1 mm at 100 m.
+- **Water in exact columns** ([#517](https://github.com/Rawframe-Project/maul2d/pull/517)): drops let go one above the other, as from a tap, could stand as a tower for good. They fall apart now.
+- **Joints with nothing to move** ([#507](https://github.com/Rawframe-Project/maul2d/pull/507), [#509](https://github.com/Rawframe-Project/maul2d/pull/509)): a joint with a disabled body, or with no dynamic one, reported a load, and one with a break limit could break by it. It rests without a load now.
+
+### If you tuned a game by the old behavior
+
+- **Below 160 substeps a second piles lie deeper,** as at 30 Hz with 4 substeps or 60 Hz with 2. A column of ten boxes of 1 m sinks in by 58 mm at either, no longer 33. In a heap, more pairs overlap by more than a tenth of a box:
+
+  | Heap, after 40 seconds at 30 Hz | 1.15.0, 4 substeps | 1.16.0, 4 | 1.16.0, 8 | Box2D 3.1.1, 4 |
+  | --- | ---: | ---: | ---: | ---: |
+  | 10,000 boxes of 50 cm | 1,773 | 5,241 | 2,117 | 12,506 |
+  | 10,000 boxes of 24 to 70 cm | 3,583 | 7,076 | 3,971 | 13,868 |
+  | 5,000 bricks | 2,282 | 3,796 | 2,400 | 6,745 |
+
+  A game that wants its heaps about as they were takes 8 substeps at 30 Hz. At 60 Hz with 4 substeps, the defaults, nothing changes: from 160 substeps a second on contacts are as stiff as before.
+- Shots and thrown bodies hit more often. Look again at damage, and at walls that players may have learned to shoot through.
+- A heavy body that hits a bullet can press it through a thin plate that rises toward the two. Of the blows that land it is about twice as many as before, since many more land: 37 to 71 of 300 shots with 100 or 1,000 times the bullet's mass. Plates that stand hold.
+
+### Still open
+
+- A bullet with corners that a fast thin plate strikes at an angle can still end behind the plate, or behind a wall that comes toward it: of 60 boxes of 10 cm at rest none up to 10 m/s, 3 at 20 m/s, 17 at 40 and 27 at 80 ([#515](https://github.com/Rawframe-Project/maul2d/issues/515)). In 1.15.0 it was 39 to 60 from 10 m/s on.
+- A box that spins half a turn a step can pass a wall of 1 cm ([#516](https://github.com/Rawframe-Project/maul2d/issues/516)).
+- **Chains:** a fast body can fall through a chain floor, bullets with corners more often than others, and a fast body can hang in the air at a chain's corner ([#532](https://github.com/Rawframe-Project/maul2d/issues/532)). Both are older than this release. The mend is the next piece of work.
+- Against a wall of 400 m in one piece, some balls of 1 cm at 400 m/s still pass 1 cm.
+- A body lighter than a bullet, and the others that `m2Body_EnableBullet` lists, can pass it as before.
+
+### Cost
+
+Milliseconds a step with one worker, before and after the change that is meant, taken by turns:
+
+| World | Before | After |
+| --- | ---: | ---: |
+| 2,000 sleepers and one ball awake | 0.035 | 0.005 |
+| Water, falling | 0.108 | 0.058 |
+| Water, at rest | 0.402 | 0.325 |
+| 4,000 moving boxes | 0.402 | 0.401 |
+| The same with 100 bullets | 0.409 | 0.443 |
+| The same with 1,000 bullets | 0.486 | 0.802 |
+
+The joints, the casts and the memory of a step are given as counts of instructions above, since their times are not taken yet.
+
 ## [1.15.0](https://github.com/Rawframe-Project/maul2d/compare/v1.14.0...v1.15.0) (2026-12-28)
 
 This release mends balls that roll fast: they could sink into the ground, or stand still for good. A step also no longer takes memory from the C library in large worlds. Results change wherever a circle, a capsule or a rounded polygon turns while it touches something; worlds without such shapes go on as before, with the same hashes. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.14 are refused by their version.
