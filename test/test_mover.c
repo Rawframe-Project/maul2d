@@ -340,14 +340,19 @@ static m2World* Hills(const m2Vec2 way[HILL + 1], Ground ground, int32_t order)
     m2BodyId body = NewBody(world, &bd);
     if (ground == ground_chain)
     {
-        m2Vec2 back[HILL + 1]; // solid on the left of the way along it
+        // Solid on the left of the way along it. The first and the last point only lead on.
+        m2Vec2 back[HILL + 3];
         for (int32_t i = 0; i <= HILL; ++i)
         {
-            back[i] = way[HILL - i];
+            back[i + 1] = way[HILL - i];
         }
+        m2Vec2 a = way[0];
+        m2Vec2 b = way[HILL];
+        back[0] = (m2Vec2){2.0f * b.x - way[HILL - 1].x, 2.0f * b.y - way[HILL - 1].y};
+        back[HILL + 2] = (m2Vec2){2.0f * a.x - way[1].x, 2.0f * a.y - way[1].y};
         m2ChainDef cd = m2DefaultChainDef();
         cd.points = back;
-        cd.count = HILL + 1;
+        cd.count = HILL + 3;
         m2ChainId chain;
         CHECK(m2CreateChain(world, body, &cd, &chain) == m2_success, "the chain is in");
         return world;
@@ -421,9 +426,13 @@ static Walker OverHills(const m2Vec2 way[HILL + 1], Ground ground, int32_t order
     return walker;
 }
 
-// A mover that stands near a bend is not lifted, one that walks either way stays at the
-// ground, tiles carry it as a chain does, and it does not matter in which order they were
-// made.
+// A round foot over a short piece at a bend stands on the line across it when it would sink
+// in by this much at most: SINK in src/mover_seam.c. So much can a mover be lifted there, once.
+#define LIFTED 0.001f
+
+// A mover that stands near a bend is lifted no more than that, one that walks either way
+// stays at the ground, tiles carry it as a chain does, and it does not matter in which order
+// they were made.
 static void TestOverHills(int64_t first, int64_t count)
 {
     int32_t lifted = 0;
@@ -454,7 +463,7 @@ static void TestOverHills(int64_t first, int64_t count)
                 Ground ground = k < 6 ? (Ground)(k / 3) : ground_mixed;
                 walker = OverHills(way, ground, k % 3, atStart, speed, &lift, &off);
             }
-            lifted += lift > 0.0002f ? 1 : 0;
+            lifted += lift > LIFTED ? 1 : 0;
             left += off > 0.02f ? 1 : 0;
             parted += fabs(walker.at.p.x - onChain.at.p.x) > 0.001 ? 1 : 0;
             parted += fabs(walker.at.p.y - onChain.at.p.y) > 0.001 ? 1 : 0;
@@ -468,7 +477,7 @@ static void TestOverHills(int64_t first, int64_t count)
             printf("hills %lld\n", (long long)i);
         }
     }
-    CHECK(lifted == 0, "nobody that stands near a bend is lifted");
+    CHECK(lifted == 0, "nobody that stands near a bend is lifted by more than a foot sinks in");
     CHECK(left == 0, "nobody that walks leaves the ground");
     CHECK(parted == 0, "tiles carry a mover as a chain does");
     CHECK(reordered == 0, "the order that tiles were made in does not matter");
