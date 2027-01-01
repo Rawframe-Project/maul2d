@@ -355,6 +355,20 @@ static float ShapesImpact(const m2World* world, const BulletMove* m, int32_t sha
     return minT;
 }
 
+// The impact on a shape that the bounding circle does not touch at the start. Against one
+// that stands the circle decides. Against one that moves it only tells whether they meet, and
+// that by itself, whatever the bullet met before: a sweep stops at its first look within the
+// target, and a corner's may come a hair before its circle's.
+static float ApartImpact(const m2World* world, const BulletMove* m, int32_t shape, float minT)
+{
+    if (m2BodyStands(world, world->shapes.shapeBody[shape]))
+    {
+        return EarliestImpact(world, m, shape, minT);
+    }
+    bool meets = EarliestImpact(world, m, shape, 1.0f) < 1.0f;
+    return meets ? ShapesImpact(world, m, shape, minT) : minT;
+}
+
 // Whether the shape or one of the bullet's is one-way: where they meet decides then,
 // which the bounding circle does not know.
 M2_NODISCARD static bool MeetsOneWay(const m2World* world, int32_t body, int32_t shape)
@@ -389,9 +403,7 @@ static float ImpactOn(const m2World* world, const BulletMove* m, int32_t shape, 
         }
         if (!MeetsOneWay(world, m->body, shape))
         {
-            float circle = EarliestImpact(world, m, shape, minT);
-            bool stands = m2BodyStands(world, world->shapes.shapeBody[shape]);
-            return stands || circle >= minT ? circle : ShapesImpact(world, m, shape, minT);
+            return ApartImpact(world, m, shape, minT);
         }
     }
     bool isLink = world->shapes.shapeGeometry[shape].type == m2_chainSegmentShape;

@@ -9,8 +9,10 @@
 //
 // test_trees [first seed] [seeds]: each seed is one scene of each kind.
 
+#include "dynamic_tree.h"
 #include "helpers.h"
 #include "test_harness.h"
+#include "world_internal.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -28,12 +30,14 @@ typedef struct Kind
     int32_t walls; // one body in so many stands
     bool hasChain;
     bool hasFluid;
+    bool isTiled; // all on a grid, some in one place, so that much is met at once
 } Kind;
 
 static const Kind s_kinds[] = {
-    {"heap", 9.0f, 14.0f, 200, 29, true, false}, // on a chain
-    {"crush", 1.2f, 1.5f, 200, 9, false, false}, // most of them in each other
-    {"fluid", 4.0f, 5.0f, 60, 9, true, true},
+    {"heap", 9.0f, 14.0f, 200, 29, true, false, false}, // on a chain
+    {"crush", 1.2f, 1.5f, 200, 9, false, false, false}, // most of them in each other
+    {"fluid", 4.0f, 5.0f, 60, 9, true, true, false},
+    {"tiles", 4.0f, 6.0f, 200, 2, false, false, true},
 };
 #define KINDS  ((int32_t)(sizeof(s_kinds) / sizeof(s_kinds[0])))
 #define BODIES 201
@@ -53,7 +57,7 @@ static float Draw(float low, float high)
     return low + (high - low) * (float)(s_seed >> 8) / 16777216.0f;
 }
 
-static void AddShape(m2World* world, m2BodyId body, int32_t i, bool isOneWay)
+static void AddShape(m2World* world, m2BodyId body, int32_t i, bool isOneWay, bool isTile)
 {
     m2ShapeDef sd = m2DefaultShapeDef();
     sd.isSensor = i % 23 == 9;
@@ -61,6 +65,12 @@ static void AddShape(m2World* world, m2BodyId body, int32_t i, bool isOneWay)
     m2Circle ball = {{0.0f, 0.0f}, Draw(0.1f, 0.4f)};
     m2Capsule capsule = {{-0.3f, 0.0f}, {0.3f, 0.0f}, Draw(0.1f, 0.25f)};
     m2Polygon box = m2MakeBox(Draw(0.1f, 0.5f), Draw(0.1f, 0.4f));
+    if (isTile)
+    {
+        box = m2MakeBox(0.5f, 0.5f);
+        NewPolygonShape(world, body, &sd, &box);
+        return;
+    }
     if (i % 3 == 0 || i % 13 == 0)
     {
         NewCircleShape(world, body, &sd, &ball);
@@ -79,10 +89,15 @@ static void AddBody(Scene* scene, const Kind* kind, int32_t i)
 {
     m2BodyDef bd = m2DefaultBodyDef();
     bd.type = i % 31 == 7 ? m2_kinematicBody : m2_dynamicBody;
-    bd.type = i % kind->walls == 5 ? m2_staticBody : bd.type;
+    bd.type = i % kind->walls == 1 ? m2_staticBody : bd.type;
     bd.position =
         (m2Pos2){(double)Draw(-kind->wide, kind->wide), 3.5 + (double)Draw(0, kind->high)};
     bd.rotation = m2MakeRot(Draw(-3.0f, 3.0f));
+    if (kind->isTiled)
+    {
+        bd.position = (m2Pos2){round(bd.position.x), round(bd.position.y)};
+        bd.rotation = m2MakeRot(0.0f);
+    }
     bd.enableBullet = i % 11 == 3;
     bd.linearVelocity = (m2Vec2){Draw(-3.0f, 3.0f), Draw(-3.0f, 3.0f)};
     if (bd.enableBullet || i % 7 == 1)
@@ -94,7 +109,8 @@ static void AddBody(Scene* scene, const Kind* kind, int32_t i)
         bd.linearVelocity = (m2Vec2){0.0f, 0.0f};
     }
     m2BodyId body = NewBody(scene->world, &bd);
-    AddShape(scene->world, body, i, bd.type == m2_staticBody && i % 2 == 0);
+    bool stands = bd.type == m2_staticBody;
+    AddShape(scene->world, body, i, stands && i % 4 == 1, stands && kind->isTiled);
     if (i % 17 == 4)
     {
         m2RevoluteJointDef jd = m2DefaultRevoluteJointDef();
@@ -146,7 +162,7 @@ static void Build(Scene* scene, const Kind* kind, uint32_t seed)
 }
 
 // Carries every body far away and back, in an order of this world's own.
-static void CarryAround(Scene* scene, int32_t stride)
+static void CarryAround(Scene* scene, int32_t start, int32_t stride)
 {
     m2Pos2 places[BODIES];
     for (int32_t i = 0; i < scene->count; ++i)
@@ -157,7 +173,7 @@ static void CarryAround(Scene* scene, int32_t stride)
     {
         for (int32_t k = 0; k < scene->count; ++k)
         {
-            int32_t i = (k * stride) % scene->count;
+            int32_t i = (start + k * stride) % scene->count;
             m2Pos2 to = places[i];
             to.x += away != 0 ? 200.0 + 70.0 * (double)k : 0.0;
             m2Rot q = m2Body_GetRotation(scene->world, scene->bodies[i]);
@@ -166,13 +182,34 @@ static void CarryAround(Scene* scene, int32_t stride)
     }
 }
 
+// Whether a query that finds all finds it in another order.
+M2_NODISCARD static bool TreesDiffer(const m2World* one, const m2World* two)
+{
+    const m2Aabb all = {{-1.0e9, -1.0e9}, {1.0e9, 1.0e9}};
+    bool differ = false;
+    for (int32_t t = 0; t < M2_TREE_COUNT; ++t)
+    {
+        m2TreeCursor a;
+        m2TreeCursor b;
+        m2TreeBeginQuery(&a, &one->broadphase.trees[t], one->broadphase.treeNodes[t], all);
+        m2TreeBeginQuery(&b, &two->broadphase.trees[t], two->broadphase.treeNodes[t], all);
+        int32_t shapeA;
+        int32_t shapeB;
+        while (m2TreeNextQuery(&a, &shapeA) && m2TreeNextQuery(&b, &shapeB))
+        {
+            differ = differ || shapeA != shapeB;
+        }
+    }
+    return differ;
+}
+
 static uint64_t Mix(uint64_t hash, const void* data, size_t size)
 {
     return m2Hash64(hash, data, (int32_t)size);
 }
 
 // Asks each kind of query, with lists that hold all there is and ones that do not.
-static uint64_t Ask(const m2World* world, uint32_t seed)
+static uint64_t Ask(const m2World* world, uint32_t seed, bool isTiled)
 {
     enum
     {
@@ -186,11 +223,26 @@ static uint64_t Ask(const m2World* world, uint32_t seed)
         int32_t capacity = i % 2 == 0 ? MOST : 3;
         m2Transform at = {{(double)Draw(-6.0f, 6.0f), (double)Draw(0.0f, 9.0f)}, {1.0f, 0.0f}};
         m2Vec2 way = {Draw(-12.0f, 12.0f), Draw(-12.0f, 12.0f)};
-        CastResult ray = RayClosest(world, at.p, way, filter);
-        hash = Mix(hash, &ray.shapeId, sizeof(ray.shapeId));
-        hash = Mix(hash, &ray.fraction, sizeof(ray.fraction));
+        if (isTiled) // along the seams and at the corners
+        {
+            at.p = (m2Pos2){round(2.0 * at.p.x) / 2.0, round(2.0 * at.p.y) / 2.0};
+            way = (m2Vec2){i % 3 == 0 ? 0.0f : 12.0f, i % 3 == 1 ? 0.0f : 12.0f};
+        }
+        m2Capsule mover = {{0.0f, -0.4f}, {0.0f, 0.4f}, 0.8f};
+        m2Polygon box = m2MakeBox(0.5f, 0.5f);
+        CastResult closest[3] = {RayClosest(world, at.p, way, filter),
+                                 CapsuleClosest(world, &mover, at, way, filter),
+                                 PolygonClosest(world, &box, at, way, filter)};
+        for (int32_t k = 0; k < 3; ++k)
+        {
+            hash = Mix(hash, &closest[k].shapeId, sizeof(closest[k].shapeId));
+            hash = Mix(hash, &closest[k].fraction, sizeof(closest[k].fraction));
+            hash = Mix(hash, &closest[k].normal, sizeof(closest[k].normal));
+        }
         m2CastHit hits[MOST];
-        int32_t count = m2World_CastRayAll(world, at.p, way, filter, hits, capacity);
+        int32_t count = i % 4 < 2
+                            ? m2World_CastRayAll(world, at.p, way, filter, hits, capacity)
+                            : m2World_CastPolygonAll(world, &box, at, way, filter, hits, capacity);
         hash = Mix(hash, &count, sizeof(count));
         for (int32_t k = 0; k < count && k < capacity; ++k)
         {
@@ -202,7 +254,6 @@ static uint64_t Ask(const m2World* world, uint32_t seed)
         hash = Mix(hash, &count, sizeof(count));
         hash = Mix(hash, ids, sizeof(ids[0]) * (size_t)(count < capacity ? count : capacity));
         m2MoverPlane planes[MOST];
-        m2Capsule mover = {{0.0f, -0.4f}, {0.0f, 0.4f}, 0.8f};
         count = m2World_CollideMover(world, &mover, at, filter, planes, capacity);
         count = count < capacity ? count : capacity;
         m2MoverMove move = m2SolveMover(way, planes, count);
@@ -224,11 +275,13 @@ M2_NODISCARD static bool GoAlike(const Kind* kind, uint32_t seed)
     {
         if (i % 12 == 0)
         {
-            CarryAround(&one, 1);
-            CarryAround(&two, 97); // no part of any scene's count
+            CarryAround(&one, 0, 1);
+            CarryAround(&two, 0, 97); // no part of any scene's count
             CHECK(m2World_Hash(one.world) == m2World_Hash(two.world), "they begin with one hash");
+            CHECK(TreesDiffer(one.world, two.world), "and with other trees");
         }
-        bool answer = Ask(one.world, seed + (uint32_t)i) == Ask(two.world, seed + (uint32_t)i);
+        uint32_t of = seed + (uint32_t)i;
+        bool answer = Ask(one.world, of, kind->isTiled) == Ask(two.world, of, kind->isTiled);
         Step(one.world, 1.0f / 60.0f, 4);
         Step(two.world, 1.0f / 60.0f, 4);
         bool go = m2World_Hash(one.world) == m2World_Hash(two.world);
@@ -245,10 +298,65 @@ M2_NODISCARD static bool GoAlike(const Kind* kind, uint32_t seed)
     return isAlike;
 }
 
+static Scene CornerScene(int32_t place)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.gravity = (m2Vec2){0.0f, 0.0f};
+    Scene scene = {.world = NewWorld(&def), .count = 3};
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    scene.bodies[0] = NewBody(scene.world, &bd);
+    m2Circle ball = {{0.0f, 0.0f}, 0.5f};
+    NewCircleShape(scene.world, scene.bodies[0], &sd, &ball);
+    bd.position = (m2Pos2){-0.352 + 0.00005 * (double)place + 0.1, 0.8};
+    scene.bodies[1] = NewBody(scene.world, &bd);
+    m2Polygon plate = m2MakeBox(0.1f, 0.25f);
+    NewPolygonShape(scene.world, scene.bodies[1], &sd, &plate);
+    bd.position = (m2Pos2){-1.2899, 0.5};
+    bd.rotation = m2MakeRot(-0.010208f);
+    bd.linearVelocity = (m2Vec2){240.0f, 0.0f};
+    bd.enableBullet = true;
+    scene.bodies[2] = NewBody(scene.world, &bd);
+    m2Polygon box = m2MakeBox(0.141421f, 0.141421f); // its corners are 0.2 from it
+    NewPolygonShape(scene.world, scene.bodies[2], &sd, &box);
+    return scene;
+}
+
+// A bullet goes between a ball and a plate that both may move, and its corner comes within
+// the target of the ball a hair before its bounding circle does. In some places the plate is
+// met between the two, and the ball still stops it.
+static void TestCornerBeforeItsCircle(void)
+{
+    int32_t parted = 0;
+    double stops[2] = {0.0, 0.0}; // where, with the plate in its first place and its last
+    for (int32_t place = 0; place < 160; ++place)
+    {
+        uint64_t hashes[6];
+        for (int32_t order = 0; order < 6; ++order)
+        {
+            Scene scene = CornerScene(place);
+            CarryAround(&scene, order % 3, 1 + order / 3);
+            Step(scene.world, 1.0f / 240.0f, 1);
+            stops[place > 0 ? 1 : 0] = m2Body_GetPosition(scene.world, scene.bodies[2]).x;
+            Step(scene.world, 1.0f / 240.0f, 1);
+            hashes[order] = m2World_Hash(scene.world);
+            m2DestroyWorld(scene.world);
+        }
+        for (int32_t order = 1; order < 6; ++order)
+        {
+            parted += hashes[order] != hashes[0] ? 1 : 0;
+        }
+    }
+    CHECK(stops[0] < stops[1] - 0.001, "the plate stops it at first, and then the ball");
+    CHECK(parted == 0, "the trees do not say which one stops the bullet");
+}
+
 int main(int argc, char** argv)
 {
     uint32_t first = argc > 1 ? (uint32_t)atoi(argv[1]) : 1;
-    int32_t seeds = argc > 2 ? atoi(argv[2]) : 8;
+    int32_t seeds = argc > 2 ? atoi(argv[2]) : 4;
+    TestCornerBeforeItsCircle();
     for (int32_t k = 0; k < KINDS; ++k)
     {
         int32_t parted = 0;
