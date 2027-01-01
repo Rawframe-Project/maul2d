@@ -474,8 +474,7 @@ static void TestOverHills(int64_t first, int64_t count)
         float most = MostLift(way, radius);
         float chainLift;
         float chainOff;
-        Walker onChain =
-            OverHills(way, ground_chain, 0, atStart, speed, &chainLift, &chainOff);
+        Walker onChain = OverHills(way, ground_chain, 0, atStart, speed, &chainLift, &chainOff);
         int32_t before = lifted + left + parted + reordered;
         for (int32_t k = 0; k < 10; ++k)
         {
