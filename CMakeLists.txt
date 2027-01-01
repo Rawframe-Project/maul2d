@@ -120,6 +120,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/mass.c
     src/math_functions.c
     src/mover.c
+    src/mover_seam.c
     src/object_ids.c
     src/one_way.c
     src/parallel.c

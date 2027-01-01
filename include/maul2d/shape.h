@@ -1187,6 +1187,12 @@ extern "C"
     /// instead of stopping at it. Use m2World_CastCapsuleClosest for
     /// the sweep.
     ///
+    /// The corner of a shape whose surface goes on in the next one, like
+    /// the joint of two tiles, is no corner: its plane is that of the face.
+    /// The next shape may lie up to 5 mm higher or lower, and as far off as
+    /// the mover's round end spans without sinking in by a millimeter, 5 cm
+    /// at most.
+    ///
     /// @param world      The world.
     /// @param mover      The capsule, in its own frame.
     /// @param origin     The capsule's pose.

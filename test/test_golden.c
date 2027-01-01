@@ -771,8 +771,42 @@ static uint64_t AskMover(const m2World* world, uint64_t hash, const Asked* a)
     return MixVec(hash, m2ClipMoverVelocity(a->way, planes, count, move.pressed));
 }
 
+static m2Vec2 Turned(m2Rot q, m2Vec2 v)
+{
+    return (m2Vec2){q.c * v.x - q.s * v.y, q.s * v.x + q.c * v.y};
+}
+
+// The mover along tiles that lie on a slope: on them, and sunk in them.
+static uint64_t AskOverTiles(uint64_t hash, uint64_t* seed, double x, Asked* asked)
+{
+    m2WorldDef wd = WorldDef(16, 1, 1, false);
+    m2World* world = NewWorld(&wd);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.rotation = m2MakeRot(0.2f);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon tile = m2MakeBox(0.25f, 0.25f);
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        m2Vec2 middle = Turned(bd.rotation, (m2Vec2){0.5f * (float)(i - 6), -0.25f});
+        bd.position = (m2Pos2){x + (double)middle.x, (double)middle.y};
+        NewPolygonShape(world, NewBody(world, &bd), &sd, &tile);
+    }
+    for (int32_t k = 0; k < 120; ++k)
+    {
+        float along = 2.5f * (float)NextSigned(seed);
+        float off = k % 2 == 0 ? 0.305f : 0.3f * (float)NextSigned(seed);
+        m2Vec2 low = Turned(bd.rotation, (m2Vec2){along, off});
+        asked->at.p = (m2Pos2){x + (double)(low.x - asked->pill.point1.x),
+                               (double)(low.y - asked->pill.point1.y)};
+        asked->way = Turned(bd.rotation, (m2Vec2){0.2f, -0.05f});
+        hash = AskMover(world, hash, asked);
+    }
+    m2DestroyWorld(world);
+    return hash;
+}
+
 // QUERIES: every query of shapes and particles and the character mover, among shapes of
-// every kind, near the origin and 1,000 km from it.
+// every kind and over tiles, near the origin and 1,000 km from it.
 static void SceneQueries(void)
 {
     uint64_t seed = 29;
@@ -801,6 +835,7 @@ static void SceneQueries(void)
             hash = AskMover(world, hash, &asked);
         }
         m2DestroyWorld(world);
+        hash = AskOverTiles(hash, &seed, x, &asked);
     }
     Expect("QUERIES", hash, M2_GOLDEN_QUERIES);
 }

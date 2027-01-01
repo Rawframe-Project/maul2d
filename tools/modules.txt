@@ -54,7 +54,8 @@ kept_lanes: kept_contact simd solver_base world_internal
 manifold: core geometry
 mass: geometry world_internal
 math_functions: core fpenv rotation
-mover: core fpenv one_way query sweep
+mover: core fpenv mover_seam one_way query sweep
+mover_seam: distance one_way query solver_base
 object_ids: world_internal
 one_way: distance solver_base sweep world_internal
 pair_search: dynamic_tree joint_edges parallel proxies world_internal

@@ -16,6 +16,7 @@
 
 #include "core.h"
 #include "fpenv.h"
+#include "mover_seam.h"
 #include "one_way.h"
 #include "query.h"
 #include "sweep.h"
@@ -167,6 +168,12 @@ static M2_NOINLINE int32_t WorldCollideMoverWorker(const m2World* world, const m
             if (normalLocal.x == 0.0f && normalLocal.y == 0.0f)
             {
                 continue;
+            }
+            m2SeamFace face;
+            if (m2FaceAtSeam(world, shapeIndex, filter, &target, &cast, d, &face))
+            {
+                normalLocal = face.normal;
+                separation = face.separation;
             }
             int32_t body = world->shapes.shapeBody[shapeIndex];
             m2Transform xf = world->bodies.transforms[body];
