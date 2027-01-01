@@ -48,7 +48,7 @@ Six scenes pin simulation results and the answers of queries. maul3d uses the sa
 | `STACK` | A settling pyramid, a revolute chain, a sprung two-wheeler on wheel joints, a prismatic elevator that rides into its soft upper limit, and a welded beam, far from the origin. | A four-worker twin must match the serial run. |
 | `CONTACTS` | Bullets against a thin wall, a one-way chain floor, a sensor zone, a filtered pair, a bouncy and a sliding body, a conveyor, a ball with rolling resistance, and bullets that meet moving bodies: a ball that crosses, a spinning bar, a light and a heavy one. | The contact and sensor event streams are hashed with the world state. |
 | `FLUID` | Water in a basin, a tensile droplet, a spring-and-triad jelly, a buoyancy volume with a floating and a sinking crate, and wind. | A four-worker twin must match the serial run. |
-| `QUERIES` | Rays, casts, overlaps and the character mover among still shapes of every kind, near the origin and 1,000 km from it. Nothing moves there, so only a query's answers can move the line. | None. |
+| `QUERIES` | Every query of shapes and particles and the character mover, among shapes of every kind, near the origin and 1,000 km from it. The world never steps, so only a query's answers can move the line. | None. |
 | `ROLLBACK` | The stack and the fluid in one world: snapshot, a divergent future, restore. | The hash sequence must repeat, and a re-snapshot must be byte-equal. |
 | `JOURNAL` | The seeded API walk's ten canonical seeds, each recorded and replayed. | Each replay must match an unjournaled twin and a threaded twin. |
 
