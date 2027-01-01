@@ -187,6 +187,7 @@ static void WriteShapeSlot(m2World* world, int32_t index, int32_t bodyIndex, con
     sh->shapeTangentSpeed[index] = def->tangentSpeed;
     sh->shapeRollingResistance[index] = def->rollingResistance;
     sh->shapeOneWay[index] = m2MakeOneWay(def->oneWay, def->oneWayMargin);
+    world->contacts.rests[index] = 0.0f;
     sh->mayBeOneWay = sh->mayBeOneWay || m2IsOneWay(world, index);
     sh->shapeUserData[index] = def->userData;
     sh->shapeMaterialId[index] = def->materialId;

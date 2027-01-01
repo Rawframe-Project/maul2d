@@ -324,7 +324,7 @@ M2_NODISCARD static inline bool SameCounters(const m2Counters* a, const m2Counte
            a->particlePairsDropped == b->particlePairsDropped &&
            a->particleBodyContactsDropped == b->particleBodyContactsDropped &&
            a->particleCreatesRefused == b->particleCreatesRefused &&
-           a->misuseCount == b->misuseCount;
+           a->misuseCount == b->misuseCount && a->touchingDropped == b->touchingDropped;
 }
 
 #endif // MAUL2D_TEST_HELPERS_H

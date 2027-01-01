@@ -47,6 +47,10 @@ extern "C"
         uint32_t version;
         m2Vec2 gravity;       // m/s^2, within M2_ACCEL_LIMIT per axis
         int32_t bodyCapacity; // fixed pool sizes: a world never grows
+        /// Also sets the room for contact pairs, 8 for each shape. A pair is
+        /// two shapes that are near each other. Where there are more, as in
+        /// a dense heap of thin bodies, those that touch stay and then the
+        /// nearest; see m2Counters.touchingDropped.
         int32_t shapeCapacity;
         int32_t jointCapacity;
         bool enableSleep; // islands may sleep
@@ -392,13 +396,18 @@ extern "C"
         M2_ALIGN8 uint64_t stepCount;
         // Counted in every build. Poll them once per frame and alarm on
         // growth: there is no per-call callback, so healthy calls pay
-        // nothing for the diagnosis. The three counts of drops stop at
+        // nothing for the diagnosis. The counts of drops stop at
         // INT32_MAX.
         int32_t pairsDropped;                      // body pairs dropped last step (pair table full)
         int32_t particlePairsDropped;              // particle pairs dropped last step (budget)
         int32_t particleBodyContactsDropped;       // particle body contacts dropped last step
         M2_ALIGN8 uint64_t particleCreatesRefused; // creates refused by a full pool, cumulative
         M2_ALIGN8 uint64_t misuseCount;            // calls refused as misuse, cumulative
+        /// The pairs dropped last step because even those that touch did not
+        /// fit: bodies sink into each other, and a sensor may miss who is in
+        /// it. pairsDropped alone does little: only where very many pairs are
+        /// dropped may two bodies meet some steps before their pair is found.
+        int32_t touchingDropped;
     } m2Counters;
 
     /// Sums the kinetic energy of the awake dynamic bodies, in f64 and in

@@ -16,7 +16,7 @@ contact_prepare: contact_constraint contact_kernel kept_contact simd solver_base
 contact_solver: contact_constraint contact_kernel contact_prepare graph_color joint_solver solver_base world_internal
 core:
 cpu:
-crossing: ccd distance dynamic_tree geometry graph_color joint_edges math_functions one_way pair_search proxies rotation solver_base sweep world_internal
+crossing: ccd distance dynamic_tree geometry graph_color joint_edges math_functions one_way pair_rank pair_search proxies rotation solver_base sweep world_internal
 decompose: core fpenv geometry
 destruction: body distance fpenv geometry journal object_ids world_internal
 distance: world_internal
@@ -58,7 +58,8 @@ mover: core fpenv mover_seam one_way query sweep
 mover_seam: distance one_way query solver_base
 object_ids: world_internal
 one_way: distance solver_base sweep world_internal
-pair_search: dynamic_tree joint_edges parallel proxies world_internal
+pair_rank: distance solver_base world_internal
+pair_search: dynamic_tree joint_edges pair_rank parallel proxies world_internal
 parallel: fpenv world_internal
 particle: fpenv geometry journal world_internal
 particle_contacts: body distance dynamic_tree island one_way parallel particle world_internal
@@ -79,7 +80,7 @@ snapshot_check: buoyancy core dynamic_tree geometry joint mass proxies snapshot_
 snapshot_joints: joint snapshot_read state_block world_internal
 snapshot_pairs: contact geometry kept_contact pair_search snapshot_read sort state_block world_internal
 snapshot_read: dynamic_tree state_block world_internal
-solver: ccd contact_solver crossing graph_color integrate joint joint_solver parallel proxies world_internal
+solver: ccd contact_solver crossing graph_color integrate joint joint_solver pair_rank parallel proxies world_internal
 solver_base: core
 sort:
 state_block: dynamic_tree state_checks world_internal world_state

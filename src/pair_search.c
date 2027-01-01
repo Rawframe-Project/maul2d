@@ -14,6 +14,7 @@
 
 #include "dynamic_tree.h"
 #include "joint_edges.h"
+#include "pair_rank.h"
 #include "parallel.h"
 #include "proxies.h"
 #include "world_internal.h"
@@ -137,43 +138,30 @@ M2_NODISCARD static bool RecordsPair(const m2World* world, int32_t shapeIndex,
                                world->shapes.shapeBody[other]);
 }
 
-// The candidates of the moved set in moved order, a query for each shape,
-// into keys up to the table's capacity; returns how many landed and counts
-// the rest in dropped.
-static int32_t SearchEach(const m2World* world, uint64_t* keys, int64_t* dropped)
+typedef void TakePair(uint64_t key, void* context);
+
+// Hands over the pairs that a moved shape records, a query for each tree.
+static void SearchShape(const m2World* world, int32_t shape, TakePair* take, void* context)
 {
-    int32_t collected = 0;
-    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
+    MoverQuery q;
+    if (!BeginMover(world, shape, &q))
     {
-        int32_t shapeIndex = world->broadphase.moved[m];
-        MoverQuery q;
-        if (!BeginMover(world, shapeIndex, &q))
+        return;
+    }
+    for (int32_t t = q.firstTree; t <= q.lastTree; ++t)
+    {
+        m2TreeCursor cursor;
+        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         q.fat);
+        int32_t other;
+        while (m2TreeNextQuery(&cursor, &other))
         {
-            continue;
-        }
-        for (int32_t t = q.firstTree; t <= q.lastTree; ++t)
-        {
-            m2TreeCursor cursor;
-            m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
-                             q.fat);
-            int32_t other;
-            while (m2TreeNextQuery(&cursor, &other))
+            if (RecordsPair(world, shape, &q.side, other))
             {
-                if (!RecordsPair(world, shapeIndex, &q.side, other))
-                {
-                    continue;
-                }
-                if (collected >= world->contacts.pairCapacity)
-                {
-                    *dropped += 1;
-                    continue;
-                }
-                keys[collected] = PairKey(shapeIndex, other);
-                collected += 1;
+                take(PairKey(shape, other), context);
             }
         }
     }
-    return collected;
 }
 
 // Below this many moved shapes the walk stays on the calling thread: handing
@@ -510,36 +498,154 @@ static long WalkTrees(m2World* world)
 }
 
 #ifndef NDEBUG
+// The sum of scrambled keys.
+typedef struct Scrambled
+{
+    uint64_t sum;
+    int64_t count;
+} Scrambled;
+
+static void Scramble(uint64_t key, void* context)
+{
+    Scrambled* to = (Scrambled*)context;
+    uint64_t a = key * 0x9E3779B97F4A7C15u;
+    to->sum += a ^ (a >> 32);
+    to->count += 1;
+}
+
 // Whether the walk's candidates are those a query for each shape finds.
 // Neither list holds a pair twice, so two lists of one length that differ
 // have equal sums of scrambled keys only by a rare chance.
 M2_NODISCARD static bool LikeSearch(const m2World* world, int32_t count)
 {
-    uint64_t* keys = world->contacts.pairMergeScratch;
-    int64_t dropped = 0;
-    int32_t searched = SearchEach(world, keys, &dropped);
-    uint64_t difference = 0;
-    for (int32_t i = 0; i < count && searched == count; ++i)
+    Scrambled walked = {0};
+    Scrambled searched = {0};
+    for (int32_t i = 0; i < count; ++i)
     {
-        uint64_t a = world->contacts.pairScratch[i] * 0x9E3779B97F4A7C15u;
-        uint64_t b = keys[i] * 0x9E3779B97F4A7C15u;
-        difference += (a ^ (a >> 32)) - (b ^ (b >> 32));
+        Scramble(world->contacts.pairScratch[i], &walked);
     }
-    return searched == count && dropped == 0 && difference == 0;
+    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
+    {
+        SearchShape(world, world->broadphase.moved[m], Scramble, &searched);
+    }
+    return searched.count == walked.count && searched.sum == walked.sum;
 }
 #endif
 
-int32_t m2CollectCandidates(m2World* world, int64_t* dropped)
+bool m2CollectCandidates(m2World* world, int32_t* count)
 {
     MarkMoved(world);
     long found = WalkTrees(world);
     ClearMarks(world);
     if (found > (long)world->contacts.pairCapacity)
     {
-        return SearchEach(world, world->contacts.pairScratch, dropped);
+        return false;
     }
 #ifndef NDEBUG
     M2_ASSERT(LikeSearch(world, (int32_t)found));
 #endif
-    return (int32_t)found;
+    *count = (int32_t)found;
+    return true;
+}
+
+static void Offer(uint64_t key, void* context)
+{
+    m2OfferPair((m2PairChoice*)context, key);
+}
+
+void m2OfferCandidates(m2PairChoice* choice)
+{
+    const m2World* world = choice->world;
+    for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
+    {
+        m2StartShape(choice);
+        SearchShape(world, world->broadphase.moved[m], Offer, choice);
+    }
+}
+
+// Of the dropped pairs so many times as many as the table holds are looked for in a step.
+#define LOOKS_A_STEP 8
+
+enum
+{
+    LOOK_NO = 0,
+    LOOK_DONE = 1, // its dropped pairs were looked for in this step
+    LOOK_DUE = 2,
+};
+
+void m2ListLost(m2World* world)
+{
+    m2Contacts* c = &world->contacts;
+    for (int32_t s = 0; s < world->shapes.maxShapeIndex; ++s)
+    {
+        if (c->rests[s] < 0.0f && world->shapes.shapeAlive[s] != 0)
+        {
+            c->rests[s] = 0.0f;
+            c->lookedFor[s] = LOOK_DUE;
+            c->lookedCount += 1;
+        }
+    }
+}
+
+// Offers the pairs of a shape that the old list lacks. Those with a moved shape were found
+// with it, and those with a shape looked for before with that one.
+static int64_t OfferLostOf(m2PairChoice* choice, int32_t shape)
+{
+    m2World* world = choice->world;
+    MoverQuery q;
+    if (!BeginMover(world, shape, &q))
+    {
+        return 0;
+    }
+    m2StartShape(choice);
+    int64_t met = 0;
+    for (int32_t t = q.firstTree; t <= q.lastTree; ++t)
+    {
+        m2TreeCursor cursor;
+        m2TreeBeginQuery(&cursor, &world->broadphase.trees[t], world->broadphase.treeNodes[t],
+                         q.fat);
+        int32_t other;
+        while (m2TreeNextQuery(&cursor, &other))
+        {
+            met += 1;
+            if (world->broadphase.inMoved[other] == 0 &&
+                world->contacts.lookedFor[other] != LOOK_DONE &&
+                RecordsPair(world, shape, &q.side, other) &&
+                !m2WasPair(world, PairKey(shape, other)))
+            {
+                m2OfferPair(choice, PairKey(shape, other));
+            }
+        }
+    }
+    return met;
+}
+
+void m2OfferLost(m2PairChoice* choice)
+{
+    m2World* world = choice->world;
+    m2Contacts* c = &world->contacts;
+    int32_t slots = world->shapes.maxShapeIndex;
+    int64_t met = 0;
+    // Each step starts elsewhere, at the golden ratio's multiples of the whole, which leave no
+    // wide gap: where there are too many for a step every shape has its turn.
+    uint32_t turn = (uint32_t)world->stepCount * 2654435769u;
+    uint32_t first = (uint32_t)(((uint64_t)turn * (uint64_t)slots) >> 32);
+    for (int32_t k = 0; k < (c->lookedCount > 0 ? slots : 0); ++k)
+    {
+        int32_t s = (int32_t)(((uint64_t)first + (uint64_t)k) % (uint64_t)slots);
+        if (c->lookedFor[s] != LOOK_DUE)
+        {
+            continue;
+        }
+        if (met < (int64_t)LOOKS_A_STEP * c->pairCapacity)
+        {
+            met += OfferLostOf(choice, s);
+            c->lookedFor[s] = LOOK_DONE;
+        }
+        else
+        {
+            c->lookedFor[s] = LOOK_NO;
+            c->rests[s] = -1.0f;
+        }
+    }
 }

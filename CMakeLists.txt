@@ -72,6 +72,7 @@ add_library(maul2d ${MAUL_LIBRARY_KIND}
     src/body_motion.c
     src/body_read.c
     src/broadphase.c
+    src/pair_rank.c
     src/pair_search.c
     src/buoyancy.c
     src/ccd.c

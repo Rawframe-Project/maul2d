@@ -11,6 +11,7 @@
 #include "joint_edges.h"
 #include "math_functions.h"
 #include "one_way.h"
+#include "pair_rank.h"
 #include "pair_search.h"
 #include "proxies.h"
 #include "rotation.h"
@@ -965,6 +966,7 @@ void m2SettleMeetings(m2World* world, int32_t bulletCount)
             ComesClear(world, &c) && GoesClear(world, &c, movers))
         {
             world->bodies.transforms[meeting.bullet] = CarriedPose(&c, 1.0f);
+            m2EndRests(world, meeting.bullet); // its state does not tell of this way
             if (meeting.t <= 0.0f)
             {
                 // It stood there as the step began, and no contact took its speed.

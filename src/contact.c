@@ -357,11 +357,12 @@ typedef struct m2UpdateContactsCtx
 // two step ends, so its transform and geometry are those its manifolds
 // were computed from. A kinematic end never freezes (its velocity can
 // change without stepping). A host moves a static shape without waking
-// the sleepers it does not touch, so a moved shape thaws its pairs.
+// the sleepers it does not touch, so a moved shape thaws its pairs, and one
+// whose dropped pairs were looked for the new ones.
 M2_NODISCARD static bool ShapeIsFrozen(const m2World* world, int32_t shape)
 {
     int32_t body = world->shapes.shapeBody[shape];
-    return world->broadphase.inMoved[shape] == 0 &&
+    return world->broadphase.inMoved[shape] == 0 && world->contacts.lookedFor[shape] == 0 &&
            (world->bodies.types[body] == (uint8_t)m2_staticBody ||
             (world->bodies.types[body] == (uint8_t)m2_dynamicBody &&
              world->bodies.asleep[body] != 0 && world->bodies.sleepStreak[body] >= 2));
@@ -731,7 +732,7 @@ M2_NODISCARD static bool FrozenHolds(const m2World* world, int32_t i)
 #endif
 
 // Marks in solver.islandDisturbed, free until the islands are built, the bodies
-// that stand: static, or asleep for two step ends, and none of whose shapes moved.
+// that stand: static, or asleep for two step ends, and no shape moved or looked for a pair.
 static const uint8_t* MarkStanding(m2World* world)
 {
     const uint8_t* types = world->bodies.types;
@@ -748,6 +749,11 @@ static const uint8_t* MarkStanding(m2World* world)
     for (int32_t m = 0; m < world->broadphase.movedCount; ++m)
     {
         stands[world->shapes.shapeBody[world->broadphase.moved[m]]] = 0;
+    }
+    int32_t shapes = world->contacts.lookedCount > 0 ? world->shapes.maxShapeIndex : 0;
+    for (int32_t s = 0; s < shapes; ++s)
+    {
+        stands[world->shapes.shapeBody[s]] &= (uint8_t)(world->contacts.lookedFor[s] == 0);
     }
     return stands;
 }
