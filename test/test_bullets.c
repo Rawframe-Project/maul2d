@@ -549,7 +549,9 @@ static void TestNothingElseMoves(void)
         p = m2Body_GetPosition(world, behind);
         CHECK(p.x == 0.3 && p.y == 20.0, "a bullet behind a wall stays");
         CHECK(m2Body_GetPosition(world, left).x == -1.1, "one left behind too");
-        CHECK(m2Body_GetPosition(world, bullet).x < 0.2, "and the last one hits the bricks");
+        double before =
+            m2Body_GetPosition(world, bricks[0]).x - m2Body_GetPosition(world, bullet).x;
+        CHECK(before > 0.24 && before < 0.3, "and the last one pushes the bricks");
         m2DestroyWorld(world);
     }
 }

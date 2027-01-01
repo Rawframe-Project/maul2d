@@ -15,9 +15,10 @@
 // three and on eight.
 //
 // test_levels [first seed] [seeds]. A few bodies are still pressed through a corner, most
-// of them between two chains at once. FORGIVEN says how many break a law in a thousand
-// seeds, which throw about 13,400 bodies, by the count over 20,000: it may only fall. What
-// other seeds or a change that is no worse move by chance, three deviations, is let pass.
+// of them between two chains at once. FIRST_BREAK says how many break a law in the first
+// thousand seeds, which are the same each time: no change may add one without a word.
+// FORGIVEN says how many do in any thousand, by the count over 20,000, and other seeds may
+// pass it by chance, by three deviations. Both may only fall.
 // The levels come from the library's own rotations and plain arithmetic, so every platform
 // throws the same bodies.
 
@@ -34,7 +35,8 @@
 #define MOST_CHAINS 3
 #define MOST_POINTS 12
 #define MOST_BODIES 20
-#define FORGIVEN    39 // in a thousand seeds
+#define FIRST_BREAK 27 // in seeds 1 to 1000
+#define FORGIVEN    38 // in a thousand seeds
 #define HANGS_FOR   30 // steps in its place
 
 static uint64_t s_seed;
@@ -608,8 +610,9 @@ int main(int argc, char** argv)
     CHECK(s_notFree == 0, "what meets nothing flies free");
     CHECK(s_notLocked == 0, "a lock holds");
     float usual = (float)FORGIVEN * (float)seeds / 1000.0f;
-    CHECK((float)(s_through + s_hangs) <= usual + 3.0f * sqrtf(usual),
-          "no more break a law than today");
+    bool isFirst = first == 1 && seeds == 1000;
+    float most = isFirst ? (float)FIRST_BREAK : usual + 3.0f * sqrtf(usual);
+    CHECK((float)(s_through + s_hangs) <= most, "no more break a law than today");
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);

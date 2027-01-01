@@ -227,6 +227,33 @@ static void PrepareSoftness(const Sources* from, const m2Softness soft[2], m2Con
               m2F8Select(between, m2F8Set1(soft[0].impulseScale), m2F8Set1(soft[1].impulseScale)));
 }
 
+// How much of an impulse at one point of a block arrives at the other, as a part of what
+// the other's own does. Two points that are nearly one would take any share of a load, so
+// together they feel each other by a little less than all.
+static void PreparePulls(const Shared* shared, m2ContactBlock* block)
+{
+    Vec n = shared->normal;
+    m2f8 k = m2F8Add(shared->masses[0], shared->masses[2]);
+    m2f8 turns[4];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        const m2LanePoint* point = &block->points[i];
+        turns[i] =
+            m2F8Sub(m2F8Mul(m2F8Load(point->armAX), n.y), m2F8Mul(m2F8Load(point->armAY), n.x));
+        turns[2 + i] =
+            m2F8Sub(m2F8Mul(m2F8Load(point->armBX), n.y), m2F8Mul(m2F8Load(point->armBY), n.x));
+    }
+    k = m2F8Add(k, m2F8Mul(shared->masses[1], m2F8Mul(turns[0], turns[1])));
+    k = m2F8Add(k, m2F8Mul(shared->masses[3], m2F8Mul(turns[2], turns[3])));
+    m2f8 most = m2F8Set1(0.995f);
+    m2f8 pull0 = m2F8Mul(k, m2F8Load(block->points[0].normalMass));
+    m2f8 pull1 = m2F8Mul(k, m2F8Load(block->points[1].normalMass));
+    m2f8 product = m2F8Mul(pull0, pull1);
+    m2f8 less = m2F8Select(m2F8GT(product, most), m2F8Sqrt(m2F8Div(most, product)), m2F8Set1(1.0f));
+    m2F8Store(block->points[0].normalPull, m2F8Mul(pull0, less));
+    m2F8Store(block->points[1].normalPull, m2F8Mul(pull1, less));
+}
+
 void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* constraints,
                            const m2Softness soft[2], int32_t count, int32_t pointCount,
                            m2ContactBlock* block)
@@ -267,6 +294,10 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
     for (int32_t k = 0; k < pointCount; ++k)
     {
         PreparePoint(&from, &shared, k, &block->points[k]);
+    }
+    if (pointCount == 2)
+    {
+        PreparePulls(&shared, block);
     }
 }
 

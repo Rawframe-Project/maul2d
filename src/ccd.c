@@ -754,9 +754,12 @@ static void LetGo(m2World* world, int32_t body)
     float t = FirstImpact(world, &m).t;
     HoldBack(world, body, (m2Pos2){at.p.x + (double)t * m.mx, at.p.y + (double)t * m.my},
              (m2Vec2){-t * along.x, -t * along.y});
-    if (world->solver.leftBoxes[body] == 0) // else it is marked already, in one way or another
+    // Its boxes follow it in any case; a mark it has already stays.
+    uint8_t before = world->solver.leftBoxes[body];
+    m2MarkLeavers(world, body, body + 1);
+    if (before != 0)
     {
-        m2MarkLeavers(world, body, body + 1);
+        world->solver.leftBoxes[body] = before;
     }
 }
 

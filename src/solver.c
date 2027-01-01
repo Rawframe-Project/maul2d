@@ -252,7 +252,6 @@ static void PlanStep(m2World* world, StepWork* w, float h, float invH)
     w->invH = invH;
     w->plan.constraints = (m2ContactConstraint*)world->solver.constraintScratch;
     w->plan.invH = invH;
-    w->plan.reversed = false;
     w->movingCount = ListMovingBodies(world);
     w->joints =
         (m2JointConstraint*)((uint8_t*)world->solver.constraintScratch +
@@ -514,7 +513,6 @@ static void RunColors(StepWork* w, m2ContactStage op)
 static void Substep(StepWork* w, int32_t index)
 {
     w->firstSubstep = index == 0;
-    w->plan.reversed = (index & 1) != 0;
     m2StagesRun(&w->runner, STAGE_INTEGRATE_VELOCITIES, w->movingCount, BODY_BLOCK);
     RunColors(w, m2_stageWarmStart);
     RunColors(w, m2_stageSolve);
