@@ -559,6 +559,34 @@ static BulletStop FirstImpact(const m2World* world, const BulletMove* m)
     return stop;
 }
 
+// What a way `own` along the one free axis gives up, for each unit of `in`. No more than
+// all of it, since no shape pushes the body back here; and nothing where the axis runs
+// along the shape.
+static float OffAlongAxis(float own, float n, float in)
+{
+    if (in >= 0.0f || own * n >= 0.0f || m2AbsF(n) <= 0.01f)
+    {
+        return 0.0f;
+    }
+    float off = in / n;
+    return (m2AbsF(off) < m2AbsF(own) ? off : own) / in;
+}
+
+m2Vec2 m2WayOff(const m2World* world, int32_t body, m2Vec2 n, m2Vec2 own, float in)
+{
+    switch (world->bodies.motionLocks[body])
+    {
+    case 0:
+        return n;
+    case M2_LOCK_LINEAR_X:
+        return (m2Vec2){0.0f, OffAlongAxis(own.y, n.y, in)};
+    case M2_LOCK_LINEAR_Y:
+        return (m2Vec2){OffAlongAxis(own.x, n.x, in), 0.0f};
+    default:
+        return (m2Vec2){0.0f, 0.0f};
+    }
+}
+
 // Takes out of a bullet's move what leads it through the chain segment that it lies on: the
 // rest goes along the segment, and with it when it moves. Says whether it did.
 M2_NODISCARD static bool SlidesAlong(const m2World* world, const BulletStop* stop, BulletMove* m)
@@ -572,8 +600,10 @@ M2_NODISCARD static bool SlidesAlong(const m2World* world, const BulletStop* sto
     m2Vec2 n = m2RotateVec2(world->bodies.transforms[body].q, m2SolidSide(g));
     const BulletMove* seen = &stop->way;
     double in = seen->mx * (double)n.x + seen->my * (double)n.y;
-    m->mx = seen->p0.x + seen->mx - in * (double)n.x - m->p0.x;
-    m->my = seen->p0.y + seen->my - in * (double)n.y - m->p0.y;
+    m2Vec2 own = {(float)m->mx, (float)m->my};
+    m2Vec2 off = m2WayOff(world, m->body, n, own, (float)in);
+    m->mx = seen->p0.x + seen->mx - in * (double)off.x - m->p0.x;
+    m->my = seen->p0.y + seen->my - in * (double)off.y - m->p0.y;
     return true;
 }
 
@@ -685,8 +715,9 @@ m2Vec2 m2LoseSpeedInto(m2World* world, int32_t body, int32_t shape)
     m2Vec2* v = &world->bodies.linearVelocities[body];
     float in = (v->x - u.x + w * arm.y) * n.x + (v->y - u.y - w * arm.x) * n.y;
     in = m2MinF(in, 0.0f);
-    v->x -= in * n.x;
-    v->y -= in * n.y;
+    m2Vec2 off = m2WayOff(world, body, n, *v, in);
+    v->x -= in * off.x;
+    v->y -= in * off.y;
     return n;
 }
 
@@ -716,16 +747,17 @@ static void LetGo(m2World* world, int32_t body)
     m2Vec2 n = m2LoseSpeedInto(world, body, stop.shape);
     // What is left of its way goes along that shape.
     float lost = rest.x * n.x + rest.y * n.y;
-    m2Vec2 along = {rest.x - lost * n.x, rest.y - lost * n.y};
+    m2Vec2 off = m2WayOff(world, body, n, rest, lost);
+    m2Vec2 along = {rest.x - lost * off.x, rest.y - lost * off.y};
     m.mx = (double)along.x;
     m.my = (double)along.y;
     float t = FirstImpact(world, &m).t;
     HoldBack(world, body, (m2Pos2){at.p.x + (double)t * m.mx, at.p.y + (double)t * m.my},
              (m2Vec2){-t * along.x, -t * along.y});
-    uint8_t* left = &world->solver.leftBoxes[body];
-    uint8_t before = *left;
-    m2MarkLeavers(world, body, body + 1);
-    *left = (uint8_t)(*left | before);
+    if (world->solver.leftBoxes[body] == 0) // else it is marked already, in one way or another
+    {
+        m2MarkLeavers(world, body, body + 1);
+    }
 }
 
 void m2LetBulletsGo(m2World* world, int32_t begin, int32_t end)

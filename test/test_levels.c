@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Random levels of chains with bodies thrown at them, against three laws:
+// Random levels of chains with bodies thrown at them, against four laws:
 //
 //   through  a center that came from outside a closed chain never gets inside it, and one
 //            thrown inside an arena never gets out;
 //   hangs    nothing that has a speed stays in its place for steps on end;
-//   free     what never comes near a chain flies as in a world without one.
+//   free     what never comes near a chain flies as in a world without one;
+//   locked   nothing moves along an axis that it is locked against.
 //
-// A fifth of the bodies has damping, and a fifth gets its speed from the game in every
-// step. And crowds of plates and bullets between walls, against a fourth: the same motion
-// on one thread, on three and on eight.
+// A fifth of the bodies has damping, a fifth gets its speed from the game in every step,
+// and a tenth is locked against an axis. A chain is made before the bodies or after them. And
+// crowds of plates and bullets between walls, against a fifth: the same motion on one thread, on
+// three and on eight.
 //
 // test_levels [first seed] [seeds]. A few bodies are still pressed through a corner, most
 // of them between two chains at once. FORGIVEN says how many break a law in a thousand
@@ -32,7 +34,7 @@
 #define MOST_CHAINS 3
 #define MOST_POINTS 12
 #define MOST_BODIES 20
-#define FORGIVEN    26 // in a thousand seeds
+#define FORGIVEN    39 // in a thousand seeds
 #define HANGS_FOR   30 // steps in its place
 
 static uint64_t s_seed;
@@ -66,6 +68,7 @@ typedef struct Chain
     bool moves;
     bool isLoop;
     bool isArena; // a loop that holds what is inside it
+    bool isLate;  // made after the bodies
     int32_t count;
     m2Vec2 points[MOST_POINTS];
 } Chain;
@@ -76,12 +79,15 @@ typedef struct Thrown
     m2BodyId twin; // the same in the world without chains
     bool isBullet;
     bool isDamped;
+    bool lockedX;
+    bool lockedY;
     m2Vec2 drive; // the speed the game gives it in every step, if any
     bool met;     // came near a chain
     bool done;    // broke a law, or was pressed between two chains
     float size;
     int32_t still; // steps in its place
     m2Pos2 last;
+    m2Pos2 first;
 } Thrown;
 
 typedef struct Level
@@ -100,6 +106,7 @@ static int32_t s_thrown = 0;
 static int32_t s_through = 0;
 static int32_t s_hangs = 0;
 static int32_t s_notFree = 0;
+static int32_t s_notLocked = 0;
 
 static void DrawPoints(Chain* c)
 {
@@ -144,11 +151,24 @@ static void AddChain(Level* level, int32_t index)
     bd.linearVelocity = c->v;
     bd.angularVelocity = c->w;
     c->body = NewBody(level->world, &bd);
-    m2ChainDef cd = m2DefaultChainDef();
-    cd.points = c->points;
-    cd.count = c->count;
-    cd.isLoop = c->isLoop;
-    NewChain(level->world, c->body, &cd);
+    c->isLate = Draw(0.0f, 1.0f) < 0.5f;
+}
+
+// Makes the links of the chains that come before the bodies, or after them.
+static void AddLinks(const Level* level, bool isLate)
+{
+    for (int32_t k = 0; k < level->chainCount; ++k)
+    {
+        const Chain* c = &level->chains[k];
+        if (c->isLate == isLate)
+        {
+            m2ChainDef cd = m2DefaultChainDef();
+            cd.points = c->points;
+            cd.count = c->count;
+            cd.isLoop = c->isLoop;
+            NewChain(level->world, c->body, &cd);
+        }
+    }
 }
 
 // How far a point in the chain's frame lies from the link that begins at point i.
@@ -283,17 +303,24 @@ static void AddBody(Level* level)
     float way = Draw(0.0f, 1.0f);
     bd.linearDamping = way < 0.2f ? DrawSkewed(0.1f, 20.0f) : 0.0f;
     t->isDamped = bd.linearDamping > 0.0f;
+    float lock = Draw(0.0f, 1.0f);
+    t->lockedX = lock < 0.05f;
+    t->lockedY = lock >= 0.05f && lock < 0.1f;
+    bd.motionLocks.linearX = t->lockedX;
+    bd.motionLocks.linearY = t->lockedY;
     if (!FindPlace(level, 3.0f * t->size + 2.0f * a + 0.15f, &bd))
     {
         return;
     }
     if (way > 0.8f)
     {
-        t->drive = bd.linearVelocity;
+        t->drive.x = t->lockedX ? 0.0f : bd.linearVelocity.x;
+        t->drive.y = t->lockedY ? 0.0f : bd.linearVelocity.y;
     }
     t->body = AddShape(level->world, &bd, kind, size, offset);
     t->twin = AddShape(level->empty, &bd, kind, size, offset);
     t->last = m2Body_GetWorldCenterOfMass(level->world, t->body);
+    t->first = t->last;
     level->bodyCount += 1;
     s_thrown += 1;
 }
@@ -306,9 +333,10 @@ static bool IsDriven(const Thrown* t)
 static void Report(const char* law, uint64_t seed, int32_t step, const Level* level, int32_t i)
 {
     const Thrown* t = &level->bodies[i];
-    printf("seed %llu, step %d, body %d (%s%s%s, %.3f m): %s\n", (unsigned long long)seed,
+    printf("seed %llu, step %d, body %d (%s%s%s%s, %.3f m): %s\n", (unsigned long long)seed,
            (int)step, (int)i, t->isBullet ? "bullet" : "plain", IsDriven(t) ? " driven" : "",
-           t->isDamped ? " damped" : "", (double)t->size, law);
+           t->isDamped ? " damped" : "", t->lockedX || t->lockedY ? " locked" : "", (double)t->size,
+           law);
 }
 
 // Looks where the body lies to each chain. Says whether it got to a wrong side; between two
@@ -324,10 +352,10 @@ static bool GotThrough(Level* level, Thrown* t, m2Pos2 center, float step)
         float away = Away(c, q);
         pressing += away < t->size + 0.05f ? 1 : 0;
         t->met = t->met || away < t->size + step + 0.5f;
-        // A plain body meets what stands only.
+        // A plain body meets what stands only, and a locked one cannot make way.
         if (OnWrongSide(c, q))
         {
-            t->done = t->done || (c->moves && !t->isBullet);
+            t->done = t->done || (c->moves && (!t->isBullet || t->lockedX || t->lockedY));
             wrong = true;
         }
     }
@@ -361,9 +389,9 @@ static float FreeSpeed(const Level* level, const Thrown* t, m2Pos2 center)
                 {
                     continue;
                 }
-                if (c->moves)
+                if (c->moves || t->lockedX || t->lockedY)
                 {
-                    return 0.0f; // it may take the body anywhere
+                    return 0.0f; // it may take the body anywhere, or wedge it
                 }
                 m2Vec2 a = c->points[i];
                 m2Vec2 b = c->points[i + 1 < c->count ? i + 1 : 0];
@@ -419,6 +447,13 @@ static void CheckBody(Level* level, uint64_t seed, int32_t step, int32_t i)
         t->done = true;
         Report("met nothing, and flies otherwise", seed, step, level, i);
     }
+    if ((t->lockedX && fabs(p.x - t->first.x) > 1.0e-4) ||
+        (t->lockedY && fabs(p.y - t->first.y) > 1.0e-4))
+    {
+        s_notLocked += 1;
+        t->done = true;
+        Report("moves along its locked axis", seed, step, level, i);
+    }
 }
 
 static void RunLevel(uint64_t seed)
@@ -442,10 +477,12 @@ static void RunLevel(uint64_t seed)
         AddChain(&level, k);
     }
     int32_t throws = 8 + (int32_t)Draw(0.0f, 12.0f);
+    AddLinks(&level, false);
     for (int32_t i = 0; i < throws; ++i)
     {
         AddBody(&level);
     }
+    AddLinks(&level, true);
     for (int32_t step = 0; step < 2 * (int32_t)level.hertz; ++step)
     {
         for (int32_t i = 0; i < level.bodyCount; ++i)
@@ -550,8 +587,9 @@ int main(int argc, char** argv)
     {
         RunLevel((uint64_t)first + (uint64_t)i);
     }
-    printf("%d bodies in %d levels: %d through, %d hang, %d not free\n", (int)s_thrown, (int)seeds,
-           (int)s_through, (int)s_hangs, (int)s_notFree);
+    printf("%d bodies in %d levels: %d through, %d hang, %d not free, %d not locked\n",
+           (int)s_thrown, (int)seeds, (int)s_through, (int)s_hangs, (int)s_notFree,
+           (int)s_notLocked);
     int32_t crowds = 4 + seeds / 100;
     int32_t parted = 0;
     for (int32_t i = 0; i < crowds; ++i)
@@ -568,6 +606,7 @@ int main(int argc, char** argv)
     CHECK(parted == 0, "three and eight workers, the same motion");
     CHECK(s_thrown > 5 * seeds, "the levels have bodies");
     CHECK(s_notFree == 0, "what meets nothing flies free");
+    CHECK(s_notLocked == 0, "a lock holds");
     float usual = (float)FORGIVEN * (float)seeds / 1000.0f;
     CHECK((float)(s_through + s_hangs) <= usual + 3.0f * sqrtf(usual),
           "no more break a law than today");

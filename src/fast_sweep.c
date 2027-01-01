@@ -191,6 +191,21 @@ static float FastEndDeeper(const m2World* world, const FastSweep* s, int32_t sha
     return deeper;
 }
 
+// A contact's normal from a body's shape into the one it touches. It lies in the body frame
+// of the pair's lower shape, as the step began or, for a kept contact, at its last full
+// test; the body has turned since.
+static m2Vec2 NormalInto(const m2World* world, const FastSweep* s, int32_t shape, int32_t target,
+                         int32_t pair)
+{
+    bool lower = shape < target;
+    const m2KeptContact* kept = &world->contacts.keptContacts[pair];
+    m2Rot q = m2IsKept(kept) ? kept->rotationA
+              : lower        ? s->way.q0
+                             : world->bodies.transforms[world->shapes.shapeBody[target]].q;
+    m2Vec2 n = m2RotateVec2(q, world->contacts.manifolds[pair].normal);
+    return lower ? n : (m2Vec2){-n.x, -n.y};
+}
+
 // Whether one of the fast body's shapes has a contact with a static shape
 // this step. If so, *into is how far the step takes the shape into it:
 // the farthest any of the contact's points moves along its normal past the
@@ -208,19 +223,8 @@ M2_NODISCARD static bool FastContactInto(const m2World* world, const FastSweep* 
         return false;
     }
     const m2Manifold* manifold = &world->contacts.manifolds[pair];
-    // The normal points from the pair's lower shape toward the higher, in
-    // the lower shape's body frame, as the step began or, for a kept
-    // contact, at its last full test; the anchors are in each body's frame.
     bool lower = shape < target;
-    const m2KeptContact* kept = &world->contacts.keptContacts[pair];
-    m2Rot q = m2IsKept(kept) ? kept->rotationA
-              : lower        ? s->way.q0
-                             : world->bodies.transforms[world->shapes.shapeBody[target]].q;
-    m2Vec2 n = m2RotateVec2(q, manifold->normal);
-    if (!lower)
-    {
-        n = (m2Vec2){-n.x, -n.y};
-    }
+    m2Vec2 n = NormalInto(world, s, shape, target, pair);
     m2Rot q1 = m2SweepPose(&s->way, 1.0f).q;
     float deepest = 0.0f;
     for (int32_t k = 0; k < manifold->pointCount; ++k)
@@ -335,9 +339,8 @@ static FastStop FastImpact(const m2World* world, const FastSweep* s, int32_t sha
     int32_t pair = m2TouchingPair(world, shape, target);
     if (pair >= 0 && m2IsBeingStopped(world, s->body))
     {
-        m2Vec2 n = m2ContactNormal(world, pair); // from the lower shape
-        float out = target < shape ? 1.0f : -1.0f;
-        return stop.t > 0.0f ? (FastStop){.out = {out * n.x, out * n.y}} : stop;
+        m2Vec2 n = NormalInto(world, s, shape, target, pair);
+        return stop.t > 0.0f ? (FastStop){.out = {-n.x, -n.y}} : stop;
     }
     if (!PassesThrough(s, &a, xfA, &b))
     {
@@ -418,8 +421,10 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
         m2Vec2 n = stop.out;
         double along = s->way.moveX * (double)n.x + s->way.moveY * (double)n.y;
         double in = along < 0.0 ? along : 0.0;
-        on.way.moveX -= in * (double)n.x;
-        on.way.moveY -= in * (double)n.y;
+        m2Vec2 own = {(float)s->way.moveX, (float)s->way.moveY};
+        m2Vec2 off = m2WayOff(world, s->body, n, own, (float)in);
+        on.way.moveX -= in * (double)off.x;
+        on.way.moveY -= in * (double)off.y;
         on.way.turn = byMiddle ? s->way.turn : 0.0f;
         on.turns = byMiddle ? s->turns : 0.0f;
         stop = FirstStop(world, &on);
@@ -428,8 +433,9 @@ static void SweepFastBody(m2World* world, const FastSweep* s)
             // The next step's contact would not resolve this speed either.
             m2Vec2* v = &world->bodies.linearVelocities[s->body];
             float speed = m2MinF(v->x * n.x + v->y * n.y, 0.0f);
-            v->x -= speed * n.x;
-            v->y -= speed * n.y;
+            off = m2WayOff(world, s->body, n, *v, speed);
+            v->x -= speed * off.x;
+            v->y -= speed * off.y;
         }
     }
     // Where its middle stops it, the turn goes on.

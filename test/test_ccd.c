@@ -1466,6 +1466,94 @@ static void TestCornerLetsDampedAndDrivenGo(void)
     }
 }
 
+// A bullet or a fast body that a slope holds does not slide along an axis it is locked
+// against: neither where the slope stands, nor where it moves and would take the body along.
+static void TestLockedBodyDoesNotSlide(void)
+{
+    static const m2Vec2 slope[5] = {
+        {10.0f, 10.0f}, {5.0f, 5.0f}, {0.0f, 0.0f}, {-5.0f, -5.0f}, {-10.0f, -10.0f}};
+    double most = 0.0;
+    for (int32_t i = 0; i < 64; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        def.gravity = (m2Vec2){0.0f, 0.0f};
+        def.bodyCapacity = 2;
+        def.shapeCapacity = 16;
+        m2World* world = NewWorld(&def);
+        m2BodyDef cd = m2DefaultBodyDef();
+        cd.type = i % 2 == 0 ? m2_kinematicBody : m2_staticBody;
+        cd.linearVelocity.x = i % 2 == 0 ? 8.0f : 0.0f;
+        m2ChainDef chain = m2DefaultChainDef();
+        chain.points = slope;
+        chain.count = 5;
+        NewChain(world, NewBody(world, &cd), &chain);
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_dynamicBody;
+        bd.enableBullet = i % 4 < 2;
+        bd.motionLocks.linearX = true;
+        bd.position = (m2Pos2){0.0, 0.3 + 0.03 * (double)(i / 4)};
+        bd.linearVelocity = (m2Vec2){0.0f, -30.0f};
+        m2BodyId body = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Circle ball = {{0.0f, 0.0f}, 0.01f};
+        NewCircleShape(world, body, &sd, &ball);
+        for (int32_t k = 0; k < 8; ++k)
+        {
+            Step(world, s_step, 4);
+            most = fmax(most, fabs(m2Body_GetPosition(world, body).x));
+        }
+        m2DestroyWorld(world);
+    }
+    CHECK(most < 1.0e-6, "a locked axis holds at a slope");
+}
+
+// How far sideways a box goes that comes straight down on a floor and turns, with its shape
+// made before the floor's or after it: the contact's normal lies in the frame of the lower
+// shape, and the box has turned when its way along the floor is taken. Without friction
+// nothing pushes it sideways.
+static double SidewaysOnFloor(bool isFirst, float degrees)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 4;
+    m2World* world = NewWorld(&def);
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position.y = -0.5;
+    m2BodyId floor = NewBody(world, &bd);
+    bd.type = m2_dynamicBody;
+    bd.position.y = 0.55;
+    bd.linearVelocity.y = -20.0f;
+    bd.angularVelocity = degrees * 0.017453293f / s_step;
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    sd.friction = 0.0f;
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2Polygon slab = m2MakeBox(20.0f, 0.5f);
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        bool isBox = (i == 0) == isFirst;
+        NewPolygonShape(world, isBox ? body : floor, &sd, isBox ? &box : &slab);
+    }
+    double most = 0.0;
+    for (int32_t k = 0; k < 6; ++k)
+    {
+        Step(world, s_step, 4);
+        most = fmax(most, fabs(m2Body_GetPosition(world, body).x));
+    }
+    m2DestroyWorld(world);
+    return most;
+}
+
+static void TestOwnTurnDoesNotTurnTheSlide(void)
+{
+    for (int32_t i = 0; i < 20; ++i)
+    {
+        float degrees = 10.0f + (float)i;
+        CHECK(SidewaysOnFloor(true, degrees) < 1.0e-4, "made before the floor, it goes straight");
+        CHECK(SidewaysOnFloor(false, degrees) < 1.0e-4, "made after the floor, it does too");
+    }
+}
+
 // A capsule whose middle lies on the floor and that turns half around in every step gets
 // no hold from its contact. It slides along the floor, and does not sink through.
 static void TestSunkSpinnerSlides(void)
@@ -1524,6 +1612,8 @@ int main(void)
     TestCcdRollback();
     TestNothingHangsAtACorner();
     TestCornerLetsDampedAndDrivenGo();
+    TestLockedBodyDoesNotSlide();
+    TestOwnTurnDoesNotTurnTheSlide();
     TestSunkSpinnerSlides();
 
     if (s_failures > 0)

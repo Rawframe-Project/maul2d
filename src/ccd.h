@@ -32,6 +32,11 @@ void m2SweepFastBodies(m2World* world, int32_t begin, int32_t end);
 // nothing but bullets moves; a bullet reads no other, so ranges may run in parallel.
 void m2LetBulletsGo(m2World* world, int32_t begin, int32_t end);
 
+// What a body gives up of a way or a speed `own` for each unit of `in`, what leads it into a
+// shape (negative), as the shape sees it: the way out n, for a body without locks. One that
+// is locked against an axis gives up only what goes along the other.
+m2Vec2 m2WayOff(const m2World* world, int32_t body, m2Vec2 n, m2Vec2 own, float in);
+
 // Takes the speed that leads a bullet's center into a shape, as the shape's body
 // sees it. Returns the way out of the shape.
 m2Vec2 m2LoseSpeedInto(m2World* world, int32_t body, int32_t shape);
