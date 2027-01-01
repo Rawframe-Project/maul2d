@@ -9,6 +9,19 @@ minor release, and its entry says what changes. A snapshot or journal
 tape is read within the minor version that wrote it and refused
 across minor versions, unless an entry says otherwise.
 
+## [1.17.0](https://github.com/Rawframe-Project/maul2d/compare/v1.16.0...v1.17.0) (2027-01-01)
+
+
+### Fixed
+
+* **query:** ask a one-way piece at a joint by its own lean ([#554](https://github.com/Rawframe-Project/maul2d/issues/554)) ([785323c](https://github.com/Rawframe-Project/maul2d/commit/785323cf40d2abfe745e6b7c51677fa1350b323e)), refs [#553](https://github.com/Rawframe-Project/maul2d/issues/553)
+* **query:** carry a mover over chains, bends and one-way rows ([#549](https://github.com/Rawframe-Project/maul2d/issues/549)) ([32cf478](https://github.com/Rawframe-Project/maul2d/commit/32cf478702c57e88214f137972d97ff23ae3063c)), refs [#548](https://github.com/Rawframe-Project/maul2d/issues/548) [#551](https://github.com/Rawframe-Project/maul2d/issues/551)
+* **query:** let no mover hop at the joints of tiles ([#546](https://github.com/Rawframe-Project/maul2d/issues/546)) ([f78a1a9](https://github.com/Rawframe-Project/maul2d/commit/f78a1a92e675edfa166d829d81018e6c376331d8)), refs [#545](https://github.com/Rawframe-Project/maul2d/issues/545)
+* **query:** let no ray begin inside a capsule it is in line with ([#559](https://github.com/Rawframe-Project/maul2d/issues/559)) ([70893e1](https://github.com/Rawframe-Project/maul2d/commit/70893e1beba46552a462def8d3a72ec9ae73ccc5))
+* **solver:** let no body hang at a chain or pass it ([#538](https://github.com/Rawframe-Project/maul2d/issues/538)) ([e09cfc8](https://github.com/Rawframe-Project/maul2d/commit/e09cfc8d29739c5d81a53c8cf9dcb75c23ee3166))
+* **solver:** let no order of the trees decide what stops a body ([#557](https://github.com/Rawframe-Project/maul2d/issues/557)) ([56adf92](https://github.com/Rawframe-Project/maul2d/commit/56adf926a74103cbc1c9ead441d24d25b310f624))
+* **solver:** solve the two points of a contact together ([#542](https://github.com/Rawframe-Project/maul2d/issues/542)) ([a47c52c](https://github.com/Rawframe-Project/maul2d/commit/a47c52cfebe6b9a53adc4e95ee843b8f0325a3b0))
+
 ## [1.16.0](https://github.com/Rawframe-Project/maul2d/compare/v1.15.0...v1.16.0) (2027-01-01)
 
 This release adds platforms that hold from one side only, and makes hits hold: a fast body no longer flies through a bullet, a round bullet stays in front of what strikes it, and nothing round goes through a flat wall that it meets at a flat angle any more. Joints, water, casts and worlds in which most bodies sleep take much less work. Results change where bullets fly, where bodies move fast near static shapes, where water touches a shape, where a joint has no body to move, below 240 substeps a second, and by a hair wherever a character walks by the mover or a shape is cast. `m2World_Hash` differs from 1.15 in every world with shapes, even where all bodies lie at the same bits, since it counts the one-way settings too. Twins, rollback peers and replays need the same version on all sides, as with every minor release: snapshots and tapes of 1.15 are refused by their version.
