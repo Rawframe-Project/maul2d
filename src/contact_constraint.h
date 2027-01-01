@@ -15,6 +15,7 @@ typedef struct m2ContactPoint
     float gap;      // separation minus the arms' normal gap at prepare
     float approach; // normal speed at prepare, negative when closing
     float normalMass;
+    float normalPull; // how much less impulse it needs for each unit of the other point's
     float tangentMass;
     float normalImpulse;
     float tangentImpulse;

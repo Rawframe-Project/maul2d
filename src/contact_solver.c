@@ -299,7 +299,7 @@ void m2RunContactBlocks(m2World* world, const m2ContactPlan* plan, m2ContactStag
     m2ContactBlock* blocks = (m2ContactBlock*)world->solver.contactBlocks;
     for (int32_t b = begin; b < end; ++b)
     {
-        m2RunContactBlock(world, blocks + b, stage, plan->invH, plan->reversed);
+        m2RunContactBlock(world, blocks + b, stage, plan->invH);
     }
 }
 
@@ -326,7 +326,7 @@ void m2RunContactOverflow(m2World* world, const m2ContactPlan* plan, m2ContactSt
         block.pointCount = c->pointCount;
         m2PackContactLane(world, &block, 0, c);
         m2MarkContactBlock(&block);
-        m2RunContactBlock(world, &block, stage, plan->invH, plan->reversed);
+        m2RunContactBlock(world, &block, stage, plan->invH);
         m2UnpackContactLane(&block, 0, c);
     }
 }

@@ -1165,11 +1165,110 @@ static void TestPyramidStandsAtFewSubsteps(void)
     }
 }
 
+static m2World* SmallWorld(void)
+{
+    m2WorldDef wd = m2DefaultWorldDef();
+    wd.bodyCapacity = 16;
+    wd.shapeCapacity = 16;
+    return NewWorld(&wd);
+}
+
+// A column of boxes on a lift that goes up and down, and one that falls flat on a floor,
+// stand where they stood: nothing pushes them aside, and neither point of a contact is the
+// one that is solved last. They walked by centimeters a minute.
+static void TestColumnsKeepTheirPlace(void)
+{
+    static const int32_t sizes[] = {1, 3, 10};
+    for (int32_t i = 0; i < 12; ++i)
+    {
+        m2World* world = SmallWorld();
+        float hertz = i % 2 == 0 ? 60.0f : 30.0f;
+        bool isLift = i < 6;
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.type = m2_kinematicBody;
+        m2BodyId floor = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon slab = m2MakeBox(20.0f, 0.5f);
+        m2Polygon box = m2MakeBox(0.5f, 0.5f);
+        NewPolygonShape(world, floor, &sd, &slab);
+        bd.type = m2_dynamicBody;
+        m2BodyId boxes[10];
+        int32_t count = sizes[i / 2 % 3];
+        double gap = isLift ? 0.0 : 0.05;
+        for (int32_t k = 0; k < count; ++k)
+        {
+            bd.position.y = (1.0 + gap) * (double)(k + 1);
+            boxes[k] = NewBody(world, &bd);
+            NewPolygonShape(world, boxes[k], &sd, &box);
+        }
+        // Up and down by 0.8 m, in a triangle of speeds: 5 m/s2 each way.
+        int32_t quarter = (int32_t)hertz / 2;
+        for (int32_t s = 0; s < 20 * (int32_t)hertz; ++s)
+        {
+            int32_t phase = s % (4 * quarter);
+            int32_t ramp = phase < 2 * quarter ? phase - quarter : 3 * quarter - phase;
+            float speed = isLift ? 5.0f * (float)ramp / hertz : 0.0f;
+            m2Body_SetLinearVelocity(world, floor, (m2Vec2){0.0f, speed});
+            Step(world, 1.0f / hertz, 4);
+        }
+        double off = 0.0;
+        for (int32_t k = 0; k < count; ++k)
+        {
+            off = fmax(off, fabs(m2Body_GetPosition(world, boxes[k]).x));
+        }
+        CHECK(off < 1.0e-6, "nothing walks aside by itself");
+        m2DestroyWorld(world);
+    }
+}
+
+// A box that falls and tumbles, and its mirror image: the two go on as each other's image,
+// whichever end of a side its contact's first point lies at.
+static void TestMirrorImageFallsAlike(void)
+{
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        m2World* world[2] = {SmallWorld(), SmallWorld()};
+        m2BodyId boxes[2];
+        for (int32_t k = 0; k < 2; ++k)
+        {
+            float side = k == 0 ? 1.0f : -1.0f;
+            m2BodyDef bd = m2DefaultBodyDef();
+            m2ShapeDef sd = m2DefaultShapeDef();
+            sd.restitution = i % 3 == 0 ? 0.4f : 0.0f;
+            m2Polygon floor = m2MakeBox(60.0f, 0.5f);
+            NewPolygonShape(world[k], NewBody(world[k], &bd), &sd, &floor);
+            bd.type = m2_dynamicBody;
+            bd.position.y = 2.0 + 0.1 * (double)i;
+            bd.rotation = m2MakeRot(0.13f * (float)(i + 1));
+            bd.rotation.s *= side;
+            bd.linearVelocity.x = side * (0.3f * (float)(i % 7) - 1.0f);
+            bd.angularVelocity = side * (0.7f * (float)(i % 5) - 1.4f);
+            boxes[k] = NewBody(world[k], &bd);
+            m2Polygon box = m2MakeBox(0.2f + 0.02f * (float)(i % 11), 0.35f);
+            NewPolygonShape(world[k], boxes[k], &sd, &box);
+        }
+        double apart = 0.0;
+        for (int32_t s = 0; s < 300; ++s)
+        {
+            Step(world[0], 1.0f / 60.0f, 4);
+            Step(world[1], 1.0f / 60.0f, 4);
+            m2Pos2 p = m2Body_GetPosition(world[0], boxes[0]);
+            m2Pos2 q = m2Body_GetPosition(world[1], boxes[1]);
+            apart = fmax(apart, fmax(fabs(p.x + q.x), fabs(p.y - q.y)));
+        }
+        CHECK(apart < 1.0e-6, "its mirror image falls like its mirror image");
+        m2DestroyWorld(world[0]);
+        m2DestroyWorld(world[1]);
+    }
+}
+
 int main(void)
 {
     TestJointsHoldAtFewSubsteps();
     TestLowColumnsRestAtFewSubsteps();
     TestPyramidStandsAtFewSubsteps();
+    TestColumnsKeepTheirPlace();
+    TestMirrorImageFallsAlike();
     TestImpulses();
     TestConveyor();
     TestRollingResistance();

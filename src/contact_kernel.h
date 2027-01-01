@@ -25,6 +25,7 @@ typedef struct m2LanePoint
     float gap[M2_LANES];
     float approach[M2_LANES];
     float normalMass[M2_LANES];
+    float normalPull[M2_LANES]; // m2ContactPoint's
     float tangentMass[M2_LANES];
     float normalImpulse[M2_LANES];
     float tangentImpulse[M2_LANES];
@@ -81,7 +82,6 @@ void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConst
 
 // Runs one stage on one block. The block's constraints share no dynamic
 // body, so blocks of one color may run at once.
-void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH,
-                       bool reversed);
+void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH);
 
 #endif // MAUL2D_SRC_CONTACT_KERNEL_H

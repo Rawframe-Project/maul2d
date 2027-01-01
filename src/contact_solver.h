@@ -23,7 +23,6 @@ typedef struct m2ContactPlan
     m2Softness soft[2]; // between dynamic bodies, and against an anchored one
     int32_t reusable;   // the first blocks, which the last step prepared
     float invH;
-    bool reversed; // points in reverse order this substep
 } m2ContactPlan;
 
 // Finds which of the pairs [begin, end) are solved this step, and sets each

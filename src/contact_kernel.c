@@ -15,11 +15,15 @@
 // row, on the spin alone, bounded by the pair's total normal impulse.
 // Impulses accumulate across substeps and warm start the next step.
 //
+// The two points of a contact are solved together. One after the other, the
+// last one would keep a little more than its share, and what stands on a lift
+// or falls flat on a floor would lean to that side.
+//
 // Follows Box2D v3's contact_solver.c.
-// Theirs: a contact's rows and their order, how a separated and an
-// overlapping point are driven, the restitution pass.
-// Ours: the lanes, the turned order of every other substep, the bounds,
-// and the rules that give the same bits on every backend.
+// Theirs: a contact's rows, how a separated and an overlapping point are
+// driven, the restitution pass.
+// Ours: the lanes, that the two points of a contact are solved together, the
+// bounds, and the rules that give the same bits on every backend.
 // Their license is in LICENSES/MIT-box2d.txt.
 
 #include "contact_kernel.h"
@@ -124,20 +128,6 @@ static m2f8 SaturateSpeed(m2f8 x)
     return m2F8Min(m2F8Max(x, m2F8Set1(-M2_SPEED_LIMIT)), m2F8Set1(M2_SPEED_LIMIT));
 }
 
-// Applies the impulse (px, py) to B and its opposite to A; every velocity
-// is held within M2_SPEED_LIMIT.
-static void ApplyImpulse(Pair* p, const Arms* r, m2f8 px, m2f8 py)
-{
-    m2f8 torqueA = m2F8NegMulAdd(r->ay, px, m2F8Mul(r->ax, py));
-    m2f8 torqueB = m2F8NegMulAdd(r->by, px, m2F8Mul(r->bx, py));
-    p->vAx = SaturateSpeed(m2F8NegMulAdd(p->mA, px, p->vAx));
-    p->vAy = SaturateSpeed(m2F8NegMulAdd(p->mA, py, p->vAy));
-    p->wA = SaturateSpeed(m2F8NegMulAdd(p->iA, torqueA, p->wA));
-    p->vBx = SaturateSpeed(m2F8MulAdd(p->mB, px, p->vBx));
-    p->vBy = SaturateSpeed(m2F8MulAdd(p->mB, py, p->vBy));
-    p->wB = SaturateSpeed(m2F8MulAdd(p->iB, torqueB, p->wB));
-}
-
 // The separation now. The rows keep their prepare-time arms; only the
 // gap follows the bodies, through the arms turned by each body's
 // rotation since the step began. A shape's radius does not turn: a ball
@@ -163,67 +153,145 @@ static m2f8 Separation(const m2ContactBlock* b, const m2LanePoint* point, const 
     return m2F8NegMulAdd(m2F8Load(b->radiusB), m2F8Sub(one, d->qBc), s);
 }
 
-// The normal rows. The row's impulse is
-//   -normalMass (scale vn + target) - decay accumulated
-// with, per point: separated, target = separation / h and a rigid row;
-// overlapping while solving, target = the soft push rate times the
-// separation, never faster than M2_CONTACT_PUSH_MAX_SPEED, on a soft
-// row; overlapping while relaxing, no target on a rigid row.
-static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, float invH,
-                       bool reversed)
+// The impulses of a contact's points, summed: what they do to both bodies.
+typedef struct Push
+{
+    m2f8 x;
+    m2f8 y;
+    m2f8 torqueA;
+    m2f8 torqueB;
+} Push;
+
+// What the impulse (x, y) at a point does.
+static Push PushAt(const Arms* r, m2f8 x, m2f8 y)
+{
+    return (Push){x, y, m2F8NegMulAdd(r->ay, x, m2F8Mul(r->ax, y)),
+                  m2F8NegMulAdd(r->by, x, m2F8Mul(r->bx, y))};
+}
+
+static Push AddPush(Push a, Push b)
+{
+    return (Push){m2F8Add(a.x, b.x), m2F8Add(a.y, b.y), m2F8Add(a.torqueA, b.torqueA),
+                  m2F8Add(a.torqueB, b.torqueB)};
+}
+
+// Applies an impulse to B and its opposite to A; every velocity is held within
+// M2_SPEED_LIMIT.
+static void ApplyPush(Pair* p, Push push)
+{
+    p->vAx = SaturateSpeed(m2F8NegMulAdd(p->mA, push.x, p->vAx));
+    p->vAy = SaturateSpeed(m2F8NegMulAdd(p->mA, push.y, p->vAy));
+    p->wA = SaturateSpeed(m2F8NegMulAdd(p->iA, push.torqueA, p->wA));
+    p->vBx = SaturateSpeed(m2F8MulAdd(p->mB, push.x, p->vBx));
+    p->vBy = SaturateSpeed(m2F8MulAdd(p->mB, push.y, p->vBy));
+    p->wB = SaturateSpeed(m2F8MulAdd(p->iB, push.torqueB, p->wB));
+}
+
+// A normal row as the other one leaves it: its accumulated impulse should be
+// rest - pull times the other's.
+typedef struct NormalRow
+{
+    m2f8 rest;
+    m2f8 pull;
+} NormalRow;
+
+// The two impulses that satisfy both rows, neither below zero. Where one would be,
+// the other is found without it; there is only one such pair, and the rows may
+// change places without a bit of it changing.
+static void SolveTogether(const NormalRow row[2], m2f8 impulse[2])
 {
     m2f8 zero = m2F8Zero();
     m2f8 one = m2F8Set1(1.0f);
-    m2f8 maxPush = m2F8Set1(-M2_CONTACT_PUSH_MAX_SPEED);
+    m2f8 scale = m2F8Div(one, m2F8Sub(one, m2F8Mul(row[0].pull, row[1].pull)));
+    m2f8 both0 = m2F8Mul(m2F8Sub(row[0].rest, m2F8Mul(row[0].pull, row[1].rest)), scale);
+    m2f8 both1 = m2F8Mul(m2F8Sub(row[1].rest, m2F8Mul(row[1].pull, row[0].rest)), scale);
+    m2f8 off0 = m2F8LT(both0, zero);
+    m2f8 off1 = m2F8LT(both1, zero);
+    impulse[0] = m2F8Select(off1, m2F8Max(row[0].rest, zero), m2F8Select(off0, zero, both0));
+    impulse[1] = m2F8Select(off0, m2F8Max(row[1].rest, zero), m2F8Select(off1, zero, both1));
+}
+
+// The normal row of one point. Alone, its impulse would grow by
+//   -normalMass (scale vn + target) - decay accumulated
+// with: separated, target = separation / h and a rigid row; overlapping while
+// solving, target = the soft push rate times the separation, never faster than
+// M2_CONTACT_PUSH_MAX_SPEED, on a soft row; overlapping while relaxing, no target
+// on a rigid row.
+static NormalRow RowOfPoint(const Pair* p, const m2ContactBlock* b, const m2LanePoint* point,
+                            const Arms* r, const Drift* d, bool soft, float invH)
+{
+    m2f8 zero = m2F8Zero();
+    m2f8 one = m2F8Set1(1.0f);
+    m2f8 s = Separation(b, point, r, d, p);
+    m2f8 open = m2F8GT(s, zero);
+    m2f8 push =
+        soft ? m2F8Max(m2F8Mul(m2F8Load(b->pushRate), s), m2F8Set1(-M2_CONTACT_PUSH_MAX_SPEED))
+             : zero;
+    m2f8 target = m2F8Select(open, m2F8Mul(s, m2F8Set1(invH)), push);
+    m2f8 scale = soft ? m2F8Select(open, one, m2F8Load(b->massScale)) : one;
+    m2f8 decay = soft ? m2F8Select(open, zero, m2F8Load(b->impulseScale)) : zero;
+    m2f8 vn = RelativeSpeed(p, r, p->nx, p->ny);
+    m2f8 old = m2F8Load(point->normalImpulse);
+    m2f8 more = m2F8NegMulAdd(m2F8Load(point->normalMass), m2F8MulAdd(scale, vn, target),
+                              m2F8Neg(m2F8Mul(decay, old)));
+    return (NormalRow){m2F8Add(old, more), m2F8Mul(scale, m2F8Load(point->normalPull))};
+}
+
+static void NormalRows(Pair* p, m2ContactBlock* b, const Drift* d, bool soft, float invH)
+{
+    m2f8 zero = m2F8Zero();
     m2f8 limit = m2F8Set1(M2_IMPULSE_LIMIT);
-    m2f8 pushRate = m2F8Load(b->pushRate);
-    m2f8 softScale = soft ? m2F8Load(b->massScale) : one;
-    m2f8 softDecay = soft ? m2F8Load(b->impulseScale) : zero;
+    m2LanePoint* points = b->points;
+    Arms r[2] = {LoadArms(&points[0]), LoadArms(&points[b->pointCount - 1])};
+    NormalRow row[2];
+    m2f8 total[2];
+    row[0] = RowOfPoint(p, b, &points[0], &r[0], d, soft, invH);
+    total[0] = m2F8Max(row[0].rest, zero);
+    if (b->pointCount == 2)
+    {
+        row[1] = RowOfPoint(p, b, &points[1], &r[1], d, soft, invH);
+        // Each row was measured with what the other one carries now.
+        row[0].rest = m2F8MulAdd(row[0].pull, m2F8Load(points[1].normalImpulse), row[0].rest);
+        row[1].rest = m2F8MulAdd(row[1].pull, m2F8Load(points[0].normalImpulse), row[1].rest);
+        SolveTogether(row, total);
+    }
+    Push push[2];
     for (int32_t i = 0; i < b->pointCount; ++i)
     {
-        m2LanePoint* point = &b->points[reversed ? b->pointCount - 1 - i : i];
-        Arms r = LoadArms(point);
-        m2f8 s = Separation(b, point, &r, d, p);
-        m2f8 open = m2F8GT(s, zero);
-        m2f8 push = soft ? m2F8Max(m2F8Mul(pushRate, s), maxPush) : zero;
-        m2f8 target = m2F8Select(open, m2F8Mul(s, m2F8Set1(invH)), push);
-        m2f8 scale = m2F8Select(open, one, softScale);
-        m2f8 decay = m2F8Select(open, zero, softDecay);
-
-        m2f8 vn = RelativeSpeed(p, &r, p->nx, p->ny);
-        m2f8 old = m2F8Load(point->normalImpulse);
-        m2f8 impulse = m2F8NegMulAdd(m2F8Load(point->normalMass), m2F8MulAdd(scale, vn, target),
-                                     m2F8Neg(m2F8Mul(decay, old)));
-        m2f8 total = m2F8Min(m2F8Max(m2F8Add(old, impulse), zero), limit);
-        m2F8Store(point->normalImpulse, total);
-        impulse = m2F8Sub(total, old);
-        ApplyImpulse(p, &r, m2F8Mul(impulse, p->nx), m2F8Mul(impulse, p->ny));
+        m2f8 held = m2F8Min(total[i], limit);
+        m2f8 impulse = m2F8Sub(held, m2F8Load(points[i].normalImpulse));
+        m2F8Store(points[i].normalImpulse, held);
+        push[i] = PushAt(&r[i], m2F8Mul(impulse, p->nx), m2F8Mul(impulse, p->ny));
     }
+    ApplyPush(p, b->pointCount == 2 ? AddPush(push[0], push[1]) : push[0]);
 }
 
 // The friction rows. The tangent is the normal turned a quarter left; a
 // positive belt speed carries a body resting on an upward-facing surface
-// toward +x.
-static void FrictionRows(Pair* p, m2ContactBlock* b, bool reversed)
+// toward +x. Two points share the speed they stop, since either could stop all of it.
+static void FrictionRows(Pair* p, m2ContactBlock* b)
 {
     m2f8 tx = m2F8Neg(p->ny);
     m2f8 ty = p->nx;
     m2f8 friction = m2F8Load(b->friction);
     m2f8 belt = m2F8Load(b->beltSpeed);
     m2f8 limit = m2F8Set1(M2_IMPULSE_LIMIT);
+    m2f8 share = m2F8Set1(b->pointCount == 2 ? 0.5f : 1.0f);
+    Push push[2];
     for (int32_t i = 0; i < b->pointCount; ++i)
     {
-        m2LanePoint* point = &b->points[reversed ? b->pointCount - 1 - i : i];
+        m2LanePoint* point = &b->points[i];
         Arms r = LoadArms(point);
-        m2f8 vt = m2F8Add(RelativeSpeed(p, &r, tx, ty), belt);
+        m2f8 vt = m2F8Mul(share, m2F8Add(RelativeSpeed(p, &r, tx, ty), belt));
         m2f8 old = m2F8Load(point->tangentImpulse);
         m2f8 bound = m2F8Min(m2F8Mul(friction, m2F8Load(point->normalImpulse)), limit);
         m2f8 total = m2F8NegMulAdd(m2F8Load(point->tangentMass), vt, old);
         total = m2F8Min(m2F8Max(total, m2F8Neg(bound)), bound);
         m2F8Store(point->tangentImpulse, total);
         m2f8 impulse = m2F8Sub(total, old);
-        ApplyImpulse(p, &r, m2F8Mul(impulse, tx), m2F8Mul(impulse, ty));
+        push[i] = PushAt(&r, m2F8Mul(impulse, tx), m2F8Mul(impulse, ty));
     }
+    ApplyPush(p, b->pointCount == 2 ? AddPush(push[0], push[1]) : push[0]);
 }
 
 // Turns each body by an angular impulse in the lanes where active is
@@ -262,16 +330,17 @@ static void WarmStart(Pair* p, const m2ContactBlock* b)
         m2f8 roll = m2F8Load(b->rollingImpulse);
         ApplySpin(p, m2F8GT(m2F8Load(b->rollingResistance), m2F8Zero()), roll);
     }
+    Push push[2];
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
         const m2LanePoint* point = &b->points[k];
         Arms r = LoadArms(point);
         m2f8 n = m2F8Load(point->normalImpulse);
         m2f8 t = m2F8Load(point->tangentImpulse);
-        m2f8 px = m2F8NegMulAdd(t, p->ny, m2F8Mul(n, p->nx));
-        m2f8 py = m2F8MulAdd(t, p->nx, m2F8Mul(n, p->ny));
-        ApplyImpulse(p, &r, px, py);
+        push[k] = PushAt(&r, m2F8NegMulAdd(t, p->ny, m2F8Mul(n, p->nx)),
+                         m2F8MulAdd(t, p->nx, m2F8Mul(n, p->ny)));
     }
+    ApplyPush(p, b->pointCount == 2 ? AddPush(push[0], push[1]) : push[0]);
 }
 
 // Bounce: a point that closed faster than M2_RESTITUTION_THRESHOLD and
@@ -283,23 +352,40 @@ static void Restitution(Pair* p, m2ContactBlock* b)
     m2f8 restitution = m2F8Load(b->restitution);
     m2f8 bouncy = m2F8GT(restitution, zero);
     m2f8 limit = m2F8Set1(M2_IMPULSE_LIMIT);
+    Arms r[2];
+    NormalRow row[2];
+    m2f8 old[2] = {zero, zero};
+    m2f8 bounces[2];
     for (int32_t k = 0; k < b->pointCount; ++k)
     {
-        m2LanePoint* point = &b->points[k];
-        Arms r = LoadArms(point);
+        const m2LanePoint* point = &b->points[k];
+        r[k] = LoadArms(point);
         m2f8 approach = m2F8Load(point->approach);
-        m2f8 old = m2F8Load(point->normalImpulse);
-        m2f8 vn = RelativeSpeed(p, &r, p->nx, p->ny);
-        m2f8 impulse =
-            m2F8Neg(m2F8Mul(m2F8Load(point->normalMass), m2F8MulAdd(restitution, approach, vn)));
-        m2f8 total = m2F8Min(m2F8Max(m2F8Add(old, impulse), zero), limit);
-        total = m2F8Select(m2F8GT(old, zero), total, old);
-        total = m2F8Select(m2F8GT(approach, slow), old, total);
-        total = m2F8Select(bouncy, total, old);
-        m2F8Store(point->normalImpulse, total);
-        impulse = m2F8Sub(total, old);
-        ApplyImpulse(p, &r, m2F8Mul(impulse, p->nx), m2F8Mul(impulse, p->ny));
+        old[k] = m2F8Load(point->normalImpulse);
+        bounces[k] = m2F8And(bouncy, m2F8And(m2F8GT(old[k], zero), m2F8GT(slow, approach)));
+        m2f8 vn = RelativeSpeed(p, &r[k], p->nx, p->ny);
+        m2f8 speed = m2F8MulAdd(restitution, approach, vn);
+        m2f8 rest = m2F8NegMulAdd(m2F8Load(point->normalMass), speed, old[k]);
+        // A point that does not bounce keeps its impulse.
+        row[k].rest = m2F8Select(bounces[k], rest, old[k]);
+        row[k].pull = m2F8Select(bounces[k], m2F8Load(point->normalPull), zero);
     }
+    m2f8 total[2] = {m2F8Max(row[0].rest, zero), zero};
+    if (b->pointCount == 2)
+    {
+        row[0].rest = m2F8MulAdd(row[0].pull, old[1], row[0].rest);
+        row[1].rest = m2F8MulAdd(row[1].pull, old[0], row[1].rest);
+        SolveTogether(row, total);
+    }
+    Push push[2];
+    for (int32_t k = 0; k < b->pointCount; ++k)
+    {
+        m2f8 held = m2F8Select(bounces[k], m2F8Min(total[k], limit), old[k]);
+        m2F8Store(b->points[k].normalImpulse, held);
+        m2f8 impulse = m2F8Sub(held, old[k]);
+        push[k] = PushAt(&r[k], m2F8Mul(impulse, p->nx), m2F8Mul(impulse, p->ny));
+    }
+    ApplyPush(p, b->pointCount == 2 ? AddPush(push[0], push[1]) : push[0]);
 }
 
 static void Store(m2World* world, const m2ContactBlock* b)
@@ -316,8 +402,7 @@ static void Store(m2World* world, const m2ContactBlock* b)
     }
 }
 
-void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH,
-                       bool reversed)
+void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage stage, float invH)
 {
     if (stage == m2_stageStore)
     {
@@ -340,8 +425,8 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
     else
     {
         Drift d = GatherDrift(world, block);
-        NormalRows(&p, block, &d, stage == m2_stageSolve, invH, reversed);
-        FrictionRows(&p, block, reversed);
+        NormalRows(&p, block, &d, stage == m2_stageSolve, invH);
+        FrictionRows(&p, block);
         if (block->rolls)
         {
             RollingRow(&p, block);
@@ -386,6 +471,7 @@ void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane
         point->gap[lane] = cp->gap;
         point->approach[lane] = cp->approach;
         point->normalMass[lane] = cp->normalMass;
+        point->normalPull[lane] = cp->normalPull;
         point->tangentMass[lane] = cp->tangentMass;
         point->normalImpulse[lane] = cp->normalImpulse;
         point->tangentImpulse[lane] = cp->tangentImpulse;
@@ -454,6 +540,7 @@ void m2ReadContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConst
         cp->gap = point->gap[lane];
         cp->approach = point->approach[lane];
         cp->normalMass = point->normalMass[lane];
+        cp->normalPull = point->normalPull[lane];
         cp->tangentMass = point->tangentMass[lane];
         cp->normalImpulse = point->normalImpulse[lane];
         cp->tangentImpulse = point->tangentImpulse[lane];
