@@ -1246,6 +1246,315 @@ static void TestRayAlongACapsule(void)
     }
 }
 
+typedef enum Seam
+{
+    seam_boxes, // each of a body of its own, turned its own way
+    seam_boxesOfOneBody,
+    seam_segments,
+    seam_segmentsOfOneBody,
+    seam_chain,
+    seam_count,
+} Seam;
+
+static uint32_t s_seamSeed = 1;
+
+static double DrawSeam(double low, double high)
+{
+    s_seamSeed = s_seamSeed * 1664525u + 1013904223u;
+    return low + (high - low) * (double)(s_seamSeed >> 8) / 16777216.0;
+}
+
+// A floor through `at`, along `along`.
+typedef struct Floor
+{
+    m2Pos2 at;
+    m2Vec2 along;
+} Floor;
+
+static m2Pos2 OnFloor(Floor floor, double x, double up)
+{
+    return (m2Pos2){floor.at.x + x * (double)floor.along.x - up * (double)floor.along.y,
+                    floor.at.y + x * (double)floor.along.y + up * (double)floor.along.x};
+}
+
+// A place of the world in a body's frame.
+static m2Vec2 InBody(m2Pos2 origin, m2Rot q, m2Pos2 p)
+{
+    double x = p.x - origin.x;
+    double y = p.y - origin.y;
+    double size = (double)q.c * (double)q.c + (double)q.s * (double)q.s;
+    return (m2Vec2){(float)(((double)q.c * x + (double)q.s * y) / size),
+                    (float)(((double)q.c * y - (double)q.s * x) / size)};
+}
+
+// A piece of the floor from one place on it to another, as deep as h or a line, of a body
+// that has its origin somewhere near and is turned in any way.
+static void AddPiece(m2World* world, Floor floor, double left, double right, double h)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position = OnFloor(floor, DrawSeam(left, right), -DrawSeam(0.0, h));
+    bd.rotation = m2MakeRot((float)DrawSeam(-3.0, 3.0));
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Vec2 corners[4] = {InBody(bd.position, bd.rotation, OnFloor(floor, left, -h)),
+                         InBody(bd.position, bd.rotation, OnFloor(floor, right, -h)),
+                         InBody(bd.position, bd.rotation, OnFloor(floor, right, 0.0)),
+                         InBody(bd.position, bd.rotation, OnFloor(floor, left, 0.0))};
+    if (h > 0.0)
+    {
+        m2Polygon box = MakePolygon(corners, 4, 0.0f);
+        NewPolygonShape(world, body, &sd, &box);
+        return;
+    }
+    m2Segment segment = {corners[3], corners[2]};
+    NewSegmentShape(world, body, &sd, &segment);
+}
+
+// Two pieces of one body, or links of a chain, that meet at the body's origin.
+static void AddOneBody(m2World* world, Seam seam, Floor floor, float l, float h)
+{
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position = floor.at;
+    bd.rotation = (m2Rot){floor.along.x, floor.along.y};
+    m2BodyId body = NewBody(world, &bd);
+    m2ShapeDef sd = m2DefaultShapeDef();
+    if (seam == seam_chain)
+    {
+        m2Vec2 points[5] = {
+            {2.0f * l, 0.0f}, {l, 0.0f}, {0.0f, 0.0f}, {-l, 0.0f}, {-2.0f * l, 0.0f}};
+        m2ChainDef cd = m2DefaultChainDef();
+        cd.points = points;
+        cd.count = 5;
+        NewChain(world, body, &cd);
+        return;
+    }
+    for (float x = -l; x < 1.0e-3f * l; x += l)
+    {
+        m2Vec2 corners[4] = {{x, -h}, {x + l, -h}, {x + l, 0.0f}, {x, 0.0f}};
+        m2Polygon box = MakePolygon(corners, 4, 0.0f);
+        m2Segment segment = {corners[3], corners[2]};
+        if (seam == seam_boxesOfOneBody)
+        {
+            NewPolygonShape(world, body, &sd, &box);
+        }
+        else
+        {
+            NewSegmentShape(world, body, &sd, &segment);
+        }
+    }
+}
+
+static m2World* MakeSeam(Seam seam, Floor floor)
+{
+    m2WorldDef def = m2DefaultWorldDef();
+    def.bodyCapacity = 2;
+    def.shapeCapacity = 8;
+    m2World* world = NewWorld(&def);
+    double l = DrawSeam(0.3, 1.0) * (s_seamSeed % 3 == 0 ? 300.0 : 3.0);
+    double h = DrawSeam(0.1, 1.5);
+    if (seam == seam_boxes || seam == seam_segments)
+    {
+        AddPiece(world, floor, -l, 0.0, seam == seam_boxes ? h : 0.0);
+        AddPiece(world, floor, 0.0, l, seam == seam_boxes ? h : 0.0);
+    }
+    else
+    {
+        AddOneBody(world, seam, floor, (float)l, (float)h);
+    }
+    return world;
+}
+
+static Floor DrawFloor(int32_t i)
+{
+    double out = i % 3 == 0 ? 5000.0 : 20.0;
+    m2Rot q = m2MakeRot(i % 4 == 0 ? 0.0f : (float)DrawSeam(-3.0, 3.0));
+    return (Floor){{DrawSeam(-out, out), DrawSeam(-out, out)}, {q.c, q.s}};
+}
+
+// A floor has no hole: a ray aimed at the very place where two of its pieces meet hits one of
+// them, from any side above, however the floor is turned and wherever it lies. So does the
+// ray that lists all it hits, and names no piece twice.
+static void TestRayAtASeam(void)
+{
+    m2QueryFilter all = m2DefaultQueryFilter();
+    for (Seam seam = 0; seam < seam_count; seam = (Seam)(seam + 1))
+    {
+        int32_t through = 0;
+        int32_t unlisted = 0;
+        for (int32_t i = 0; i < 300; ++i)
+        {
+            Floor floor = DrawFloor(i);
+            m2World* world = MakeSeam(seam, floor);
+            for (int32_t k = 0; k < 20; ++k)
+            {
+                double far = DrawSeam(0.5, 20.0);
+                double lean = k % 2 == 0 ? 0.0 : far * DrawSeam(-3.0, 3.0);
+                m2Pos2 from = OnFloor(floor, lean, far);
+                m2Vec2 way = {(float)(1.5 * (floor.at.x - from.x)),
+                              (float)(1.5 * (floor.at.y - from.y))};
+                CastResult hit = RayClosest(world, from, way, all);
+                double left = (1.0 - 1.5 * (double)hit.fraction) * far; // above the floor
+                through += hit.hit && left > -0.01 ? 0 : 1;
+                m2CastHit hits[4] = {0};
+                int32_t count = m2World_CastRayAll(world, from, way, all, hits, 4);
+                bool isListed = count > 0 && hits[0].shapeId.index1 == hit.shapeId.index1 &&
+                                hits[0].fraction == hit.fraction;
+                bool isTwice = count > 1 && hits[0].shapeId.index1 == hits[1].shapeId.index1;
+                unlisted += isListed && !isTwice ? 0 : 1;
+            }
+            m2DestroyWorld(world);
+        }
+        CHECK(through == 0, "no ray goes through where two pieces meet");
+        CHECK(unlisted == 0, "and the list begins with the same hit");
+    }
+}
+
+// A ray a hair beside a wall down to the tile at its foot comes to the tile, not to the wall.
+static void TestRayDownAWall(void)
+{
+    m2QueryFilter all = m2DefaultQueryFilter();
+    int32_t otherwise = 0;
+    for (int32_t i = 0; i < 400; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        Floor floor = DrawFloor(i);
+        // The wall stands on the left of the seam, and its top is high above.
+        m2Pos2 foot = floor.at;
+        floor.at = OnFloor(floor, 0.0, 30.0);
+        AddPiece(world, floor, -1.0, 0.0, 31.0);
+        floor.at = foot;
+        AddPiece(world, floor, 0.0, 1.0, 1.0);
+        for (int32_t k = 0; k < 10; ++k)
+        {
+            double up = DrawSeam(0.5, 20.0);
+            m2Pos2 from = OnFloor(floor, 1.0e-7 * (double)k, up);
+            m2Vec2 way = {(float)(2.0 * (floor.at.x - from.x)),
+                          (float)(2.0 * (floor.at.y - from.y))};
+            CastResult hit = RayClosest(world, from, way, all);
+            bool isWithin = hit.hit && hit.normal.x == 0.0f && hit.normal.y == 0.0f;
+            bool isFoot = hit.hit && fabsf(hit.fraction - 0.5f) < 0.01f &&
+                          hit.normal.x * way.x + hit.normal.y * way.y < 0.0f;
+            // By its rounding it may begin within the wall, or come in by its side.
+            bool isWall = hit.hit && hit.shapeId.index1 == 1;
+            m2CastHit own;
+            bool hitsWall = isWall && m2Shape_CastRay(world, hit.shapeId, from, way, &own) &&
+                            own.fraction == hit.fraction;
+            otherwise += (isFoot && !isWithin) || hitsWall ? 0 : 1;
+        }
+        m2DestroyWorld(world);
+    }
+    CHECK(otherwise == 0, "it comes to the foot of the wall");
+}
+
+// From the place where a ray met a seam, rays that lead away run free.
+static void TestRayAwayFromASeam(void)
+{
+    m2QueryFilter all = m2DefaultQueryFilter();
+    for (Seam seam = 0; seam < seam_count; seam = (Seam)(seam + 1))
+    {
+        int32_t stopped = 0;
+        for (int32_t i = 0; i < 200; ++i)
+        {
+            Floor floor = DrawFloor(i);
+            m2World* world = MakeSeam(seam, floor);
+            for (int32_t k = 0; k < 20; ++k)
+            {
+                m2Pos2 from = OnFloor(floor, 0.0, 2.0e-7 * (double)(k % 5) * DrawSeam(0.0, 1.0));
+                m2Pos2 to = OnFloor(floor, DrawSeam(-9.0, 9.0), DrawSeam(1.0, 9.0));
+                m2Vec2 way = {(float)(to.x - from.x), (float)(to.y - from.y)};
+                CastResult hit = RayClosest(world, from, way, all);
+                if (hit.hit) // then a shape alone says so as well, where the ray begins in it
+                {
+                    m2CastHit own;
+                    stopped += m2Shape_CastRay(world, hit.shapeId, from, way, &own) ? 0 : 1;
+                }
+            }
+            m2DestroyWorld(world);
+        }
+        CHECK(stopped == 0, "a ray that leads away from a seam is not stopped by it");
+    }
+}
+
+// A sensor beside a solid shape makes no floor with it: the list names neither.
+static void TestSensorMakesNoSeam(void)
+{
+    m2QueryFilter all = m2DefaultQueryFilter();
+    int32_t apart = 0;
+    int32_t listed = 0;
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2Rot q = m2MakeRot((float)DrawSeam(-3.0, 3.0));
+        for (int32_t side = -1; side <= 1; side += 2)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.position =
+                (m2Pos2){0.5 * (double)side * (double)q.c, 0.5 * (double)side * (double)q.s};
+            bd.rotation = q;
+            m2ShapeDef sd = m2DefaultShapeDef();
+            sd.isSensor = side > 0;
+            m2Polygon box = m2MakeBox(0.5f, 0.5f);
+            NewPolygonShape(world, NewBody(world, &bd), &sd, &box);
+        }
+        for (int32_t k = 0; k < 20; ++k)
+        {
+            double up = DrawSeam(1.0, 9.0);
+            m2Pos2 from = {-up * (double)q.s, up * (double)q.c};
+            m2Vec2 way = {(float)(-2.0 * from.x), (float)(-2.0 * from.y)};
+            CastResult closest = RayClosest(world, from, way, all);
+            m2CastHit hits[4] = {0};
+            int32_t count = m2World_CastRayAll(world, from, way, all, hits, 4);
+            bool isListed = false;
+            for (int32_t h = 0; h < count; ++h)
+            {
+                isListed = isListed || !hits[h].isSensor;
+            }
+            listed += isListed ? 1 : 0;
+            apart += isListed == closest.hit ? 0 : 1;
+        }
+        m2DestroyWorld(world);
+    }
+    CHECK(listed > 0 && listed < 6000, "some rays pass the wall by a hair, and some hit it");
+    CHECK(apart == 0, "the list has the wall when the closest ray has");
+}
+
+// A ray that runs along a floor of tiles, a hair above it, passes each of them as it would
+// the one of two that meet, and none on its other side. It goes on to the wall.
+static void TestRayAlongAFloor(void)
+{
+    m2QueryFilter all = m2DefaultQueryFilter();
+    int32_t stopped = 0;
+    for (int32_t i = 0; i < 300; ++i)
+    {
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        Floor floor = {{DrawSeam(-20.0, 20.0), DrawSeam(-20.0, 20.0)}, {1.0f, 0.0f}};
+        for (int32_t k = 0; k < 10; ++k)
+        {
+            m2BodyDef bd = m2DefaultBodyDef();
+            bd.position = OnFloor(floor, (double)k + 0.5, -0.5);
+            m2ShapeDef sd = m2DefaultShapeDef();
+            m2Polygon tile = m2MakeBox(0.5f, 0.5f);
+            NewPolygonShape(world, NewBody(world, &bd), &sd, &tile);
+        }
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.position = OnFloor(floor, 11.0, 0.0);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Polygon wall = m2MakeBox(0.5f, 2.0f);
+        m2ShapeId last = NewPolygonShape(world, NewBody(world, &bd), &sd, &wall);
+        for (int32_t k = 0; k < 10; ++k)
+        {
+            m2Pos2 from = OnFloor(floor, DrawSeam(0.0, 9.0), 2.0e-7 * (double)(k + 1));
+            CastResult hit = RayClosest(world, from, (m2Vec2){20.0f, 0.0f}, all);
+            stopped += hit.hit && hit.shapeId.index1 == last.index1 ? 0 : 1;
+        }
+        m2DestroyWorld(world);
+    }
+    CHECK(stopped == 0, "no tile stops a ray that runs along above it");
+}
+
 enum
 {
     CLOSEST_CASTS = 5
@@ -2067,6 +2376,11 @@ int main(void)
     TestBadListCapacities();
     TestRayInsideRoundedPolygon();
     TestRayAlongACapsule();
+    TestRayAtASeam();
+    TestRayAlongAFloor();
+    TestRayDownAWall();
+    TestRayAwayFromASeam();
+    TestSensorMakesNoSeam();
     TestAllHitsBeyondSixtyFour();
     TestAllHitsSortWhateverTheTreeOffers();
     TestClosestTiesWhateverTheTreeOrder();

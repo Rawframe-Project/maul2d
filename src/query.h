@@ -7,20 +7,8 @@
 #define MAUL2D_SRC_QUERY_H
 
 #include "distance.h"
+#include "ray_seam.h"
 #include "world_internal.h"
-
-// One shape, the world ray conventions, the one-sided chain law: the
-// particle projection pass borrows the per-shape kernel without the
-// tree walk.
-struct m2CastHitInternal
-{
-    m2Vec2 point;
-    m2Vec2 normal;
-    float fraction;
-    bool hit;
-};
-struct m2CastHitInternal m2RayCastShapeIndex(const m2World* world, int32_t shapeIndex,
-                                             m2Pos2 origin, m2Vec2 translation, float maxFraction);
 
 // The layer filter every query applies to a candidate shape.
 M2_NODISCARD static inline bool m2QueryShouldSee(const m2World* world, int32_t shapeIndex,
@@ -87,16 +75,10 @@ M2_NODISCARD static inline bool m2DeliverHit(const m2World* world, m2QueryHit re
     return result.hit;
 }
 
-// A ray hit in one shape's frame (ray_cast.c).
-typedef struct m2LocalHit
-{
-    m2Vec2 point; // body-local
-    m2Vec2 normal;
-    float fraction; // of the local ray length parameter (0..maxFraction)
-    bool hit;
-} m2LocalHit;
-m2LocalHit m2RayCastGeometry(const m2ShapeGeometry* geometry, m2Vec2 p1, m2Vec2 d,
-                             float maxFraction);
+// One shape as a ray goes by: its hit, and a note of it if the ray passes it by a hair. The
+// hit does not hang on any other shape. Its normal is the world's.
+m2LocalHit m2MeetShape(const m2World* world, int32_t shapeIndex, m2Pos2 origin, m2Vec2 d,
+                       m2RaySeams* seams);
 
 // Convex casts and overlaps (query_proxy.c): the cast geometry becomes a
 // distance proxy in its own frame, and per candidate both proxies meet in
