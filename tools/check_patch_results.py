@@ -11,11 +11,11 @@
 #
 # When the version in include/maul2d/base.h is a patch release of the last
 # release tag (same major and minor, from 1.0.0 on, higher patch), this
-# compares test/hashes.txt with the tag's and refuses any line that moved,
-# appeared or left. Any other version passes: before 1.0.0 every release
-# refuses the bytes of every other, and a minor release refuses the last
-# one's by its ABI version. --self-test checks the decision against a
-# table of versions.
+# compares test/hashes.txt with the tag's and refuses any line that moved or
+# left. A line that the tag lacks passes: new coverage is no change of
+# results. Any other version passes: before 1.0.0 every release refuses the
+# bytes of every other, and a minor release refuses the last one's by its
+# ABI version. --self-test checks both decisions against tables.
 #
 # usage: check_patch_results.py [--self-test]
 
@@ -36,6 +36,15 @@ DECISIONS = (
     ((1, 0, 0), (1, 0, 1), True),
     ((1, 2, 4), (1, 2, 5), True),
     ((1, 2, 4), (1, 3, 0), False),
+)
+
+# (the tag's lines, the lines now, the names refused)
+CHANGES = (
+    ({"A": "1", "B": "2"}, {"A": "1", "B": "2"}, []),
+    ({"A": "1"}, {"A": "1", "B": "2"}, []),
+    ({"A": "1", "B": "2"}, {"A": "1", "B": "3"}, ["B"]),
+    ({"A": "1", "B": "2"}, {"A": "1"}, ["B"]),
+    ({"A": "1", "B": "2"}, {"A": "1", "C": "2"}, ["B"]),
 )
 
 
@@ -77,11 +86,21 @@ def hash_lines(text):
     return lines
 
 
+def changed_lines(before, now):
+    """The names whose line moved or left; one that appeared is new coverage."""
+    return sorted(name for name in before if before[name] != now.get(name))
+
+
 def self_test():
     wrong = [
         f"{tag} to {version}: expected {expected}"
         for tag, version, expected in DECISIONS
         if is_patch_release(tag, version) != expected
+    ]
+    wrong += [
+        f"{before} to {now}: expected {expected}"
+        for before, now, expected in CHANGES
+        if changed_lines(before, now) != expected
     ]
     for line in wrong:
         print(f"check_patch_results.py self-test: {line}")
@@ -101,7 +120,7 @@ def main():
         return
     before = hash_lines(git("show", f"{tag}:test/hashes.txt"))
     now = hash_lines(open(os.path.join(ROOT, "test", "hashes.txt"), encoding="utf-8").read())
-    moved = sorted(name for name in before.keys() | now.keys() if before.get(name) != now.get(name))
+    moved = changed_lines(before, now)
     for name in moved:
         print(
             f"test/hashes.txt: {name} differs from {tag}; a change of results ships in a minor "

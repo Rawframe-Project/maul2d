@@ -42,6 +42,9 @@
 #ifndef M2_GOLDEN_FLUID
 #define M2_GOLDEN_FLUID 0
 #endif
+#ifndef M2_GOLDEN_QUERIES
+#define M2_GOLDEN_QUERIES 0
+#endif
 #ifndef M2_GOLDEN_ROLLBACK
 #define M2_GOLDEN_ROLLBACK 0
 #endif
@@ -577,6 +580,231 @@ static void SceneFluid(void)
     Expect("FLUID", serial, M2_GOLDEN_FLUID);
 }
 
+// A number of the queries' sequence, in [-1, 1). Two never stand in one initializer: C
+// leaves their order open.
+static double NextSigned(uint64_t* seed)
+{
+    *seed = *seed * 6364136223846793005u + 1442695040888963407u;
+    return (double)(*seed >> 40) / 8388608.0 - 1.0;
+}
+
+static m2Pos2 NextPlace(uint64_t* seed, double x, double reach)
+{
+    double dx = reach * NextSigned(seed);
+    double dy = reach * NextSigned(seed);
+    return (m2Pos2){x + dx, 1.0 + dy};
+}
+
+static uint64_t MixVec(uint64_t hash, m2Vec2 v)
+{
+    return m2Hash64(hash, &v, (int32_t)sizeof(v));
+}
+
+static uint64_t MixPos(uint64_t hash, m2Pos2 p)
+{
+    return m2Hash64(hash, &p, (int32_t)sizeof(p));
+}
+
+static uint64_t MixHit(uint64_t hash, bool hits, const m2CastHit* hit)
+{
+    hash = HashShapeId(Mix(hash, hits), hit->shapeId);
+    hash = MixVec(MixPos(hash, hit->point), hit->normal);
+    hash = m2Hash64(hash, &hit->fraction, (int32_t)sizeof(hit->fraction));
+    return Mix(Mix(hash, hit->materialId), hit->isSensor);
+}
+
+#define QUERIED    32
+#define MOST_FOUND 8
+
+// Every kind of shape about a place, turned each its own way, a sensor and one-way boxes
+// among them, over a chain floor, with particles between. The world never steps, so only
+// the queries can move the line.
+static void BuildQueried(m2World* world, double x, uint64_t* seed, m2ShapeId* shapes)
+{
+    for (int32_t i = 0; i < QUERIED; ++i)
+    {
+        m2BodyDef bd = m2DefaultBodyDef();
+        bd.position = NextPlace(seed, x, 5.0);
+        bd.rotation = m2MakeRot(i % 4 == 0 ? 0.0f : (float)(3.0 * NextSigned(seed)));
+        m2BodyId body = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.isSensor = i % 8 == 5;
+        sd.oneWay = (m2Vec2){0.0f, i % 8 == 4 ? 1.0f : 0.0f};
+        sd.materialId = (uint64_t)i;
+        float size = (float)(0.6 + 0.5 * NextSigned(seed));
+        m2Polygon box = m2MakeBox(size, 0.3f);
+        m2Circle ball = {{0.1f, 0.0f}, size};
+        m2Capsule pill = {{-size, 0.0f}, {size, 0.1f}, 0.2f};
+        if (i % 3 == 0)
+        {
+            shapes[i] = NewPolygonShape(world, body, &sd, &box);
+        }
+        else if (i % 3 == 1)
+        {
+            shapes[i] = NewCircleShape(world, body, &sd, &ball);
+        }
+        else
+        {
+            shapes[i] = NewCapsuleShape(world, body, &sd, &pill);
+        }
+    }
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.position = (m2Pos2){x, -4.5};
+    m2Vec2 points[6] = {{9.0f, 1.0f},  {5.0f, 0.0f},  {1.0f, 0.5f},
+                        {-2.0f, 0.5f}, {-6.0f, 0.0f}, {-9.0f, 1.0f}};
+    m2ChainDef chain = m2DefaultChainDef();
+    chain.points = points;
+    chain.count = 6;
+    NewChain(world, NewBody(world, &bd), &chain);
+    for (int32_t i = 0; i < 100; ++i)
+    {
+        EmitParticle(world, NextPlace(seed, x, 5.0), (m2Vec2){0.0f, 0.0f}, 0);
+    }
+}
+
+// What the scene asks about: one pose, one way, and the shapes that ask.
+typedef struct Asked
+{
+    m2Transform at;
+    m2Vec2 way;
+    m2Circle ball;
+    m2Capsule pill; // a character, its origin at the feet
+    m2Polygon box;
+} Asked;
+
+static uint64_t AskCasts(const m2World* world, uint64_t hash, const Asked* a)
+{
+    m2QueryFilter filter = m2DefaultQueryFilter();
+    m2CastHit hit;
+    bool hits = m2World_CastRayClosest(world, a->at.p, a->way, filter, &hit);
+    hash = MixHit(hash, hits, &hit);
+    hits = m2World_CastCircleClosest(world, &a->ball, a->at, a->way, filter, &hit);
+    hash = MixHit(hash, hits, &hit);
+    hits = m2World_CastCapsuleClosest(world, &a->pill, a->at, a->way, filter, &hit);
+    hash = MixHit(hash, hits, &hit);
+    hits = m2World_CastPolygonClosest(world, &a->box, a->at, a->way, filter, &hit);
+    return MixHit(hash, hits, &hit);
+}
+
+static uint64_t MixHits(uint64_t hash, const m2CastHit* hits, int32_t count)
+{
+    hash = Mix(hash, (uint64_t)count);
+    for (int32_t i = 0; i < count && i < MOST_FOUND; ++i)
+    {
+        hash = MixHit(hash, true, &hits[i]);
+    }
+    return hash;
+}
+
+static uint64_t AskLists(const m2World* world, uint64_t hash, const Asked* a)
+{
+    m2QueryFilter filter = m2DefaultQueryFilter();
+    m2CastHit hits[MOST_FOUND];
+    int32_t count = m2World_CastRayAll(world, a->at.p, a->way, filter, hits, MOST_FOUND);
+    hash = MixHits(hash, hits, count);
+    count = m2World_CastCircleAll(world, &a->ball, a->at, a->way, filter, hits, MOST_FOUND);
+    hash = MixHits(hash, hits, count);
+    count = m2World_CastCapsuleAll(world, &a->pill, a->at, a->way, filter, hits, MOST_FOUND);
+    hash = MixHits(hash, hits, count);
+    count = m2World_CastPolygonAll(world, &a->box, a->at, a->way, filter, hits, MOST_FOUND);
+    return MixHits(hash, hits, count);
+}
+
+static uint64_t MixShapes(uint64_t hash, const m2ShapeId* ids, int32_t count)
+{
+    hash = Mix(hash, (uint64_t)count);
+    for (int32_t i = 0; i < count && i < MOST_FOUND; ++i)
+    {
+        hash = HashShapeId(hash, ids[i]);
+    }
+    return hash;
+}
+
+static uint64_t AskOverlaps(const m2World* world, uint64_t hash, const Asked* a)
+{
+    m2QueryFilter filter = m2DefaultQueryFilter();
+    m2ShapeId ids[MOST_FOUND];
+    int32_t count = m2World_OverlapCircle(world, &a->ball, a->at, filter, ids, MOST_FOUND);
+    hash = MixShapes(hash, ids, count);
+    count = m2World_OverlapCapsule(world, &a->pill, a->at, filter, ids, MOST_FOUND);
+    hash = MixShapes(hash, ids, count);
+    count = m2World_OverlapPolygon(world, &a->box, a->at, filter, ids, MOST_FOUND);
+    hash = MixShapes(hash, ids, count);
+    m2WorldAabb about = {{a->at.p.x - 0.7, a->at.p.y - 0.4}, {a->at.p.x + 0.7, a->at.p.y + 0.4}};
+    count = m2World_OverlapAabb(world, about, filter, ids, MOST_FOUND);
+    hash = MixShapes(hash, ids, count);
+    m2ParticleId found[MOST_FOUND];
+    count = m2World_OverlapParticlesAabb(world, about, found, MOST_FOUND);
+    hash = Mix(hash, (uint64_t)count);
+    for (int32_t i = 0; i < count && i < MOST_FOUND; ++i)
+    {
+        hash = Mix(Mix(hash, found[i].index1), found[i].generation);
+    }
+    return hash;
+}
+
+static uint64_t AskShape(const m2World* world, uint64_t hash, const Asked* a, m2ShapeId shape)
+{
+    m2CastHit hit;
+    bool hits = m2Shape_CastRay(world, shape, a->at.p, a->way, &hit);
+    hash = MixHit(hash, hits, &hit);
+    hash = MixPos(hash, m2Shape_GetClosestPoint(world, shape, a->at.p));
+    return Mix(hash, m2Shape_TestPoint(world, shape, a->at.p));
+}
+
+static uint64_t AskMover(const m2World* world, uint64_t hash, const Asked* a)
+{
+    m2Transform upright = {a->at.p, m2MakeRot(0.0f)};
+    m2MoverPlane planes[MOST_FOUND];
+    int32_t count =
+        m2World_CollideMover(world, &a->pill, upright, m2DefaultQueryFilter(), planes, MOST_FOUND);
+    hash = Mix(hash, (uint64_t)count);
+    count = count < MOST_FOUND ? count : MOST_FOUND;
+    for (int32_t i = 0; i < count; ++i)
+    {
+        hash = MixVec(HashShapeId(hash, planes[i].shapeId), planes[i].normal);
+        hash = MixPos(hash, planes[i].point);
+        hash = m2Hash64(hash, &planes[i].separation, (int32_t)sizeof(planes[i].separation));
+    }
+    m2MoverMove move = m2SolveMover(a->way, planes, count);
+    hash = Mix(MixVec(hash, move.translation), move.pressed);
+    return MixVec(hash, m2ClipMoverVelocity(a->way, planes, count, move.pressed));
+}
+
+// QUERIES: every query of shapes and particles and the character mover, among shapes of
+// every kind, near the origin and 1,000 km from it.
+static void SceneQueries(void)
+{
+    uint64_t seed = 29;
+    uint64_t hash = M2_HASH_INIT;
+    Asked asked = {.ball = {{0.0f, 0.1f}, 0.25f},
+                   .pill = {{0.0f, 0.3f}, {0.0f, 1.2f}, 0.3f},
+                   .box = m2MakeBox(0.4f, 0.2f)};
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        double x = i == 0 ? 0.0 : 1.0e6;
+        m2WorldDef wd = WorldDef(64, 1, 128, false);
+        m2World* world = NewWorld(&wd);
+        m2ShapeId shapes[QUERIED];
+        BuildQueried(world, x, &seed, shapes);
+        for (int32_t k = 0; k < 500; ++k)
+        {
+            asked.at.p = NextPlace(&seed, x, 6.0);
+            asked.at.q = m2MakeRot((float)(3.0 * NextSigned(&seed)));
+            float reach = k % 2 == 0 ? 0.1f : 8.0f; // a character's step, and a shot
+            asked.way.x = reach * (float)NextSigned(&seed);
+            asked.way.y = reach * (float)NextSigned(&seed);
+            hash = AskCasts(world, hash, &asked);
+            hash = AskLists(world, hash, &asked);
+            hash = AskOverlaps(world, hash, &asked);
+            hash = AskShape(world, hash, &asked, shapes[k % QUERIED]);
+            hash = AskMover(world, hash, &asked);
+        }
+        m2DestroyWorld(world);
+    }
+    Expect("QUERIES", hash, M2_GOLDEN_QUERIES);
+}
+
 // ROLLBACK: the stack and the fluid in one world, snapshot mid-flight,
 // a divergent future, restore, and the same future again: the hash
 // sequence repeats and a re-snapshot is byte-equal. The snapshot's bytes
@@ -752,7 +980,7 @@ static void CheckWalks(uint64_t expectedTail)
 // it was.
 static void HostilePass(void)
 {
-    void (*const scenes[])(void) = {SceneStack,    SceneContacts, SceneFluid,
+    void (*const scenes[])(void) = {SceneStack,    SceneContacts, SceneFluid, SceneQueries,
                                     SceneRollback, SceneJournal,  SceneBench};
     int sceneCount = (int)(sizeof(scenes) / sizeof(scenes[0]));
     TestFloatSetting start = TestFloatGet();
@@ -787,6 +1015,7 @@ int main(void)
     SceneStack();
     SceneContacts();
     SceneFluid();
+    SceneQueries();
     SceneRollback();
     SceneJournal();
     SceneBench();
