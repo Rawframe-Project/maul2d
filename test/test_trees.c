@@ -27,17 +27,19 @@ typedef struct Kind
     float wide; // the bodies lie in a box so wide to each side, and so high
     float high;
     int32_t bodies;
-    int32_t walls; // one body in so many stands
+    int32_t walls;  // one body in so many stands
+    int32_t shapes; // the world's capacity, and with it the room for pairs
     bool hasChain;
     bool hasFluid;
     bool isTiled; // all on a grid, some in one place, so that much is met at once
 } Kind;
 
 static const Kind s_kinds[] = {
-    {"heap", 9.0f, 14.0f, 200, 29, true, false, false}, // on a chain
-    {"crush", 1.2f, 1.5f, 200, 9, false, false, false}, // most of them in each other
-    {"fluid", 4.0f, 5.0f, 60, 9, true, true, false},
-    {"tiles", 4.0f, 6.0f, 200, 2, false, false, true},
+    {"heap", 9.0f, 14.0f, 200, 29, 4000, true, false, false}, // on a chain
+    {"crush", 1.2f, 1.5f, 200, 9, 4000, false, false, false}, // most of them in each other
+    {"fluid", 4.0f, 5.0f, 60, 9, 4000, true, true, false},
+    {"tiles", 4.0f, 6.0f, 200, 2, 4000, false, false, true},
+    {"packed", 1.2f, 1.5f, 200, 9, 260, false, false, false}, // with no room for all pairs
 };
 #define KINDS  ((int32_t)(sizeof(s_kinds) / sizeof(s_kinds[0])))
 #define BODIES 201
@@ -128,7 +130,7 @@ static void Build(Scene* scene, const Kind* kind, uint32_t seed)
     s_seed = seed * 2654435761u;
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = BODIES;
-    def.shapeCapacity = 4000; // room for the pairs of all
+    def.shapeCapacity = kind->shapes;
     def.particleCapacity = kind->hasFluid ? 2000 : 0;
     scene->world = NewWorld(&def);
     m2BodyDef bd = m2DefaultBodyDef();
@@ -271,6 +273,7 @@ M2_NODISCARD static bool GoAlike(const Kind* kind, uint32_t seed)
     Build(&one, kind, seed);
     Build(&two, kind, seed);
     bool isAlike = true;
+    int64_t dropped = 0;
     for (int32_t i = 0; i < 24 && isAlike; ++i)
     {
         if (i % 12 == 0)
@@ -284,6 +287,7 @@ M2_NODISCARD static bool GoAlike(const Kind* kind, uint32_t seed)
         bool answer = Ask(one.world, of, kind->isTiled) == Ask(two.world, of, kind->isTiled);
         Step(one.world, 1.0f / 60.0f, 4);
         Step(two.world, 1.0f / 60.0f, 4);
+        dropped += m2World_GetCounters(one.world).pairsDropped;
         bool go = m2World_Hash(one.world) == m2World_Hash(two.world);
         if (!answer || !go)
         {
@@ -292,7 +296,7 @@ M2_NODISCARD static bool GoAlike(const Kind* kind, uint32_t seed)
         }
         isAlike = answer && go;
     }
-    CHECK(m2World_GetCounters(one.world).pairsDropped == 0, "there is room for all");
+    CHECK((dropped == 0) == (kind->shapes == 4000), "only the packed ones have no room for all");
     m2DestroyWorld(one.world);
     m2DestroyWorld(two.world);
     return isAlike;

@@ -25,6 +25,7 @@
 #include "integrate.h"
 #include "joint.h"
 #include "joint_solver.h"
+#include "pair_rank.h"
 #include "parallel.h"
 #include "proxies.h"
 #include "world_internal.h"
@@ -563,6 +564,7 @@ void m2SolveStep(m2World* world, float dt, int32_t substepCount)
     }
     m2StagesEnd(&w.runner);
     world->solver.movingCount = w.movingCount;
+    m2SpendRests(world); // before a break, which starts the states anew
     if (BreakJoints(world, invH))
     {
         world->solver.movingCount = ListMovingBodies(world); // a break wakes

@@ -7,6 +7,10 @@
 - `misuseCount`: calls the library refused as bugs of the calling code (an argument a correct program never passes, a destroyed object's id, a change made from code the world is running).
 - `particleCreatesRefused`: particle creates refused by a full particle pool.
 - `pairsDropped`, `particlePairsDropped`, `particleBodyContactsDropped`: pairs and contacts dropped last step because a fixed budget was full. Each stops at `INT32_MAX` instead of wrapping.
+- `allPairsDropped`: what `pairsDropped` says of the last step alone, over all steps. Who does not ask after each step still learns here that the pair table was full.
+- `touchingDropped`: those of them from steps whose table was full of pairs that touch, over all steps. This is the one to warn of when it grows: bodies sink into each other, and a sensor may miss who is in it. A greater `shapeCapacity` makes room, 8 pairs a shape. While it does not grow, dropped pairs do little: pairs that touch stay before those that are only near, and a dropped pair is looked for again before its shapes can touch. Only where the shapes to look for meet more than eight times as many others as the table holds pairs, as with thousands of bodies made in one place, do they have to wait for a turn, and two bodies may meet some steps before their pair is found.
+
+The three count the pairs that a step looked for and had no room for, not those that rest since. None of them is state: a restore leaves the two sums as they are, and a refused replay puts them back.
 
 A field ending in `Count` counts things the world holds or did, one ending in `Dropped` counts work lost without telling the caller, and one ending in `Refused` counts calls refused with a status.
 

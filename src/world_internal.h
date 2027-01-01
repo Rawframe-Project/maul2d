@@ -346,6 +346,14 @@ typedef struct m2Contacts
     uint64_t* oldPairScratch;   // step-transient
     uint64_t* pairMergeScratch; // step-transient: room to sort the found pairs
     int32_t pairsDropped;       // candidate pairs dropped by the last update (table full)
+    uint64_t allPairsDropped;   // the same over all updates
+    uint64_t touchingDropped;   // those of updates whose table was full of what touches
+    uint32_t* pairRanks;        // step-transient: see pair_rank.h
+    // Per shape, for the pairs of it that had no room: above 0 the way it may go before one of
+    // them can touch, below 0 when the next step has to look for them.
+    float* rests;
+    uint8_t* lookedFor; // per shape: whether this step looks for its dropped pairs; step-transient
+    int32_t lookedCount;
     // Where m2StashContacts sets manifolds and kept contacts aside;
     // step-transient.
     m2Manifold* manifoldScratch;

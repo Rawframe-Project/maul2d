@@ -76,11 +76,9 @@ static void TestFullPairTableIsCounted(void)
 static void TestFullTableMergeIsCounted(void)
 {
     // Twenty-four discs locked on one spot want 276 pairs; a world of 24
-    // shapes keeps 192. Locked, they never leave their fat boxes, so the
-    // pairs that fit stay without being met again. One disc teleported a
-    // millimeter meets its 23 neighbors anew: they fit the candidate
-    // scratch, so every pair lost now is lost where the surviving pairs
-    // and the new ones merge into the full table, and is counted there.
+    // shapes keeps 192. Locked, they never leave their fat boxes, so most
+    // pairs that fit stay without being met again, and those found and
+    // those that stay compete for the same room.
     m2WorldDef def = m2DefaultWorldDef();
     def.bodyCapacity = 24;
     def.shapeCapacity = 24;
@@ -104,13 +102,13 @@ static void TestFullTableMergeIsCounted(void)
           "the table fills, and the 84 pairs past it are counted");
     Step(world, 1.0f / 60.0f, 1);
     c = m2World_GetCounters(world);
-    CHECK(c.contactCount == 192 && c.pairsDropped == 0,
-          "with nothing moving, the pairs stay and nothing is dropped");
+    CHECK(c.contactCount == 192 && c.pairsDropped == 84,
+          "with nothing moving, the 84 are looked for and counted again");
     m2Body_SetTransform(world, last, (m2Pos2){0.024, 0.0}, m2MakeRot(0.0f));
     Step(world, 1.0f / 60.0f, 1);
     c = m2World_GetCounters(world);
-    CHECK(c.contactCount == 192 && c.pairsDropped > 0 && c.pairsDropped <= 23,
-          "the merge into the full table counts each pair it drops");
+    CHECK(c.contactCount == 192 && c.pairsDropped == 84,
+          "and so they are when one moves and meets its neighbors anew");
     m2DestroyWorld(world);
 }
 

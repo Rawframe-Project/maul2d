@@ -316,7 +316,7 @@ M2_NODISCARD static bool KinematicMoves(const m2World* world, int32_t begin, int
 // disabled body may hold a force then, and the step still clears it.
 M2_NODISCARD static bool WorldIsHibernating(const m2World* world)
 {
-    if (world->broadphase.movedCount != 0 || world->particles.particleCount != 0)
+    if (!m2PairsStand(world) || world->particles.particleCount != 0)
     {
         return false;
     }
@@ -387,6 +387,7 @@ static void EmitTouchEvents(m2World* world)
         if (world->contacts.pairTouching[i] != 0)
         {
             m2EmitBegin(world, a, b, i);
+            m2WakeIfFoundAgain(world, a, b);
         }
         else
         {
@@ -552,7 +553,6 @@ m2Result m2World_Step(m2World* world, float dt, int32_t substepCount)
     return result;
 }
 
-// The step itself, after the arguments are checked and the step recorded.
 // Lists the pairs of the bodies that woke since so many slept, and returns how many
 // sleep now.
 static int32_t ListIfWoken(m2World* world, int32_t sleepers)
@@ -588,7 +588,7 @@ static void StepWorld(m2World* world, float dt, int32_t substepCount)
     // then the solver moves the world.
     CheckBoxes(world);
     m2SettleContacts(world);
-    m2UpdatePairs(world);
+    m2UpdatePairs(world, dt);
     uint64_t tPairs = m2TimeNowNs();
     int32_t sleepers = m2CountSleepers(world);
     m2UpdateContacts(world, dt);
@@ -889,8 +889,7 @@ m2Counters m2World_GetCounters(const m2World* world)
             continue;
         }
         counters.bodyCount += 1;
-        // Static and kinematic bodies never sleep, so only an enabled
-        // dynamic body's sleep counts, as in maul3d.
+        // Static and kinematic bodies never sleep, and count as little as in maul3d.
         bool awake = world->bodies.types[i] == (uint8_t)m2_dynamicBody &&
                      world->bodies.disabled[i] == 0 && world->bodies.asleep[i] == 0;
         counters.awakeCount += awake ? 1 : 0;
@@ -917,6 +916,8 @@ m2Counters m2World_GetCounters(const m2World* world)
     counters.particleBodyContactsDropped = world->particles.particleBodyContactsDropped;
     counters.particleCreatesRefused = world->particles.particleCreatesRefused;
     counters.misuseCount = m2MisuseCount(world);
+    counters.allPairsDropped = world->contacts.allPairsDropped;
+    counters.touchingDropped = world->contacts.touchingDropped;
     return counters;
 }
 
