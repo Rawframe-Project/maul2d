@@ -42,6 +42,7 @@ typedef struct m2ContactBlock
     bool bounces;  // some lane has restitution
     bool rolls;    // some lane has rolling resistance
     bool round;    // some lane has a shape with a radius
+    bool locks;    // some lane has a body that is locked against an axis
     int32_t bodyA[M2_LANES];
     int32_t bodyB[M2_LANES];
     int32_t pairIndex[M2_LANES];
@@ -49,6 +50,10 @@ typedef struct m2ContactBlock
     float invIA[M2_LANES];
     float invMassB[M2_LANES];
     float invIB[M2_LANES];
+    float freeAX[M2_LANES]; // 0 where A is locked against x, else 1
+    float freeAY[M2_LANES];
+    float freeBX[M2_LANES];
+    float freeBY[M2_LANES];
     float normalX[M2_LANES];
     float normalY[M2_LANES];
     float friction[M2_LANES];
@@ -68,6 +73,9 @@ typedef struct m2ContactBlock
     uint8_t writeB[M2_LANES];
     m2LanePoint points[2];
 } m2ContactBlock;
+
+// Writes which axes the bodies of a lane are locked against.
+void m2PutLocks(const m2World* world, m2ContactBlock* block, int32_t lane);
 
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
                        const m2ContactConstraint* c);
