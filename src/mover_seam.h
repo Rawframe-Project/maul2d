@@ -21,10 +21,15 @@ typedef struct m2SeamFace
 } m2SeamFace;
 
 // A mover that nears a corner gets a plane that leans, and is led over the corner by it. A
-// corner at a seam is none: the surface goes on in the next shape. Where the nearest point
-// of a shape is such a corner, this gives the face that goes on there. Both proxies are in
-// the shape's body frame, d is between them. False where the corner is free, where no face
-// beside it has the mover outside, and where the mover's middle line is in the shape.
+// corner at a seam is none: the surface goes on in the next shape, straight or with a bend.
+// Of the faces that begin at the corner only those that hold this mover count, and of these
+// the one that rises most: this gives the plane through the corner along it. Both proxies are
+// in the shape's body frame, d is between them.
+//
+// False where the corner stays one: where no face begins, where the mover is over the corner
+// itself or too deep below the face, and where its middle line is in the shape. The
+// separation is FLT_MAX where the shape is out of reach: the mover is past the far end of the
+// next face, or inside a row of one-way shapes that lets it by.
 M2_NODISCARD bool m2FaceAtSeam(const m2World* world, int32_t shape, m2QueryFilter filter,
                                const m2DistanceProxy* solid, const m2DistanceProxy* mover,
                                m2DistanceResult d, m2SeamFace* face);

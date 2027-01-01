@@ -110,6 +110,15 @@ static m2Vec2 WayOut(const m2World* world, int32_t shape, m2Vec2 normal, m2Vec2 
     return len > 0.0f ? (m2Vec2){startLocal.x / len, startLocal.y / len} : (m2Vec2){0.0f, 0.0f};
 }
 
+// Whether a shape leaves a mover at a seam alone: in a row of one-way shapes one that is deep
+// enough below their top, and elsewhere one that is out of reach.
+M2_NODISCARD static bool IsLeftAlone(const m2World* world, int32_t shape, float separation,
+                                     float collar)
+{
+    return separation > collar ||
+           (m2IsOneWay(world, shape) && separation < -world->shapes.shapeOneWay[shape].margin);
+}
+
 // Planes for a posed capsule: one distance query per nearby shape. A
 // collar of four linear slops lets a controller see a wall before it
 // reaches it.
@@ -169,12 +178,14 @@ static M2_NOINLINE int32_t WorldCollideMoverWorker(const m2World* world, const m
             {
                 continue;
             }
-            m2SeamFace face;
-            if (m2FaceAtSeam(world, shapeIndex, filter, &target, &cast, d, &face))
+            m2SeamFace face = {normalLocal, separation};
+            if (m2FaceAtSeam(world, shapeIndex, filter, &target, &cast, d, &face) &&
+                IsLeftAlone(world, shapeIndex, face.separation, collar))
             {
-                normalLocal = face.normal;
-                separation = face.separation;
+                continue;
             }
+            normalLocal = face.normal;
+            separation = face.separation;
             int32_t body = world->shapes.shapeBody[shapeIndex];
             m2Transform xf = world->bodies.transforms[body];
             m2Vec2 surf = {d.pointA.x + target.radius * normalLocal.x,

@@ -1188,7 +1188,9 @@ extern "C"
     /// the sweep.
     ///
     /// The corner of a shape whose surface goes on in the next one, like
-    /// the joint of two tiles, is no corner: its plane is that of the face.
+    /// the joint of two tiles or of two links of a chain, is no corner to a
+    /// mover that is over the next one: its plane is that of the next
+    /// face. The surface may bend there by up to 45 degrees.
     /// The next shape may lie up to 5 mm higher or lower, and as far off as
     /// the mover's round end spans without sinking in by a millimeter, 5 cm
     /// at most.
