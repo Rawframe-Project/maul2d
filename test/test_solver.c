@@ -316,6 +316,7 @@ typedef enum ContactChange
     CHANGE_DOMINANCE,
     CHANGE_TYPE,
     CHANGE_LOCKS,
+    CHANGE_LOCK_OF_AXIS,
     CHANGE_STEP_LENGTH,
     CHANGE_COUNT
 } ContactChange;
@@ -393,6 +394,9 @@ static void ChangePile(const LeaningPile* pile, ContactChange change)
         break;
     case CHANGE_LOCKS:
         m2Body_SetMotionLocks(world, pile->boxes[1], (m2MotionLocks){.angularZ = true});
+        break;
+    case CHANGE_LOCK_OF_AXIS:
+        m2Body_SetMotionLocks(world, pile->boxes[1], (m2MotionLocks){.linearX = true});
         break;
     case CHANGE_NOTHING:
     case CHANGE_STEP_LENGTH:
@@ -1262,6 +1266,102 @@ static void TestMirrorImageFallsAlike(void)
     }
 }
 
+// A body that is locked against one axis and pressed against a slope: the slope stops it as
+// it stops a body without a lock, since its contact counts on the free axis alone. It sank
+// through, a part of its speed in every substep.
+static void TestSlopeStopsALockedBody(void)
+{
+    for (int32_t i = 0; i < 24; ++i)
+    {
+        m2World* world = SmallWorld();
+        bool isBox = i % 2 == 1;
+        bool locksX = i % 4 < 2;
+        float angle = 0.35f + 0.2f * (float)(i / 4); // from 20 to 77 degrees
+        m2BodyDef bd = m2DefaultBodyDef();
+        m2ShapeDef sd = m2DefaultShapeDef();
+        sd.friction = 0.0f;
+        bd.rotation = m2MakeRot(angle);
+        m2Polygon slab = m2MakeBox(20.0f, 0.5f);
+        NewPolygonShape(world, NewBody(world, &bd), &sd, &slab);
+        float steep = locksX ? bd.rotation.c : bd.rotation.s;
+        bd.type = m2_dynamicBody;
+        double away = (0.5 + 0.3) / (double)steep;
+        bd.position = locksX ? (m2Pos2){0.0, away} : (m2Pos2){-away, 0.0};
+        bd.rotation = m2MakeRot(isBox ? angle : 0.0f);
+        bd.linearVelocity = locksX ? (m2Vec2){0.0f, -6.0f} : (m2Vec2){6.0f, 0.0f};
+        bd.motionLocks.linearX = locksX;
+        bd.motionLocks.linearY = !locksX;
+        bd.motionLocks.angularZ = true;
+        m2BodyId body = NewBody(world, &bd);
+        m2Circle ball = {{0.0f, 0.0f}, 0.2f};
+        m2Polygon box = m2MakeBox(0.2f, 0.2f);
+        if (isBox)
+        {
+            NewPolygonShape(world, body, &sd, &box);
+        }
+        else
+        {
+            NewCircleShape(world, body, &sd, &ball);
+        }
+        for (int32_t k = 0; k < 60; ++k)
+        {
+            m2Body_ApplyForce(world, body, locksX ? (m2Vec2){0.0f, -2.0f} : (m2Vec2){2.0f, 0.0f});
+            Step(world, 1.0f / 60.0f, 4);
+        }
+        m2Pos2 p = m2Body_GetPosition(world, body);
+        double rests = (0.5 + 0.2) / (double)steep;
+        double at = locksX ? p.y : -p.x;
+        CHECK(fabs(at - rests) < 0.02, "a slope holds a body that is locked against an axis");
+        m2DestroyWorld(world);
+    }
+}
+
+// How deep a box that falls at 4 m/s gets into a platform that stands, or that is locked
+// against y and much lighter than the box.
+static float DeepestFall(bool isLocked, float ratio, float tilt)
+{
+    m2World* world = SmallWorld();
+    m2BodyDef bd = m2DefaultBodyDef();
+    bd.type = isLocked ? m2_dynamicBody : m2_staticBody;
+    bd.rotation = m2MakeRot(tilt);
+    bd.motionLocks.linearY = isLocked;
+    bd.motionLocks.angularZ = isLocked;
+    m2ShapeDef sd = m2DefaultShapeDef();
+    m2Polygon plank = m2MakeBox(2.0f, 0.1f); // as large as the box
+    NewPolygonShape(world, NewBody(world, &bd), &sd, &plank);
+    bd = m2DefaultBodyDef();
+    bd.type = m2_dynamicBody;
+    bd.rotation = m2MakeRot(tilt);
+    bd.position = (m2Pos2){0.0, 0.66};
+    bd.linearVelocity = (m2Vec2){0.0f, -4.0f};
+    sd.density = 0.8f * ratio;
+    m2Polygon box = m2MakeBox(0.5f, 0.5f);
+    m2BodyId body = NewBody(world, &bd);
+    NewPolygonShape(world, body, &sd, &box);
+    float lowest = 1.0f;
+    for (int32_t k = 0; k < 60; ++k)
+    {
+        Step(world, 1.0f / 60.0f, 4);
+        m2Pos2 p = m2Body_GetPosition(world, body);
+        m2Rot q = m2MakeRot(tilt);
+        lowest = fminf(lowest, q.c * (float)p.y - q.s * (float)p.x);
+    }
+    m2DestroyWorld(world);
+    return 0.6f - lowest;
+}
+
+static void TestLockedPlatformCarriesAHeavyBox(void)
+{
+    for (int32_t i = 0; i < 4; ++i)
+    {
+        float tilt = i < 2 ? 0.0f : 0.02f; // level, and all but level
+        float ratio = i % 2 == 0 ? 10.0f : 100.0f;
+        float stands = DeepestFall(false, ratio, tilt);
+        float locked = DeepestFall(true, ratio, tilt);
+        CHECK(fabsf(locked - stands) < 0.001f, "a locked platform carries as one that stands");
+    }
+}
+
 int main(void)
 {
     TestJointsHoldAtFewSubsteps();
@@ -1269,6 +1369,8 @@ int main(void)
     TestPyramidStandsAtFewSubsteps();
     TestColumnsKeepTheirPlace();
     TestMirrorImageFallsAlike();
+    TestSlopeStopsALockedBody();
+    TestLockedPlatformCarriesAHeavyBox();
     TestImpulses();
     TestConveyor();
     TestRollingResistance();

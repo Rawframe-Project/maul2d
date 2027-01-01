@@ -50,9 +50,11 @@ typedef struct Pair
     m2f8 vBx;
     m2f8 vBy;
     m2f8 wB;
-    m2f8 mA;
+    m2f8 mAx; // the inverse masses by axis, since a lock holds one alone
+    m2f8 mAy;
     m2f8 iA;
-    m2f8 mB;
+    m2f8 mBx;
+    m2f8 mBy;
     m2f8 iB;
     m2f8 nx;
     m2f8 ny;
@@ -88,12 +90,21 @@ static Pair GatherPair(const m2World* world, const m2ContactBlock* b)
     p.vBx = c[0];
     p.vBy = c[1];
     p.wB = c[2];
-    p.mA = m2F8Load(b->invMassA);
+    p.mAx = m2F8Load(b->invMassA);
+    p.mAy = p.mAx;
     p.iA = m2F8Load(b->invIA);
-    p.mB = m2F8Load(b->invMassB);
+    p.mBx = m2F8Load(b->invMassB);
+    p.mBy = p.mBx;
     p.iB = m2F8Load(b->invIB);
     p.nx = m2F8Load(b->normalX);
     p.ny = m2F8Load(b->normalY);
+    if (b->locks)
+    {
+        p.mAx = m2F8Mul(p.mAx, m2F8Load(b->freeAX));
+        p.mAy = m2F8Mul(p.mAy, m2F8Load(b->freeAY));
+        p.mBx = m2F8Mul(p.mBx, m2F8Load(b->freeBX));
+        p.mBy = m2F8Mul(p.mBy, m2F8Load(b->freeBY));
+    }
     return p;
 }
 
@@ -179,11 +190,11 @@ static Push AddPush(Push a, Push b)
 // M2_SPEED_LIMIT.
 static void ApplyPush(Pair* p, Push push)
 {
-    p->vAx = SaturateSpeed(m2F8NegMulAdd(p->mA, push.x, p->vAx));
-    p->vAy = SaturateSpeed(m2F8NegMulAdd(p->mA, push.y, p->vAy));
+    p->vAx = SaturateSpeed(m2F8NegMulAdd(p->mAx, push.x, p->vAx));
+    p->vAy = SaturateSpeed(m2F8NegMulAdd(p->mAy, push.y, p->vAy));
     p->wA = SaturateSpeed(m2F8NegMulAdd(p->iA, push.torqueA, p->wA));
-    p->vBx = SaturateSpeed(m2F8MulAdd(p->mB, push.x, p->vBx));
-    p->vBy = SaturateSpeed(m2F8MulAdd(p->mB, push.y, p->vBy));
+    p->vBx = SaturateSpeed(m2F8MulAdd(p->mBx, push.x, p->vBx));
+    p->vBy = SaturateSpeed(m2F8MulAdd(p->mBy, push.y, p->vBy));
     p->wB = SaturateSpeed(m2F8MulAdd(p->iB, push.torqueB, p->wB));
 }
 
@@ -435,6 +446,22 @@ void m2RunContactBlock(m2World* world, m2ContactBlock* block, m2ContactStage sta
     ScatterPair(world, block, &p);
 }
 
+// The dummy body of an empty lane has no locks, and no row for them.
+static uint8_t LocksOf(const m2World* world, int32_t body)
+{
+    return body < world->bodies.bodyCapacity ? world->bodies.motionLocks[body] : 0;
+}
+
+void m2PutLocks(const m2World* world, m2ContactBlock* block, int32_t lane)
+{
+    uint8_t a = LocksOf(world, block->bodyA[lane]);
+    uint8_t b = LocksOf(world, block->bodyB[lane]);
+    block->freeAX[lane] = (a & M2_LOCK_LINEAR_X) != 0 ? 0.0f : 1.0f;
+    block->freeAY[lane] = (a & M2_LOCK_LINEAR_Y) != 0 ? 0.0f : 1.0f;
+    block->freeBX[lane] = (b & M2_LOCK_LINEAR_X) != 0 ? 0.0f : 1.0f;
+    block->freeBY[lane] = (b & M2_LOCK_LINEAR_Y) != 0 ? 0.0f : 1.0f;
+}
+
 void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane,
                        const m2ContactConstraint* c)
 {
@@ -447,6 +474,7 @@ void m2PackContactLane(const m2World* world, m2ContactBlock* block, int32_t lane
     block->invIA[lane] = c->invIA;
     block->invMassB[lane] = c->invMassB;
     block->invIB[lane] = c->invIB;
+    m2PutLocks(world, block, lane);
     block->normalX[lane] = c->normal.x;
     block->normalY[lane] = c->normal.y;
     block->friction[lane] = c->friction;
@@ -496,15 +524,19 @@ void m2MarkContactBlock(m2ContactBlock* block)
     float restitution = 0.0f;
     float resistance = 0.0f;
     float radius = 0.0f;
+    float free = 1.0f;
     for (int32_t lane = 0; lane < M2_LANES; ++lane)
     {
         restitution = m2MaxF(restitution, block->restitution[lane]);
         resistance = m2MaxF(resistance, block->rollingResistance[lane]);
         radius = m2MaxF(radius, m2MaxF(block->radiusA[lane], block->radiusB[lane]));
+        free = m2MinF(free, m2MinF(block->freeAX[lane], block->freeAY[lane]));
+        free = m2MinF(free, m2MinF(block->freeBX[lane], block->freeBY[lane]));
     }
     block->bounces = restitution > 0.0f;
     block->rolls = resistance > 0.0f;
     block->round = radius > 0.0f;
+    block->locks = free < 1.0f;
 }
 
 void m2UnpackContactLane(const m2ContactBlock* block, int32_t lane, m2ContactConstraint* c)

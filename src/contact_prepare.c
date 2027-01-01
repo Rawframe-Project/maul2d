@@ -21,6 +21,10 @@
 
 #include "maul2d/base.h"
 
+// The most that a locked body may move along its free axis, for each part that the contact
+// moves along its normal.
+#define MOST_ASIDE 3.0f
+
 typedef struct Vec
 {
     m2f8 x;
@@ -108,6 +112,7 @@ static void ReadLane(const m2World* world, const m2ContactConstraint* c, Sources
     block->pairIndex[lane] = pair;
     block->writeA[lane] = movesA ? 1 : 0;
     block->writeB[lane] = movesB ? 1 : 0;
+    m2PutLocks(world, block, lane);
     from->softer[lane] = movesA && movesB ? 1.0f : 0.0f;
     const m2Manifold* manifold = &world->contacts.manifolds[pair];
     from->manifolds[lane] = manifold;
@@ -150,18 +155,6 @@ static m2f8 InverseOrZero(m2f8 x)
     return m2F8Select(m2F8GT(x, zero), m2F8Div(m2F8Set1(1.0f), x), zero);
 }
 
-// Inverse effective mass of a row along dir through the arms; zero mass
-// marks a row that cannot move.
-static m2f8 RowMass(const m2f8 masses[4], Vec armA, Vec armB, Vec dir)
-{
-    m2f8 turnA = m2F8Sub(m2F8Mul(armA.x, dir.y), m2F8Mul(armA.y, dir.x));
-    m2f8 turnB = m2F8Sub(m2F8Mul(armB.x, dir.y), m2F8Mul(armB.y, dir.x));
-    m2f8 k = m2F8Add(masses[0], masses[2]);
-    k = m2F8Add(k, m2F8Mul(m2F8Mul(masses[1], turnA), turnA));
-    k = m2F8Add(k, m2F8Mul(m2F8Mul(masses[3], turnB), turnB));
-    return InverseOrZero(k);
-}
-
 // The velocity of a body at the end of an arm; v holds x, y and the spin.
 static Vec PointVelocity(const m2f8 v[4], Vec arm)
 {
@@ -177,7 +170,62 @@ typedef struct Shared
     m2f8 velocityA[4];
     m2f8 velocityB[4];
     Vec normal;
+    Vec freeA; // one for each axis that the body is free along, zero for a locked one
+    Vec freeB;
+    m2f8 isLocked;
 } Shared;
+
+// How much an impulse along dir moves a body along it, and how much along its one free
+// axis, where the other is locked.
+static m2f8 FreeTerm(m2f8 mass, Vec free, Vec dir, m2f8* aside)
+{
+    m2f8 one = m2F8Set1(1.0f);
+    m2f8 x = m2F8Mul(m2F8Mul(free.x, m2F8Sub(one, free.y)), m2F8Max(dir.x, m2F8Neg(dir.x)));
+    m2f8 y = m2F8Mul(m2F8Mul(free.y, m2F8Sub(one, free.x)), m2F8Max(dir.y, m2F8Neg(dir.y)));
+    *aside = m2F8Mul(mass, m2F8Add(x, y));
+    return m2F8Mul(mass, m2F8Add(m2F8Mul(free.x, m2F8Mul(dir.x, dir.x)),
+                                 m2F8Mul(free.y, m2F8Mul(dir.y, dir.y))));
+}
+
+// How much an impulse along dir moves both centers along it. A body that is locked
+// against one axis gives way along the other alone. Where that is all but at a right
+// angle to dir, the impulse that takes the whole speed would send it along the axis many
+// times as fast, and the push out of an overlap would be a shot: there it is less.
+static m2f8 CenterTerm(const Shared* shared, Vec dir)
+{
+    m2f8 whole = m2F8Add(shared->masses[0], shared->masses[2]);
+    m2f8 asideA;
+    m2f8 asideB;
+    m2f8 free = m2F8Add(FreeTerm(shared->masses[0], shared->freeA, dir, &asideA),
+                        FreeTerm(shared->masses[2], shared->freeB, dir, &asideB));
+    free = m2F8Max(free, m2F8Mul(m2F8Set1(1.0f / MOST_ASIDE), m2F8Max(asideA, asideB)));
+    return m2F8Select(shared->isLocked, free, whole);
+}
+
+// Inverse effective mass of a row along dir through the arms; zero mass
+// marks a row that cannot move.
+static m2f8 RowMass(const Shared* shared, Vec armA, Vec armB, Vec dir)
+{
+    const m2f8* masses = shared->masses;
+    m2f8 turnA = m2F8Sub(m2F8Mul(armA.x, dir.y), m2F8Mul(armA.y, dir.x));
+    m2f8 turnB = m2F8Sub(m2F8Mul(armB.x, dir.y), m2F8Mul(armB.y, dir.x));
+    m2f8 k = CenterTerm(shared, dir);
+    k = m2F8Add(k, m2F8Mul(m2F8Mul(masses[1], turnA), turnA));
+    k = m2F8Add(k, m2F8Mul(m2F8Mul(masses[3], turnB), turnB));
+    return InverseOrZero(k);
+}
+
+// Notes which lanes have a locked body, and what of their masses is free.
+static void PrepareLocks(Shared* shared, const m2ContactBlock* block)
+{
+    m2f8 ax = m2F8Load(block->freeAX);
+    m2f8 ay = m2F8Load(block->freeAY);
+    m2f8 bx = m2F8Load(block->freeBX);
+    m2f8 by = m2F8Load(block->freeBY);
+    shared->freeA = (Vec){ax, ay};
+    shared->freeB = (Vec){bx, by};
+    shared->isLocked = m2F8LT(m2F8Min(m2F8Min(ax, ay), m2F8Min(bx, by)), m2F8Set1(1.0f));
+}
 
 static void PreparePoint(const Sources* from, const Shared* shared, int32_t k, m2LanePoint* point)
 {
@@ -208,8 +256,8 @@ static void PreparePoint(const Sources* from, const Shared* shared, int32_t k, m
     m2F8Store(point->gap, m2F8Sub(impulses[1], Dot(Sub(armB, armA), n)));
     m2F8Store(point->normalImpulse, impulses[2]);
     m2F8Store(point->tangentImpulse, impulses[3]);
-    m2F8Store(point->normalMass, RowMass(shared->masses, armA, armB, n));
-    m2F8Store(point->tangentMass, RowMass(shared->masses, armA, armB, (Vec){m2F8Neg(n.y), n.x}));
+    m2F8Store(point->normalMass, RowMass(shared, armA, armB, n));
+    m2F8Store(point->tangentMass, RowMass(shared, armA, armB, (Vec){m2F8Neg(n.y), n.x}));
     Vec speed = Sub(PointVelocity(shared->velocityB, armB), PointVelocity(shared->velocityA, armA));
     m2F8Store(point->approach, Dot(speed, n));
 }
@@ -233,7 +281,7 @@ static void PrepareSoftness(const Sources* from, const m2Softness soft[2], m2Con
 static void PreparePulls(const Shared* shared, m2ContactBlock* block)
 {
     Vec n = shared->normal;
-    m2f8 k = m2F8Add(shared->masses[0], shared->masses[2]);
+    m2f8 k = CenterTerm(shared, n);
     m2f8 turns[4];
     for (int32_t i = 0; i < 2; ++i)
     {
@@ -270,6 +318,7 @@ void m2PrepareContactLanes(const m2World* world, const m2ContactConstraint* cons
     m2F8LoadRows4(from.centers.at, shared.centers);
     m2F8LoadRows4(from.velocityA.at, shared.velocityA);
     m2F8LoadRows4(from.velocityB.at, shared.velocityB);
+    PrepareLocks(&shared, block);
     m2F8Store(block->invMassA, shared.masses[0]);
     m2F8Store(block->invIA, shared.masses[1]);
     m2F8Store(block->invMassB, shared.masses[2]);

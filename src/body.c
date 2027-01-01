@@ -384,6 +384,7 @@ bool m2SetBodyParamInternal(m2World* world, m2BodyId bodyId, uint8_t param, floa
                           : (uint8_t)(world->bodies.motionLocks[index] & ~M2_LOCK_LINEAR_X);
         world->bodies.linearVelocities[index].x =
             value != 0.0f ? 0.0f : world->bodies.linearVelocities[index].x;
+        m2MarkContactsChanged(world, index);
         m2WakeIfDynamic(world, index);
         break;
     case m2_bodyParamLockLinearY:
@@ -393,6 +394,7 @@ bool m2SetBodyParamInternal(m2World* world, m2BodyId bodyId, uint8_t param, floa
                           : (uint8_t)(world->bodies.motionLocks[index] & ~M2_LOCK_LINEAR_Y);
         world->bodies.linearVelocities[index].y =
             value != 0.0f ? 0.0f : world->bodies.linearVelocities[index].y;
+        m2MarkContactsChanged(world, index);
         m2WakeIfDynamic(world, index);
         break;
     default:

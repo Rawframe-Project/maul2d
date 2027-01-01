@@ -35,8 +35,8 @@
 #define MOST_CHAINS 3
 #define MOST_POINTS 12
 #define MOST_BODIES 20
-#define FIRST_BREAK 27 // in seeds 1 to 1000
-#define FORGIVEN    38 // in a thousand seeds
+#define FIRST_BREAK 21 // in seeds 1 to 1000
+#define FORGIVEN    31 // in a thousand seeds
 #define HANGS_FOR   30 // steps in its place
 
 static uint64_t s_seed;
