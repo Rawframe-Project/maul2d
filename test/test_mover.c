@@ -426,9 +426,29 @@ static Walker OverHills(const m2Vec2 way[HILL + 1], Ground ground, int32_t order
     return walker;
 }
 
-// A round foot over a short piece at a bend stands on the line across it when it would sink
-// in by this much at most: SINK in src/mover_seam.c. So much can a mover be lifted there, once.
-#define LIFTED 0.001f
+// The most that a foot is lifted on a way, once. Where it stands on the corner before a short
+// piece and the ground turns up behind that, it gets the plane of the piece after it, drawn
+// through the corner. Nothing turns up on a level way, and a long piece is out of reach.
+static float MostLift(const m2Vec2 way[HILL + 1], float radius)
+{
+    float reach = fminf(sqrtf(8.0f * 0.001f * radius), 0.05f); // as in src/mover_seam.c
+    float most = 0.0f;
+    for (int32_t i = 0; i < HILL - 2; ++i)
+    {
+        float slope = atan2f(way[i + 1].y - way[i].y, way[i + 1].x - way[i].x);
+        for (int32_t k = i + 2; k < HILL; ++k)
+        {
+            m2Vec2 gap = {way[k].x - way[i + 1].x, way[k].y - way[i + 1].y};
+            if (sqrtf(gap.x * gap.x + gap.y * gap.y) > reach)
+            {
+                break;
+            }
+            float turn = atan2f(way[k + 1].y - way[k].y, way[k + 1].x - way[k].x) - slope;
+            most = fmaxf(most, turn > 0.0f ? radius * (1.0f - cosf(turn)) : 0.0f);
+        }
+    }
+    return most + 0.0002f;
+}
 
 // A mover that stands near a bend is lifted no more than that, one that walks either way
 // stays at the ground, tiles carry it as a chain does, and it does not matter in which order
@@ -451,19 +471,23 @@ static void TestOverHills(int64_t first, int64_t count)
         float start = 0.1f * Draw(-1.0f, 1.0f) * (way[HILL].x - way[0].x);
         float speed = (i % 2 == 0 ? 1.0f : -1.0f) * (isLevel ? Draw(2.0f, 8.0f) : 0.8f);
         Walker atStart = NewWalker(half, radius, start, 80.0f);
-        float lift;
-        float off;
-        Walker onChain = OverHills(way, ground_chain, 0, atStart, speed, &lift, &off);
+        float most = MostLift(way, radius);
+        float chainLift;
+        float chainOff;
+        Walker onChain =
+            OverHills(way, ground_chain, 0, atStart, speed, &chainLift, &chainOff);
         int32_t before = lifted + left + parted + reordered;
         for (int32_t k = 0; k < 10; ++k)
         {
             Walker walker = onChain;
+            float lift = chainLift;
+            float off = chainOff;
             if (k < 9)
             {
                 Ground ground = k < 6 ? (Ground)(k / 3) : ground_mixed;
                 walker = OverHills(way, ground, k % 3, atStart, speed, &lift, &off);
             }
-            lifted += lift > LIFTED ? 1 : 0;
+            lifted += lift > most ? 1 : 0;
             left += off > 0.02f ? 1 : 0;
             parted += fabs(walker.at.p.x - onChain.at.p.x) > 0.001 ? 1 : 0;
             parted += fabs(walker.at.p.y - onChain.at.p.y) > 0.001 ? 1 : 0;
@@ -477,7 +501,7 @@ static void TestOverHills(int64_t first, int64_t count)
             printf("hills %lld\n", (long long)i);
         }
     }
-    CHECK(lifted == 0, "nobody that stands near a bend is lifted by more than a foot sinks in");
+    CHECK(lifted == 0, "nobody that stands near a bend is lifted by more than the bend does");
     CHECK(left == 0, "nobody that walks leaves the ground");
     CHECK(parted == 0, "tiles carry a mover as a chain does");
     CHECK(reordered == 0, "the order that tiles were made in does not matter");
