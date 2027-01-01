@@ -61,7 +61,7 @@ typedef struct Corner
     float reach;   // the longest gap
     float held;    // the shortest gap to a face that holds the mover
     float passed;  // the shortest gap to a face that the mover has left behind
-    bool isLetBy;  // whether the mover is in a piece that lets it by
+    bool isInRow;  // whether the mover is in a one-way piece that lets it by
     Next next;     // of the faces that hold the mover, the one that rises most
 } Corner;
 
@@ -96,16 +96,12 @@ static m2DistanceProxy InFrame(m2DistanceProxy proxy, m2Transform from, m2Transf
 // to what comes against n, a normal in the body frame of `frame`.
 M2_NODISCARD static bool IsOpenTo(const m2World* world, int32_t shape, int32_t frame, m2Vec2 n)
 {
+    m2Vec2 push = m2RotateVec2(FrameOf(world, frame).q, n);
+    m2Rot q = FrameOf(world, shape).q;
     const m2ShapeGeometry* g = &world->shapes.shapeGeometry[shape];
-    bool isLink = g->type == m2_chainSegmentShape;
-    if (!isLink && !m2IsOneWay(world, shape))
-    {
-        return false;
-    }
-    m2Vec2 solid = isLink ? m2SolidSide(g) : world->shapes.shapeOneWay[shape].direction;
-    m2Rot from = world->bodies.transforms[world->shapes.shapeBody[frame]].q;
-    m2Rot to = world->bodies.transforms[world->shapes.shapeBody[shape]].q;
-    return Dot(m2RotateVec2((m2Rot){to.c, -to.s}, m2RotateVec2(from, n)), solid) < BEND;
+    bool isBehind =
+        g->type == m2_chainSegmentShape && Dot(m2RotateVec2(q, m2SolidSide(g)), push) < BEND;
+    return isBehind || !m2OneWayFaces(world, shape, q, push);
 }
 
 // How far the mover is off a face that goes through the corner.
@@ -166,6 +162,18 @@ typedef enum Ask
 // Gaps that differ by less are the same.
 #define ALIKE 0.001f
 
+// Whether a face rises more. Faces that rise alike may differ in the last bits of the normal,
+// so those decide, and not which one was found first.
+M2_NODISCARD static bool IsHigher(const Next* face, const Next* than)
+{
+    if (face->rise != than->rise)
+    {
+        return face->rise > than->rise;
+    }
+    return face->normal.x != than->normal.x ? face->normal.x < than->normal.x
+                                            : face->normal.y < than->normal.y;
+}
+
 // Takes what the faces of a piece are for a corner.
 static void TakeFaces(const m2World* world, int32_t piece, const m2DistanceProxy* solid, Ask ask,
                       Corner* corner)
@@ -185,7 +193,7 @@ static void TakeFaces(const m2World* world, int32_t piece, const m2DistanceProxy
         float end = start + length;
         Next face = {m, e, m2MaxF(start, 0.0f), Dot(e, corner->normal), OffFace(corner, m)};
         if (!(Dot(m, corner->normal) >= BEND) || m2AbsF(above) > LIP || end <= ALIKE ||
-            face.gap > corner->reach)
+            face.gap > corner->reach || IsOpenTo(world, piece, corner->shape, m))
         {
             continue;
         }
@@ -193,13 +201,13 @@ static void TakeFaces(const m2World* world, int32_t piece, const m2DistanceProxy
         if (ask == ask_next)
         {
             bool isNext = hold == hold_holds && face.gap <= corner->held + ALIKE &&
-                          face.rise > corner->next.rise;
+                          IsHigher(&face, &corner->next);
             corner->next = isNext ? face : corner->next;
             continue;
         }
         corner->held = hold == hold_holds ? m2MinF(corner->held, face.gap) : corner->held;
         corner->passed = hold == hold_passed ? m2MinF(corner->passed, face.gap) : corner->passed;
-        corner->isLetBy = corner->isLetBy || hold == hold_letsBy;
+        corner->isInRow = corner->isInRow || (hold == hold_letsBy && m2IsOneWay(world, piece));
     }
 }
 
@@ -247,7 +255,7 @@ M2_NODISCARD static bool WalkPieces(const m2World* world, m2QueryFilter filter, 
                     return true;
                 }
             }
-            else if (!IsOpenTo(world, other, corner->shape, corner->normal))
+            else
             {
                 TakeFaces(world, other, &solid, ask, corner);
             }
@@ -331,7 +339,7 @@ bool m2FaceAtSeam(const m2World* world, int32_t shape, m2QueryFilter filter,
             *face = (m2SeamFace){at.next.normal, best};
         }
         // A one-way shape has no sides, so one in a row lets by what the next one lets by.
-        bool isRow = at.isLetBy && m2IsOneWay(world, shape);
+        bool isRow = at.isInRow && m2IsOneWay(world, shape);
         isOut = isOut || (!isHeld && (at.passed < FLT_MAX || isRow));
     }
     if (best == -FLT_MAX && isOut)

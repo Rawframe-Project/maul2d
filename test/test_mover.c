@@ -10,6 +10,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define SCENES 600
 
@@ -423,13 +424,13 @@ static Walker OverHills(const m2Vec2 way[HILL + 1], Ground ground, int32_t order
 // A mover that stands near a bend is not lifted, one that walks either way stays at the
 // ground, tiles carry it as a chain does, and it does not matter in which order they were
 // made.
-static void TestOverHills(void)
+static void TestOverHills(int64_t first, int64_t count)
 {
     int32_t lifted = 0;
     int32_t left = 0;
     int32_t parted = 0;
     int32_t reordered = 0;
-    for (int32_t i = 0; i < SCENES / 2; ++i)
+    for (int64_t i = first; i < first + count; ++i)
     {
         s_seed = (uint64_t)i * 0x9E3779B97F4A7C15u;
         (void)Draw(0.0f, 1.0f);
@@ -440,17 +441,18 @@ static void TestOverHills(void)
         DrawWay(way, radius, isLevel);
         float start = 0.1f * Draw(-1.0f, 1.0f) * (way[HILL].x - way[0].x);
         float speed = (i % 2 == 0 ? 1.0f : -1.0f) * (isLevel ? Draw(2.0f, 8.0f) : 0.8f);
-        Walker first = NewWalker(half, radius, start, 80.0f);
+        Walker atStart = NewWalker(half, radius, start, 80.0f);
         float lift;
         float off;
-        Walker onChain = OverHills(way, ground_chain, 0, first, speed, &lift, &off);
+        Walker onChain = OverHills(way, ground_chain, 0, atStart, speed, &lift, &off);
+        int32_t before = lifted + left + parted + reordered;
         for (int32_t k = 0; k < 10; ++k)
         {
             Walker walker = onChain;
             if (k < 9)
             {
                 Ground ground = k < 6 ? (Ground)(k / 3) : ground_mixed;
-                walker = OverHills(way, ground, k % 3, first, speed, &lift, &off);
+                walker = OverHills(way, ground, k % 3, atStart, speed, &lift, &off);
             }
             lifted += lift > 0.0002f ? 1 : 0;
             left += off > 0.02f ? 1 : 0;
@@ -461,6 +463,10 @@ static void TestOverHills(void)
             bool isSame = walker.at.p.x == asTheyLie.at.p.x && walker.at.p.y == asTheyLie.at.p.y;
             reordered += isSame ? 0 : 1;
         }
+        if (lifted + left + parted + reordered != before)
+        {
+            printf("hills %lld\n", (long long)i);
+        }
     }
     CHECK(lifted == 0, "nobody that stands near a bend is lifted");
     CHECK(left == 0, "nobody that walks leaves the ground");
@@ -468,15 +474,24 @@ static void TestOverHills(void)
     CHECK(reordered == 0, "the order that tiles were made in does not matter");
 }
 
-// A floor of pieces, and one more piece that begins at a joint of it, or at its end.
+// A floor of pieces, and one more piece that begins at a joint of it, or at its end. All of
+// it is turned by a tilt about the joint, which is at the origin.
 typedef struct Joint
 {
     Ground floor;
     Ground piece;
-    float from; // where the piece begins; the joint is at the origin
+    float from; // where the piece begins
     m2Vec2 to;  // from there to the piece's other end
     bool isEnd;
+    float tilt;
 } Joint;
+
+static m2Vec2 Tilted(const Joint* joint, m2Vec2 p)
+{
+    float c = cosf(joint->tilt);
+    float s = sinf(joint->tilt);
+    return (m2Vec2){c * p.x - s * p.y, s * p.x + c * p.y};
+}
 
 typedef enum Parts
 {
@@ -496,8 +511,8 @@ static m2World* AtJoint(const Joint* joint, int32_t parts, int32_t order)
         if (at == 10)
         {
             bool isRight = side > 0.0f;
-            m2Vec2 from = {joint->from, 0.0f};
-            m2Vec2 to = {from.x + joint->to.x, joint->to.y};
+            m2Vec2 from = Tilted(joint, (m2Vec2){joint->from, 0.0f});
+            m2Vec2 to = Tilted(joint, (m2Vec2){joint->from + joint->to.x, joint->to.y});
             if ((parts & (int32_t)part_piece) != 0)
             {
                 AddPiece(world, body, joint->piece, isRight ? from : to, isRight ? to : from);
@@ -507,8 +522,8 @@ static m2World* AtJoint(const Joint* joint, int32_t parts, int32_t order)
         bool isBeyond = side * ((float)(at - 5) + 0.5f) > 0.0f;
         if ((parts & (int32_t)part_floor) != 0 && !(joint->isEnd && isBeyond))
         {
-            m2Vec2 a = {(float)(at - 5), 0.0f};
-            m2Vec2 b = {(float)(at - 4), 0.0f};
+            m2Vec2 a = Tilted(joint, (m2Vec2){(float)(at - 5), 0.0f});
+            m2Vec2 b = Tilted(joint, (m2Vec2){(float)(at - 4), 0.0f});
             AddPiece(world, body, joint->floor, a, b);
         }
     }
@@ -547,24 +562,35 @@ static Walker NearJoint(const Joint* joint, float radius, float half)
     {
         p = (m2Vec2){Draw(-1.5f, 1.5f) * radius, Draw(-0.5f, 1.5f) * radius};
     }
+    p = Tilted(joint, p);
     return NewWalker(half, radius, p.x, p.y - radius);
 }
 
-// Every kind of piece at a joint of every kind of floor: a tile, a one-way tile and a link,
-// that rises, lies level or falls, short or long, at the joint or a little past it, with the
-// mover on it, under it or beside.
-static void TestAtEveryJoint(void)
+// Whether a piece does not hold a mover. Over a gap the floor before it and the piece carry the
+// mover together, and there the piece may be a little farther off than a query sees.
+M2_NODISCARD static bool IsFreeOf(const m2World* piece, const Walker* walker, bool hasGap)
 {
-    int32_t reordered = 0;
-    int32_t moved = 0;
-    int32_t asked = 0;
-    for (int32_t i = 0; i < 54 * 12; ++i)
+    m2MoverPlane planes[16];
+    Walker wide = *walker;
+    wide.shape.radius += hasGap ? 0.01f : 0.0f;
+    return PlanesAt(piece, walker, planes) == 0 && PlanesAt(piece, &wide, planes) == 0;
+}
+
+// Every kind of piece at a joint of every kind of floor: a tile, a one-way tile and a link,
+// that rises, goes on or falls, short or long, at the joint or a little past it, on level
+// ground and on slopes, with the mover on it, under it or beside.
+static void TestAtEveryJoint(int64_t first, int64_t count)
+{
+    int64_t reordered = 0;
+    int64_t moved = 0;
+    int64_t asked = 0;
+    for (int64_t i = first; i < first + count; ++i)
     {
         s_seed = (uint64_t)i * 0x9E3779B97F4A7C15u;
         (void)Draw(0.0f, 1.0f);
         float radius = Draw(0.15f, 0.45f);
         float half = Draw(0.0f, 0.4f);
-        int32_t slope = i / 9 % 3 - 1;
+        int32_t slope = (int32_t)(i / 9 % 3) - 1;
         float angle = (float)slope * Draw(0.1f, 0.78f);
         float length = radius * (i / 27 % 2 == 0 ? Draw(0.1f, 1.0f) : Draw(1.0f, 10.0f));
         float side = i % 4 < 2 ? 1.0f : -1.0f;
@@ -572,10 +598,14 @@ static void TestAtEveryJoint(void)
                        .piece = (Ground)(i / 3 % 3),
                        .from = i / 108 % 2 == 1 ? side * Draw(0.0f, 0.05f) : 0.0f,
                        .to = {side * length * cosf(angle), length * sinf(angle)},
-                       .isEnd = i / 54 % 2 == 1};
+                       .isEnd = i / 54 % 2 == 1,
+                       .tilt = i / 216 % 2 == 1 ? Draw(-0.5f, 0.5f) : 0.0f};
+        float steepest = fmaxf(fabsf(joint.tilt), fabsf(joint.tilt + side * angle));
         // The end of a one-way floor is none where one more one-way piece goes on: a mover that
-        // the piece lets by is inside the row, and the floor lets it by too.
-        bool isRow = joint.isEnd && joint.floor == ground_oneWay && joint.piece == ground_oneWay;
+        // the piece lets by is inside the row, and the floor lets it by too. A piece steeper than
+        // 45 degrees holds nobody and is no part of it.
+        bool isRow = joint.isEnd && joint.floor == ground_oneWay && joint.piece == ground_oneWay &&
+                     steepest < 0.25f * M2_PI;
         m2World* worlds[3];
         for (int32_t order = 0; order < 3; ++order)
         {
@@ -583,17 +613,21 @@ static void TestAtEveryJoint(void)
         }
         m2World* floor = AtJoint(&joint, (int32_t)part_floor, 0);
         m2World* piece = AtJoint(&joint, (int32_t)part_piece, 0);
+        int64_t before = reordered + moved;
         for (int32_t n = 0; n < 60; ++n)
         {
             Walker walker = NearJoint(&joint, radius, half);
             reordered += IsSame(worlds[0], worlds[1], &walker) ? 0 : 1;
             reordered += IsSame(worlds[0], worlds[2], &walker) ? 0 : 1;
-            m2MoverPlane planes[16];
-            if (!isRow && PlanesAt(piece, &walker, planes) == 0)
+            if (!isRow && IsFreeOf(piece, &walker, joint.from != 0.0f))
             {
                 asked += 1;
                 moved += IsSame(worlds[0], floor, &walker) ? 0 : 1;
             }
+        }
+        if (reordered + moved != before)
+        {
+            printf("joint %lld\n", (long long)i);
         }
         for (int32_t order = 0; order < 3; ++order)
         {
@@ -602,19 +636,31 @@ static void TestAtEveryJoint(void)
         m2DestroyWorld(floor);
         m2DestroyWorld(piece);
     }
-    CHECK(asked > 54 * 120, "many places are out of the piece's hold");
+    CHECK(asked > count * 10, "many places are out of the piece's hold");
     CHECK(reordered == 0, "the planes at a joint do not ask what was made first");
     CHECK(moved == 0, "a piece that does not hold a mover changes nothing for it");
 }
 
-int main(void)
+// With two numbers only the ways over hills and the joints, as many from the first: for the
+// nightly.
+int main(int argc, char** argv)
 {
-    TestOverTheJointsOfTiles();
-    TestUpThroughAOneWayTile();
-    TestThroughAOneWayTileOnTheFloor();
-    TestInARowOfOneWayTiles();
-    TestOverHills();
-    TestAtEveryJoint();
+    if (argc > 2)
+    {
+        int64_t first = strtoll(argv[1], NULL, 10);
+        int64_t count = strtoll(argv[2], NULL, 10);
+        TestOverHills(first, count / 50);
+        TestAtEveryJoint(first, count);
+    }
+    else
+    {
+        TestOverTheJointsOfTiles();
+        TestUpThroughAOneWayTile();
+        TestThroughAOneWayTileOnTheFloor();
+        TestInARowOfOneWayTiles();
+        TestOverHills(0, SCENES / 2);
+        TestAtEveryJoint(0, (int64_t)54 * 12);
+    }
     if (s_failures > 0)
     {
         printf("%d failure(s)\n", s_failures);

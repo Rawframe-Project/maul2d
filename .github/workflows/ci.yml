@@ -357,8 +357,8 @@ jobs:
 
   # Every night: the seeded API walk over many more seeds, and a long soak
   # of one world, both checking replay, rollback and threaded twins, and
-  # many more random levels. Not a pull request check: it takes longer than
-  # the budget allows.
+  # many more random levels and movers at joints. Not a pull request check:
+  # it takes longer than the budget allows.
   simulation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -386,6 +386,8 @@ jobs:
         run: ./out/linux-clang-20/test_walk 200
       - name: Random levels
         run: ./out/linux-clang-20/test_levels 1 20000
+      - name: Movers at joints
+        run: ./out/linux-clang-20/test_mover 1000 200000
 
   # Every night: the same scenes in Maul2D and in Box2D v3, fetched at a
   # pinned commit (test/differential). A measure that differs fails unless
