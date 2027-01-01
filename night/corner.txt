@@ -1,0 +1,45 @@
+// corner.c: a mover that rests on the corner before a short piece, behind which the ground turns up
+#include "helpers.h"
+#include "test_harness.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+static uint32_t s = 77; static double R(double a, double b) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return a + (b - a) * (s / 4294967296.0); }
+static m2World* Ground(const m2Vec2 w[4], int chain)
+{
+    m2WorldDef d = m2DefaultWorldDef(); d.bodyCapacity = 2; d.shapeCapacity = 8; d.jointCapacity = 1; m2World* world = NewWorld(&d); m2BodyDef bd = m2DefaultBodyDef(); m2BodyId g = NewBody(world, &bd); m2ShapeDef sd = m2DefaultShapeDef();
+    if (chain) { m2Vec2 p[6]; for (int i = 0; i < 4; ++i) p[i + 1] = w[3 - i]; p[0] = (m2Vec2){2 * w[3].x - w[2].x, 2 * w[3].y - w[2].y}; p[5] = (m2Vec2){2 * w[0].x - w[1].x, 2 * w[0].y - w[1].y}; m2ChainDef cd = m2DefaultChainDef(); cd.points = p; cd.count = 6; NewChain(world, g, &cd); }
+    else for (int i = 0; i < 3; ++i) { m2Vec2 c[4] = {{w[i].x, w[i].y - 1}, {w[i + 1].x, w[i + 1].y - 1}, w[i + 1], w[i]}; m2Polygon t = MakePolygon(c, 4, 0); NewPolygonShape(world, g, &sd, &t); }
+    return world;
+}
+static double Off(const m2Vec2 w[4], double x, double y, double r) { double least = 1e9; for (int i = 0; i < 3; ++i) { double ex = w[i + 1].x - w[i].x, ey = w[i + 1].y - w[i].y, t = ((x - w[i].x) * ex + (y - w[i].y) * ey) / (ex * ex + ey * ey); t = fmin(1, fmax(0, t)); least = fmin(least, hypot(x - w[i].x - t * ex, y - w[i].y - t * ey)); } return least - r; }
+// ticks of standing, with gravity, four passes each; y of each tick in ys, the most off the ground in *high
+static void Stand(m2World* w, const m2Vec2 way[4], float r, float half, double x, double y, float along, int ticks, double* xs, double* ys, double* high)
+{
+    m2Capsule c = {{0, 0}, {0, half}, r}; m2Transform at = {{x, y}, m2MakeRot(0)}; m2Vec2 v = {0, 0}; *high = 0;
+    for (int t = 0; t < ticks; ++t) { v.x = along; v.y -= 10.0f / 60; m2Vec2 wish = {v.x / 60, v.y / 60};
+        for (int k = 0; k < 4; ++k) { m2MoverPlane p[16]; int n = m2World_CollideMover(w, &c, at, m2DefaultQueryFilter(), p, 16); m2MoverMove m = m2SolveMover(wish, p, n); at.p.x += m.translation.x; at.p.y += m.translation.y; v = m2ClipMoverVelocity(v, p, n, m.pressed); wish = (m2Vec2){0, 0}; }
+        xs[t] = at.p.x; ys[t] = at.p.y; *high = fmax(*high, Off(way, at.p.x, at.p.y, r)); }
+}
+int main(void)
+{
+    double xs[120], ys[120], high;
+    m2Vec2 w0[4] = {{-1, -0.05f}, {0, 0}, {0.0194f, 0}, {0.9883f, 0.2474f}};
+    for (int chain = 0; chain < 2; ++chain) for (int half = 0; half < 2; ++half) { m2World* w = Ground(w0, chain); m2Capsule c = {{0, 0}, {0, half * 0.5f}, 0.15f}; m2Transform at = {{-0.00075, 0.149998}, m2MakeRot(0)}; m2MoverPlane p[16]; int n = m2World_CollideMover(w, &c, at, m2DefaultQueryFilter(), p, 16); printf("CASE %s half %.1f planes:", chain ? "chain" : "tiles", half * 0.5); for (int i = 0; i < n; ++i) printf(" (%.4f %.4f %+.6f)", p[i].normal.x, p[i].normal.y, p[i].separation);
+        Stand(w, w0, 0.15f, half * 0.5f, at.p.x, at.p.y, 0, 120, xs, ys, &high); printf("; lift of tick 1 %.6f, 2 %.6f, 3 %.6f, 10 %.6f, 120 %.6f at x %.6f, most off the ground %.6f\n", ys[0] - 0.149998, ys[1] - 0.149998, ys[2] - 0.149998, ys[9] - 0.149998, ys[119] - 0.149998, xs[119], high); m2DestroyWorld(w); }
+    long long over[8] = {0}, walk[8] = {0}; static const double e[8] = {0.0002, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.005, 0.0055}; double most = 0, mostWalk = 0; int n = 400000, repeat = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        float r = (float)R(0.15, 0.45), half = (float)R(0, 0.4), g = (float)R(0.002, 0.05); double a = R(-0.6, 0.6), b = a + R(-0.3, 0.3), c = b + R(0, 0.75); if (c > 0.78) c = 0.78;
+        m2Vec2 w[4]; w[1] = (m2Vec2){0, 0}; w[0] = (m2Vec2){(float)-cos(a), (float)-sin(a)}; w[2] = (m2Vec2){(float)(g * cos(b)), (float)(g * sin(b))}; w[3] = (m2Vec2){w[2].x + (float)cos(c), w[2].y + (float)sin(c)};
+        if (k & 1) { m2Vec2 m[4]; for (int i = 0; i < 4; ++i) m[i] = (m2Vec2){-w[3 - i].x, w[3 - i].y}; for (int i = 0; i < 4; ++i) w[i] = m[i]; }
+        double x = (k & 1 ? w[2].x : 0) + R(-1, 1) * r * 0.7, y = 2; for (int i = 0; i < 200; ++i) y -= Off(w, x, y, r);
+        m2World* world = Ground(w, k / 2 % 2); Stand(world, w, r, half, x, y, 0, 3, xs, ys, &high); double lift = ys[0] - y; for (int i = 0; i < 8; ++i) over[i] += lift > e[i]; repeat += ys[1] - ys[0] > 0.0002 || ys[2] - ys[1] > 0.0002;
+        if (lift > most) { most = lift; printf("MOST standing %.6f: radius %.4f gap %.4f slopes %.3f %.3f %.3f at %.5f %s\n", lift, r, g, a, b, c, x, k / 2 % 2 ? "chain" : "tiles"); }
+        float speed = (float)R(0.5, 8) * (R(0, 1) < 0.5 ? -1 : 1); Stand(world, w, r, half, x - speed * 0.1, y + 0.3, speed, 1, xs, ys, &high);
+        double x1 = -0.4 * (speed > 0 ? 1 : -1), y1 = 2; for (int i = 0; i < 200; ++i) y1 -= Off(w, x1, y1, r); Stand(world, w, r, half, x1, y1, speed, (int)fmin(60, 0.8 / fabs(speed) * 60), xs, ys, &high); for (int i = 0; i < 8; ++i) walk[i] += high > e[i]; mostWalk = fmax(mostWalk, high);
+        m2DestroyWorld(world);
+    }
+    printf("SEARCH of %d corners: standing lifted over .2 .5 1 2 3 4 5 5.5 mm:", n); for (int i = 0; i < 8; ++i) printf(" %lld", over[i]); printf(", most %.6f; lifted again in the next two ticks %d\n", most, repeat);
+    printf("SEARCH walking off the ground over the same:"); for (int i = 0; i < 8; ++i) printf(" %lld", walk[i]); printf(", most %.6f\nthrough\n", mostWalk);
+}
