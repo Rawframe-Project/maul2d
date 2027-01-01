@@ -1210,6 +1210,42 @@ static void TestRayInsideRoundedPolygon(void)
     m2DestroyWorld(world);
 }
 
+// A ray that begins on the line that a capsule lies along begins outside of it, as from any
+// other side: it meets the near end, or what stands before that, and nothing when it goes
+// the other way.
+static void TestRayAlongACapsule(void)
+{
+    static const m2Vec2 s_ways[] = {{1.0f, 0.0f},  {-1.0f, 0.0f}, {0.0f, 1.0f},
+                                    {0.0f, -1.0f}, {1.0f, 1.0f},  {-1.0f, 1.0f}};
+    m2QueryFilter all = m2DefaultQueryFilter();
+    for (int32_t i = 0; i < (int32_t)(sizeof(s_ways) / sizeof(s_ways[0])); ++i)
+    {
+        m2Vec2 way = s_ways[i];
+        float length = sqrtf(way.x * way.x + way.y * way.y);
+        m2WorldDef def = m2DefaultWorldDef();
+        m2World* world = NewWorld(&def);
+        m2BodyDef bd = m2DefaultBodyDef();
+        m2BodyId body = NewBody(world, &bd);
+        m2ShapeDef sd = m2DefaultShapeDef();
+        m2Capsule capsule = {{-way.x, -way.y}, way, 0.5f};
+        m2ShapeId shape = NewCapsuleShape(world, body, &sd, &capsule);
+        m2Pos2 from = {-5.0 * (double)way.x, -5.0 * (double)way.y};
+        m2Vec2 on = {10.0f * way.x, 10.0f * way.y};
+        CastResult hit = ShapeRay(world, shape, from, on);
+        float expected = (4.0f - 0.5f / length) / 10.0f;
+        CHECK(hit.hit && fabsf(hit.fraction - expected) < 1.0e-6f, "it meets the near end");
+        CHECK(hit.normal.x * way.x + hit.normal.y * way.y < -0.999f * length, "head on");
+        CHECK(!ShapeRay(world, shape, from, (m2Vec2){-on.x, -on.y}).hit, "not behind it");
+        hit = ShapeRay(world, shape, (m2Pos2){0.0, 0.0}, on);
+        CHECK(hit.hit && hit.fraction == 0.0f, "and from within it hits at its start");
+        m2Circle post = {{-3.0f * way.x, -3.0f * way.y}, 0.25f};
+        m2ShapeId before = NewCircleShape(world, body, &sd, &post);
+        hit = RayClosest(world, from, on, all);
+        CHECK(hit.hit && hit.shapeId.index1 == before.index1, "what stands before it is met first");
+        m2DestroyWorld(world);
+    }
+}
+
 enum
 {
     CLOSEST_CASTS = 5
@@ -2030,6 +2066,7 @@ int main(void)
     TestRefusedListsClear();
     TestBadListCapacities();
     TestRayInsideRoundedPolygon();
+    TestRayAlongACapsule();
     TestAllHitsBeyondSixtyFour();
     TestAllHitsSortWhateverTheTreeOffers();
     TestClosestTiesWhateverTheTreeOrder();
