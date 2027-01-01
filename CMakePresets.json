@@ -73,6 +73,7 @@
       ],
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-O1 -g",
         "MAUL2D_SANITIZE": "ON",
         "MAUL2D_VALIDATE": "ON",
         "MAUL2D_SIMD": "scalar"
